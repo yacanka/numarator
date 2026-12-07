@@ -111,8 +111,8 @@ def settings_env(values: dict, project: Project, paths: Paths) -> tuple[dict, di
     with tls_lock(paths):
         if (paths.home / "backups").is_dir():
             recover(project, paths, cert, key)
-        cert = external_file(project, cert, "TLS sertifikası")
-        key = external_file(project, key, "TLS özel anahtarı")
+        cert = existing_tls_file(project, cert, "TLS sertifikası")
+        key = existing_tls_file(project, key, "TLS özel anahtarı")
     env_file = absolute(values["env_file"])
     if env_file == paths.env_file:
         ensure_production_environment(project, paths)
@@ -121,6 +121,13 @@ def settings_env(values: dict, project: Project, paths: Paths) -> tuple[dict, di
              "NUMARATOR_HOST": host, "NUMARATOR_PORT": str(number)},
             {"host": host, "port": number, "env_file": env_file,
              "certificate_file": cert, "private_key_file": key})
+
+
+def existing_tls_file(project: Project, path: Path, label: str) -> Path:
+    if path.is_symlink() or not path.is_file():
+        raise LauncherError(f"{label} için geçerli dosya bulunamadı ({path}). "
+                            "Mevcut dosyaları seçin veya TLS oluştur / yenile düğmesini kullanın.")
+    return external_file(project, path, label)
 
 
 def absolute(value: str) -> Path:
@@ -219,8 +226,9 @@ def tls(project: Project, paths: Paths, values: dict, control: Control) -> None:
         if confirm:
             control.ask("tls")
         control.check()
-        backend(project, {}, "tls", "--host", values["host"].strip(), "--cert", cert, "--key", key,
-                "--backups", paths.home / "backups", *confirm)
+        output = backend(project, {}, "tls", "--host", values["host"].strip(), "--cert", cert, "--key", key,
+                         "--backups", paths.home / "backups", *confirm, capture=True)
+        print(output, end="", flush=True)
 
 
 def tls_lock(paths: Paths):
@@ -229,7 +237,8 @@ def tls_lock(paths: Paths):
 
 
 def recover(project: Project, paths: Paths, cert: Path, key: Path) -> None:
-    backend(project, {}, "recover-tls", "--cert", cert, "--key", key, "--backups", paths.home / "backups")
+    backend(project, {}, "recover-tls", "--cert", cert, "--key", key, "--backups", paths.home / "backups",
+            capture=True)
 
 
 def select_project(project: Project, paths: Paths, values: dict) -> Project:

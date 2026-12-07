@@ -170,7 +170,13 @@ def publish_tls(cert: Path, key: Path, certificate: bytes, private_key: bytes,
                 if target.exists() != (target in previous) or (
                         target in previous and target.read_bytes() != previous[target]):
                     raise OSError("TLS dosyası işlem sırasında değişti.")
-                os.replace(staged[target], target)
+                try:
+                    os.replace(staged[target], target)
+                except PermissionError as error:
+                    raise PermissionError(
+                        f"TLS dosyası değiştirilemedi ({target}). Dosyayı kullanan uygulamaları kapatın, "
+                        "yazma izinlerini kontrol edip yeniden deneyin."
+                    ) from error
             pending.unlink()
         except OSError:
             try:

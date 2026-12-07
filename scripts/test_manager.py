@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -72,6 +73,54 @@ class ManagerTests(unittest.TestCase):
                 connection.execute("CREATE TABLE existing_data (value TEXT)")
             with self.assertRaises(CommandError):
                 manager_setup.manager_migrate(None, new_only=True)
+
+    def test_prod_start_identifies_missing_tls_file_and_offers_generation(self):
+        from scripts.launcher.model import LauncherError, Project
+        from scripts.launcher.quickstart_state import Paths
+        from scripts.manager.settings import load
+        from scripts.manager.worker import settings_env
+
+        paths = Paths(self.root / "account", self.root / "account" / "checkout")
+        project = Project(self.root / "source", "production")
+        values = load(paths)["production"]
+        values.update(host="127.0.0.1", port="443")
+        with mock.patch("scripts.manager.worker.require_port"), mock.patch.dict(os.environ, clear=True):
+            for field in ("tls_cert_file", "tls_key_file"):
+                path = Path(values[field])
+                with self.subTest(field=field):
+                    with self.assertRaises(LauncherError) as failure:
+                        settings_env(values, project, paths)
+                    self.assertIn(str(path), str(failure.exception))
+                    self.assertIn("TLS oluştur / yenile", str(failure.exception))
+                path.parent.mkdir(exist_ok=True)
+                path.touch()
+        self.assertFalse(paths.env_file.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows open files cannot be replaced")
+    def test_tls_renewal_reports_locked_key_and_can_retry(self):
+        from scripts.launcher.model import LauncherError, Project
+        from scripts.launcher.quickstart_state import Paths
+        from scripts.manager.settings import load
+        from scripts.manager.worker import Control, tls
+
+        project = Project(Path(__file__).resolve().parents[1], "production")
+        paths = Paths(self.root / "account", self.root / "account" / "checkout")
+        values = load(paths)["production"]
+        values.update(host="127.0.0.1", port="443")
+        cert, key = (Path(values[name]) for name in ("tls_cert_file", "tls_key_file"))
+        control = Control()
+        with mock.patch.object(Project, "python", Path(sys.executable)), redirect_stdout(StringIO()):
+            tls(project, paths, values, control)
+            original = (cert.read_bytes(), key.read_bytes())
+            control.replies.put(True)
+            with key.open("rb"), self.assertRaises(LauncherError) as failure:
+                tls(project, paths, values, control)
+            self.assertIn(str(key), str(failure.exception))
+            self.assertEqual((cert.read_bytes(), key.read_bytes()), original)
+            control.replies.put(True)
+            tls(project, paths, values, control)
+        self.assertNotEqual(cert.read_bytes(), original[0])
+        self.assertNotEqual(key.read_bytes(), original[1])
 
     def test_tls_publish_restores_first_target_if_second_replace_fails(self):
         from backend.config.manager_data import publish_tls
