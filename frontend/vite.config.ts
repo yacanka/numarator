@@ -11,6 +11,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    ...(process.env.NUMARATOR_DEV_NO_WATCH === '1' ? { watch: null, hmr: false } : {}),
     proxy: {
       '/api': process.env.NUMARATOR_DEV_BACKEND_URL || 'http://127.0.0.1:8000',
     },

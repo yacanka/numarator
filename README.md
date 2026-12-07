@@ -20,6 +20,10 @@ Django 5.2 LTS geçişi, mevcut kurulumlar ve offline paketlerin yenilenmesi iç
 
 ## Windows'ta hızlı başlangıç
 
+**Numarator Manager**, Local ve native SQLite + HTTPS Prod profillerini
+masaüstünden yönetir. EXE kullanımı, paket kaynakları, arşivler ve Windows
+dağıtımını oluşturma adımları [Manager rehberinde](docs/windows-manager.md) yer alır.
+
 Python 3.11+, Node.js 20+ ve npm kurulu, internet erişimi olan bir bilgisayarda
 proje kökündeki `start-local.bat` dosyasına çift tıklayarak yerel geliştirmeyi;
 `start-prod.bat` dosyasına çift tıklayarak native SQLite ile HTTPS production'ı

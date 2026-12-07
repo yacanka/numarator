@@ -33,7 +33,7 @@ def test(project: Project, scope: Scope) -> None:
         run(
             [project.python, "-m", "unittest", "scripts.test_launcher", "scripts.test_quickstart",
              "scripts.test_production_prepare", "scripts.test_runtime", "scripts.test_windows_entrypoints",
-             "scripts.test_windows_process", "scripts.test_readiness_chain"],
+             "scripts.test_windows_process", "scripts.test_readiness_chain", "scripts.test_manager"],
             project.root,
         )
     if scope.frontend:

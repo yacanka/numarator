@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import stat
 import subprocess
 import zipfile
 from collections.abc import Callable
@@ -16,7 +17,10 @@ from .offline_manifest import (
     verify_offline_manifest,
 )
 
-EXCLUDED_NAMES = {".env", ".env.local", ".dev-secret-key", ".native-build.json", ".DS_Store", "db.sqlite3"}
+EXCLUDED_NAMES = {
+    ".env", ".env.local", ".dev-secret-key", ".native-build.json", ".ds_store", "db.sqlite3",
+    ".npmrc", "pip.ini", ".pypirc", ".git-credentials",
+}
 EXCLUDED_PARTS = {
     ".git",
     ".venv",
@@ -26,6 +30,13 @@ EXCLUDED_PARTS = {
     "logs",
     "media",
     "staticfiles",
+    ".manager-build",
+    ".aws",
+    ".agents",
+    ".codex",
+    "backups",
+    "output",
+    "offline",
 }
 EXCLUDED_SUFFIXES = {
     ".7z",
@@ -145,18 +156,22 @@ def tracked_source_files(project: Project) -> list[Path]:
     for path in launcher_files:
         if path.is_file():
             files.append(path)
-    return sorted(set(path for path in files if packageable(path)))
+    return sorted({path for path in files if path.is_file() and source_path_allowed(path.relative_to(project.root))})
 
 
 def packageable(path: Path) -> bool:
-    if not path.is_file():
-        return False
-    unsafe_env = path.name.startswith(".env") and not path.name.endswith(
+    return path.is_file() and source_path_allowed(path)
+
+
+def source_path_allowed(path: Path) -> bool:
+    name = path.name.casefold()
+    unsafe_env = name.startswith(".env") and not name.endswith(
         (".example", ".sample")
     )
-    if unsafe_env or path.name in EXCLUDED_NAMES or path.suffix.lower() in EXCLUDED_SUFFIXES:
+    sqlite_sidecar = any(marker in name for marker in (".sqlite3-", ".sqlite-", ".db-"))
+    if unsafe_env or sqlite_sidecar or name in EXCLUDED_NAMES or path.suffix.lower() in EXCLUDED_SUFFIXES:
         return False
-    return not set(path.parts).intersection(EXCLUDED_PARTS)
+    return not {part.casefold() for part in path.parts}.intersection(EXCLUDED_PARTS)
 
 
 def mapped_tree(
@@ -215,7 +230,11 @@ def safe_source_file(path: Path, roots: tuple[Path, ...]) -> Path:
     current = matching_root
     for part in lexical.relative_to(matching_root).parts:
         current = current / part
-        if current.is_symlink():
+        try:
+            info = current.lstat()
+        except OSError as error:
+            raise LauncherError("archive source is unavailable") from error
+        if current.is_symlink() or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise LauncherError("symbolic links are not allowed in packages")
     try:
         resolved = lexical.resolve(strict=True)

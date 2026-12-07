@@ -12,3 +12,6 @@ frontend/dist/
 offline/
 numarator-offline*.zip
 frontend/.native-build.json
+.manager-build/
+output/NumaratorManager-*.zip
+output/NumaratorManager-*.zip.sha256

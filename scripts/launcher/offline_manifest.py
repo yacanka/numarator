@@ -6,9 +6,11 @@ import hashlib
 import importlib.metadata
 import json
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .model import LauncherError, Project, Scope
 from .process import required_tool
@@ -18,7 +20,20 @@ MANIFEST_VERSION = 1
 EPHEMERAL_NPM_CACHE_NAMES = {"_logs", "_update-notifier-last-checked"}
 
 
-def write_offline_manifest(project: Project, scope: Scope, offline_dir: Path) -> Path:
+def https_source_url(value: str) -> str:
+    try:
+        url = urlsplit(value.strip())
+        if (url.scheme == "https" and url.hostname and url.username is None and url.password is None
+                and not url.fragment and not url.query and not re.search(r"[\s\\]", value)
+                and (url.port is None or url.port > 0)):
+            return url.geturl()
+    except (AttributeError, ValueError):
+        pass
+    raise LauncherError("Paket kaynağı için kimlik bilgisi içermeyen tam bir HTTPS adresi girin.")
+
+
+def write_offline_manifest(project: Project, scope: Scope, offline_dir: Path, *,
+                           npm_registry: str | None = None) -> Path:
     offline_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = offline_dir / MANIFEST_NAME
     manifest = {
@@ -31,6 +46,8 @@ def write_offline_manifest(project: Project, scope: Scope, offline_dir: Path) ->
         "locks": lock_metadata(project, scope),
         "artifacts": artifact_metadata(offline_dir, scope),
     }
+    if npm_registry is not None:
+        manifest["toolchain"]["npm_registry"] = npm_registry
     manifest_path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -43,6 +60,8 @@ def verify_offline_manifest(project: Project, scope: Scope, offline_dir: Path) -
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise LauncherError("offline dependency manifest is missing or invalid") from error
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("toolchain", {}), dict):
+        raise LauncherError("offline dependency manifest is invalid")
 
     expected_scope = {"backend": scope.backend, "frontend": scope.frontend}
     if manifest.get("format_version") != MANIFEST_VERSION:
@@ -174,6 +193,8 @@ def git_commit(root: Path) -> str:
         check=False,
         capture_output=True,
         text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=30,
     )
     if completed.returncode:
         raise LauncherError("Git commit metadata is required for offline preparation")
@@ -183,7 +204,8 @@ def git_commit(root: Path) -> str:
 def command_version(command: str) -> str:
     executable = required_tool(command)
     completed = subprocess.run(
-        [executable, "--version"], check=False, capture_output=True, text=True
+        [executable, "--version"], check=False, capture_output=True, text=True,
+        stdin=subprocess.DEVNULL, timeout=30,
     )
     if completed.returncode:
         raise LauncherError(f"{command} version could not be determined")

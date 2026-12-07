@@ -19,6 +19,7 @@ import textwrap
 import threading
 import time
 import unittest
+from contextlib import closing
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -351,7 +352,7 @@ DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3',
                 [sys.executable, '-m', 'config.initial_admin'], cwd=root, env=env,
                 capture_output=True, text=True)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            with sqlite3.connect(root / 'users.sqlite3') as database:
+            with closing(sqlite3.connect(root / 'users.sqlite3')) as database:
                 self.assertEqual(database.execute(
                     'SELECT username, is_active, is_superuser FROM auth_user').fetchall(),
                     [('existing-admin', 1, 1)])
@@ -385,7 +386,7 @@ class HTTPSIntegrationTests(unittest.TestCase):
             self.assertNotEqual(pending.returncode, 0)
             self.assertIn('Unapplied database migrations', pending.stderr)
             self.assertIn('--migrate', pending.stderr)
-            with sqlite3.connect(root / 'data/numarator.sqlite3') as database:
+            with closing(sqlite3.connect(root / 'data/numarator.sqlite3')) as database:
                 self.assertEqual(database.execute('SELECT name FROM sqlite_master WHERE type = \'table\'').fetchall(), [])
             password = secrets.token_urlsafe(32)
             prepared = subprocess.run(

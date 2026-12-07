@@ -1,0 +1,71 @@
+# Numarator Manager
+
+Windows x64 dağıtım ZIP’inin tamamını yerel bir klasöre çıkarıp
+`NumaratorManager.exe` dosyasını açın. `_internal`, `backend`, `frontend`
+ve `scripts` klasörleri EXE ile aynı dizinde kalmalı. Git kopyasında Tk içeren
+bir Python kurulumuyla `NumaratorManager.pyw` giriş noktasını da açabilirsiniz.
+
+**Local** profili Django ve Vite’ı `127.0.0.1` üzerinde başlatır. Varsayılan
+backend ve frontend portları sırasıyla `8000` ve `5173`. AW Center bu portları
+kullanıyorsa Numarator için `8100` ve `5174` seçin. Local varsayılan Django
+ayarlarını ve varsa `backend/.env` dosyasını kullanır. Başka bir dosya seçerseniz
+o profilin Django süreci dosyayı okur. Dosyayı Manager üzerinden değiştiremezsiniz.
+
+**Prod** mevcut native SQLite + HTTPS profilidir. Makineye ait IPv4 adresini,
+portu ve proje dışındaki PEM dosyalarını seçin. İlk kurulumda varsayılan
+`%LOCALAPPDATA%\Numarator\production.env` ve veri dizini gerekirse oluşturulur.
+Mevcut hızlı başlangıç portları ve TLS yolları ilk açılışta önerilir. Son profil
+ve Manager ayarları proje kopyası başına `manager.json` dosyasında saklanır.
+Mevcut verilerle farklı bir klasörde açarken aynı Prod env ve TLS dosyalarını seçin.
+
+## İlk açılış ve güncellemeler
+
+1. **Paketler** sekmesinden seçili profil için paketleri denetleyin ve gerekirse kurun.
+   Manager kurulu CPython 3.11+ ile Node.js 20+/npm’i kullanır. Hazır
+   `backend/.venv` varsayılandır. Başka bir kurulu Python seçmek ayrı bir sanal
+   ortam kullanır. Hazır Prod’u başlatmak için Node.js gerekmez.
+2. Prod’da mevcut sertifika ve anahtarı seçebilir veya **TLS oluştur / yenile**
+   ile kendinden imzalı bir çift oluşturabilirsiniz. Mevcut dosyalar ancak
+   açık onay ve yedek doğrulaması sonrasında yenilenir. Tarayıcıların yeni
+   sertifikaya güvenmesini ayrıca sağlayın.
+3. **Çalıştır** ile açın. Yeni veritabanı için ilk yönetici bilgileri istenir.
+   İki hazırlık kontrolü tamamlanınca tarayıcı açılır. **Durdur**, Manager’ın
+   açtığı süreçleri kapatır.
+4. Güncellemede **Frontend’i derle** (Prod) ve gerektiğinde **Bekleyen
+   migration’ları uygula** seçeneklerini kullanın. Mevcut SQLite veritabanında
+   migration için onay istenir ve yedek doğrulanır. Yedekler
+   `%LOCALAPPDATA%\Numarator\backups` altında tutulur. Güncellemeden sonra günlük
+   açılış için bu seçenekleri kapatın. Manager, `launcher.py` ve Windows hızlı
+   başlangıç kısayolları aynı proje kopyasının kilidini paylaşır. Ayrı terminal
+   açan eski `start-dev.bat` akışını Manager ile aynı kopyada birlikte çalıştırmayın.
+
+## Paketler ve arşivler
+
+- **Online** genel PyPI ve npm kaynaklarını kullanır. **Kurumsal** için tam HTTPS
+  PyPI indeks ve npm registry adreslerini girin. Adreslere kullanıcı adı, parola
+  veya token eklemeyin.
+- **Offline** için `manifest.json`, `wheels` ve `npm-cache` içeren `offline`
+  dizinini seçin. Paket seçili profile, platforma, Python minor sürümüne ve
+  bağımlılık kilitlerine uygun olmalı.
+- Git kopyasında **Proje ZIP’i oluştur** izlenen kaynakların diskteki hâlini
+  alır. İsterseniz seçili profilin offline bağımlılıklarını ekler. Hedefte
+  arşivi çıkarıp Manager’ın bulunduğu kaynak kopyasında **Offline** kurulumu
+  kullanabilir veya paketin türüne göre `python launcher.py setup --mode offline
+  --environment development` ya da `--environment production` çalıştırabilirsiniz.
+- **Git değişikliklerini paketle** son commit’lerin içeriklerini ve silinen yolları
+  ayrı bir ZIP’e yazar. Hedefte başlangıç commit’ini doğrulayıp ZIP içindeki
+  `UYGULAMA.txt` dosyasını izleyin.
+
+## Windows dağıtımını oluşturma
+
+Windows x64 üzerinde Tk içeren CPython 3.11 ile proje kökünde:
+
+```powershell
+python -m venv .manager-build/venv
+.\.manager-build\venv\Scripts\python.exe -m pip install -r packaging/manager-requirements.txt
+.\.manager-build\venv\Scripts\python.exe scripts/build_manager.py
+```
+
+`output` altında Windows ZIP’i ve SHA-256 dosyası oluşur. ZIP içindeki
+`manager-manifest.json` dosya bazında bütünlük bilgilerini taşır. Komut satırı
+başlatıcıları için [Windows hızlı başlangıç rehberine](windows-quickstart.md) bakın.

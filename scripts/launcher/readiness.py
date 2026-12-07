@@ -9,6 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 
 from .model import LauncherError
@@ -29,6 +30,7 @@ class Readiness:
 
     def __init__(
         self, frontend_url: str, backend_url: str, certificate_file: Path | None = None,
+        *, on_ready: Callable[[str], None] | None = None,
     ) -> None:
         self.frontend_url = frontend_url
         self._frontend_probe = self._endpoint(frontend_url, "/")
@@ -50,6 +52,7 @@ class Readiness:
             _NoRedirect(),
         )
         self._ready = False
+        self._on_ready = on_ready
 
     @staticmethod
     def _endpoint(url: str, path: str) -> str:
@@ -69,6 +72,9 @@ class Readiness:
             return False
         self._ready = True
         print(f"[ready] Services are ready: {self.frontend_url}", flush=True)
+        if self._on_ready is not None:
+            self._on_ready(self.frontend_url)
+            return True
         try:
             webbrowser.open(self.frontend_url)
         except (OSError, webbrowser.Error):

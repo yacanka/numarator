@@ -1,0 +1,2 @@
+# Build in a separate CPython 3.11 environment.
+PyInstaller==6.22.3

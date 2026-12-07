@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from .packaging import package_offline
 from .parser import build_parser
 from .production import prod
 from .quickstart import quickstart
+from .quickstart_state import Paths, checkout_lock
 from .runtime import check, dev, test
 
 
@@ -21,9 +24,13 @@ def main(arguments: list[str] | None = None) -> int:
         environment = "production" if args.command == "prod" else getattr(args, "environment", "development")
         project = Project.load(Path(__file__).resolve().parents[2], environment)
         print_context(project, args.command)
-        dispatch(project, args)
+        if os.name == "nt" and args.command in {"setup", "check", "dev", "prod"}:
+            with checkout_lock(Paths.for_project(project)):
+                dispatch(project, args)
+        else:
+            dispatch(project, args)
         return 0
-    except (LauncherError, OSError, ValueError) as error:
+    except (LauncherError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"[error] {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

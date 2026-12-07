@@ -10,6 +10,10 @@ if os.environ.get('DJANGO_SETTINGS_MODULE') == 'config.settings.native':
     LOG_DIR = data_dir / 'logs'
 else:
     LOG_DIR = BASE_DIR / 'logs'
+    local_env = os.environ.get('NUMARATOR_LOCAL_ENV_FILE')
+    if local_env and os.environ.get('DJANGO_SETTINGS_MODULE') == 'config.settings.development':
+        from decouple import Config, RepositoryEnv
+        config = Config(RepositoryEnv(local_env))
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 SECRET_KEY = config('SECRET_KEY', default='')

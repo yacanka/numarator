@@ -118,7 +118,9 @@ class _Job:
         self._finalizer()
 
 
-def start(command: Sequence[str], cwd: Path, *, env: dict[str, str]) -> subprocess.Popen:
+def start(command: Sequence[str], cwd: Path, *, env: dict[str, str],
+          hidden_console: bool = False, bootstrap_python: Path | None = None,
+          bootstrap_file: Path | None = None, **streams) -> subprocess.Popen:
     """Release a bootstrap only after Windows has assigned it to our job.
 
     A denied job assignment fails closed; targets are never started outside the
@@ -133,11 +135,16 @@ def start(command: Sequence[str], cwd: Path, *, env: dict[str, str]) -> subproce
         try:
             os.set_handle_inheritable(gate, True)
             startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [gate]})
-            helper = Path(__file__).with_name("windows_child.py")
+            creationflags = subprocess.CREATE_NEW_PROCESS_GROUP
+            if hidden_console:
+                startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                startup.wShowWindow = subprocess.SW_HIDE
+                creationflags = subprocess.CREATE_NEW_CONSOLE
+            helper = bootstrap_file or Path(__file__).with_name("windows_child.py")
             child = subprocess.Popen(
-                [sys.executable, "-I", "-S", str(helper), str(gate), *command],
+                [str(bootstrap_python or sys.executable), "-I", "-S", str(helper), str(gate), *command],
                 cwd=cwd, env=env, startupinfo=startup, close_fds=True,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                creationflags=creationflags, **streams,
             )
             api.assign(job.handle, child.pid)
             child._launcher_job = job

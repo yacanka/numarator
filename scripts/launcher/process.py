@@ -8,12 +8,14 @@ import shutil
 import signal
 import subprocess
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Callable, Sequence
 
 from .model import LauncherError
 
 Command = Sequence[str | Path]
+MANAGER_STOP = ContextVar("manager_stop", default=None)
 
 
 def environment(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -53,6 +55,7 @@ def run(
         check=False,
         capture_output=capture,
         text=True,
+        stdin=subprocess.DEVNULL if MANAGER_STOP.get() is not None else None,
     )
     if completed.returncode:
         detail = completed.stderr.strip() if capture else ""
@@ -71,7 +74,8 @@ def start(
     if process_group and os.name == "nt":
         from .windows_process import start as windows_start
 
-        return windows_start([str(part) for part in command], cwd, env=environment(extra_env))
+        options = {"stdin": subprocess.DEVNULL} if MANAGER_STOP.get() is not None else {}
+        return windows_start([str(part) for part in command], cwd, env=environment(extra_env), **options)
     return subprocess.Popen(
         [str(part) for part in command], cwd=cwd, env=environment(extra_env),
         start_new_session=process_group and os.name != "nt",
@@ -86,7 +90,10 @@ def supervise(
     """Own child cleanup and, optionally, wait for bounded startup readiness."""
     try:
         deadline = time.monotonic() + startup_timeout
+        stop = MANAGER_STOP.get()
         while all(process.poll() is None for process in processes):
+            if stop is not None and stop.is_set():
+                return
             if ready is not None:
                 if time.monotonic() >= deadline:
                     raise LauncherError(f"services timed out becoming ready after {startup_timeout:g} seconds")
@@ -94,7 +101,10 @@ def supervise(
                     if time.monotonic() >= deadline:
                         raise LauncherError(f"services timed out becoming ready after {startup_timeout:g} seconds")
                     ready = None
-            time.sleep(0.25)
+            if stop is None:
+                time.sleep(0.25)
+            elif stop.wait(0.25):
+                return
         exited = next(process for process in processes if process.poll() is not None)
         raise LauncherError(f"server process exited with code {exited.returncode}")
     except KeyboardInterrupt:

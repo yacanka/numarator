@@ -12,6 +12,7 @@ from pathlib import Path
 from .model import LauncherError, Project, Scope
 from .offline_manifest import (
     ensure_wheels_only,
+    https_source_url,
     verify_offline_manifest,
     write_offline_manifest,
 )
@@ -51,12 +52,19 @@ def check_virtual_environment_version(project: Project) -> None:
 
 def install(project: Project, scope: Scope, mode: str, offline_dir: Path) -> None:
     scope.require_any()
+    registry = None
     if mode == "offline":
-        verify_offline_manifest(project, scope, offline_dir)
+        metadata = verify_offline_manifest(project, scope, offline_dir)
+        registry = metadata.get("toolchain", {}).get("npm_registry")
+        if registry is not None:
+            registry = https_source_url(registry)
     if scope.backend:
         install_backend(project, mode, offline_dir)
     if scope.frontend:
-        install_frontend(project, mode, offline_dir)
+        if registry is None:
+            install_frontend(project, mode, offline_dir)
+        else:
+            install_frontend(project, mode, offline_dir, npm_registry=registry)
     print("[ok] selected dependencies installed")
 
 
@@ -72,7 +80,8 @@ def install_backend(project: Project, mode: str, offline_dir: Path) -> None:
     run([project.python, "-m", "pip", "check"], project.root)
 
 
-def install_frontend(project: Project, mode: str, offline_dir: Path) -> None:
+def install_frontend(project: Project, mode: str, offline_dir: Path, *,
+                     npm_registry: str | None = None) -> None:
     command: list[str | Path] = [
         required_tool("npm"),
         "ci",
@@ -84,7 +93,12 @@ def install_frontend(project: Project, mode: str, offline_dir: Path) -> None:
         require_files(cache, "offline npm cache")
         command += ["--offline", "--cache", cache]
     try:
-        run(command, project.frontend)
+        if npm_registry is None:
+            run(command, project.frontend)
+        else:
+            run(command, project.frontend, extra_env={
+                "NPM_CONFIG_REGISTRY": npm_registry, "NPM_CONFIG_REPLACE_REGISTRY_HOST": "npmjs",
+            })
     except LauncherError as error:
         if mode == "offline":
             raise LauncherError(
@@ -94,7 +108,8 @@ def install_frontend(project: Project, mode: str, offline_dir: Path) -> None:
         raise
 
 
-def prepare_offline(project: Project, scope: Scope, offline_dir: Path) -> None:
+def prepare_offline(project: Project, scope: Scope, offline_dir: Path, *,
+                    npm_registry: str | None = None) -> None:
     scope.require_any()
     if scope.backend:
         wheels = offline_dir / "wheels"
@@ -118,7 +133,10 @@ def prepare_offline(project: Project, scope: Scope, offline_dir: Path) -> None:
         cache.mkdir(parents=True, exist_ok=True)
         populate_npm_cache(project, cache)
         verify_npm_cache(project, cache)
-    write_offline_manifest(project, scope, offline_dir)
+    if npm_registry is None:
+        write_offline_manifest(project, scope, offline_dir)
+    else:
+        write_offline_manifest(project, scope, offline_dir, npm_registry=npm_registry)
     print(f"[ok] offline dependencies prepared and verified at {offline_dir}")
 
 

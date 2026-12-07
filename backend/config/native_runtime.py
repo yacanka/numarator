@@ -24,7 +24,13 @@ def prepare(args, settings) -> None:
         build_frontend(frontend)
     verify_frontend(frontend)
     if args.migrate:
-        call_command('migrate', interactive=False)
+        backups = getattr(args, 'manager_backups', None)
+        new_only = getattr(args, 'manager_new_only', False)
+        if backups is not None or new_only:
+            from .manager_setup import manager_migrate
+            manager_migrate(backups, new_only=new_only)
+        else:
+            call_command('migrate', interactive=False)
     try:
         call_command('migrate', check_unapplied=True, interactive=False)
     except SystemExit as error:
@@ -63,6 +69,8 @@ def main() -> int:
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--ensure-admin', action='store_true')
+    parser.add_argument('--manager-backups', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--manager-new-only', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if os.environ.get('DJANGO_SETTINGS_MODULE') != 'config.settings.native':
         parser.error('use launcher.py prod to select the native profile')
@@ -78,6 +86,9 @@ def main() -> int:
         from django.conf import settings
         from .settings.native_environment import data_dir
         with instance_lock(data_dir):
+            if args.manager_new_only:
+                from .manager_setup import require_new_database
+                require_new_database()
             prepare(args, settings)
             if args.check:
                 print('[ok] native production checks completed')

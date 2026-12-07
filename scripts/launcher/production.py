@@ -46,6 +46,7 @@ def prod(
     build_frontend: bool = False, check_only: bool = False,
     prepare_only: bool = False, ensure_admin: bool = False,
     ready: Callable[[], bool] | None = None,
+    manager_backup_dir: Path | None = None, manager_new_only: bool = False,
 ) -> None:
     if prepare_only and check_only:
         raise LauncherError("--prepare-only cannot be combined with --check")
@@ -77,6 +78,10 @@ def prod(
         command.append("--migrate")
     if build_frontend:
         command.append("--build-frontend")
+    if manager_backup_dir is not None:
+        command.extend(("--manager-backups", manager_backup_dir))
+    if manager_new_only:
+        command.append("--manager-new-only")
     if prepare_only:
         command.append("--prepare-only")
         if ensure_admin:

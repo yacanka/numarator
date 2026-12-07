@@ -132,10 +132,8 @@ def fingerprint(project: Project) -> dict:
 
 
 @contextmanager
-def checkout_lock(paths: Paths):
-    """Hold through runtime: setup must not replace files used by a running profile."""
-    directory(paths.checkout)
-    lock_file = paths.checkout / "launcher.lock"
+def locked_file(lock_file: Path, busy_message: str):
+    directory(lock_file.parent)
     if lock_file.is_symlink():
         raise LauncherError("Launcher lock cannot be a symbolic link")
     with lock_file.open("a+b") as handle:
@@ -152,7 +150,7 @@ def checkout_lock(paths: Paths):
                 import fcntl
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise LauncherError("Numarator quickstart is already running for this checkout; stop it first") from error
+            raise LauncherError(busy_message) from error
         try:
             yield
         finally:
@@ -161,3 +159,9 @@ def checkout_lock(paths: Paths):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def checkout_lock(paths: Paths):
+    """Hold through runtime: setup must not replace files used by a running profile."""
+    return locked_file(paths.checkout / "launcher.lock",
+                       "Numarator is already running or preparing this checkout; stop that process first")

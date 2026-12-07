@@ -17,6 +17,7 @@ class Project:
 
     root: Path
     environment: str = "development"
+    virtual_environment: Path | None = None
 
     @classmethod
     def load(cls, root: Path, environment: str = "development") -> "Project":
@@ -62,7 +63,7 @@ class Project:
     @property
     def venv(self) -> Path:
         # Keep compatibility with start-dev.bat and start-dev.sh.
-        return self.backend / ".venv"
+        return self.virtual_environment or self.backend / ".venv"
 
     @property
     def python(self) -> Path:
