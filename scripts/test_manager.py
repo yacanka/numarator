@@ -122,6 +122,35 @@ class ManagerTests(unittest.TestCase):
         self.assertNotEqual(cert.read_bytes(), original[0])
         self.assertNotEqual(key.read_bytes(), original[1])
 
+    @unittest.skipUnless(os.name == "nt", "Windows TLS directory permissions")
+    def test_tls_creation_and_renewal_work_when_icacls_times_out(self):
+        from types import SimpleNamespace
+
+        from backend.config.manager_setup import generate_tls
+        from backend.config.native_tls import validate_tls
+
+        cert, key = self.root / "tls" / "server.crt", self.root / "tls" / "server.key"
+        backups = self.root / "backups"
+        args = SimpleNamespace(host="127.0.0.1", cert=cert, key=key, backups=backups, replace=False)
+        run = subprocess.run
+
+        def timeout_icacls(command, *arguments, **options):
+            if Path(command[0]).name.lower() == "icacls.exe":
+                raise subprocess.TimeoutExpired(command, 10)
+            return run(command, *arguments, **options)
+
+        with mock.patch("subprocess.run", side_effect=timeout_icacls), redirect_stdout(StringIO()):
+            generate_tls(args)
+            original = (cert.read_bytes(), key.read_bytes())
+            args.replace = True
+            generate_tls(args)
+
+        validate_tls(cert, key, args.host)
+        backup, = backups.glob("tls-*")
+        self.assertEqual((backup / "certificate.pem").read_bytes(), original[0])
+        self.assertEqual((backup / "private-key.pem").read_bytes(), original[1])
+        self.assertNotEqual(key.read_bytes(), original[1])
+
     def test_tls_publish_restores_first_target_if_second_replace_fails(self):
         from backend.config.manager_data import publish_tls
 

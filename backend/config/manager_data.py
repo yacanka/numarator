@@ -3,10 +3,8 @@
 import hashlib
 import json
 import os
-import re
 import sqlite3
 import stat
-import subprocess
 import tempfile
 import time
 from contextlib import ExitStack, closing
@@ -28,15 +26,12 @@ def restrict(directory: Path) -> None:
     if os.name != "nt":
         directory.chmod(0o700)
         return
-    system = Path(os.environ["SystemRoot"]) / "System32"
-    result = subprocess.run([system / "whoami.exe", "/user", "/fo", "csv", "/nh"],
-                            capture_output=True, text=True, check=True, timeout=10)
-    sid = re.search(r"S-1-(?:\d+-)*\d+", result.stdout)
-    if sid is None:
-        raise OSError("Geçerli Windows hesabı belirlenemedi.")
-    subprocess.run([system / "icacls.exe", directory, "/inheritance:r", "/grant:r",
-                    f"*{sid.group()}:(OI)(CI)F"],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    from .manager_windows_acl import restrict_directory
+
+    try:
+        restrict_directory(directory)
+    except OSError as error:
+        raise OSError(f"Windows klasör izinleri ayarlanamadı ({directory}). {error}") from error
 
 
 def backup_directory(root: Path, prefix: str) -> Path:
