@@ -53,6 +53,8 @@ def serve(args, settings) -> None:
     # A single worker and serialized Django views are part of the SQLite contract.
     uvicorn.run(
         application, host=settings.HOST, port=settings.PORT, workers=1,
+        # Avoid Windows Proactor transport errors when a TLS peer resets the socket.
+        loop='asyncio:SelectorEventLoop' if sys.platform == 'win32' else 'auto',
         ssl_certfile=str(args.tls_cert_file), ssl_keyfile=str(args.tls_key_file),
         proxy_headers=False, server_header=False, lifespan='off',
         ws='none', access_log=False, timeout_keep_alive=5,

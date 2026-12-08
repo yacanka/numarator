@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import http.cookiejar
 import io
@@ -42,6 +43,7 @@ from config.native_frontend import MANIFEST_NAME, artifact_hashes, verify_fronte
 from config.native_lock import instance_lock
 from config.native_runtime import prepare
 from config.native_tls import validate_tls
+from scripts.launcher.readiness import Readiness
 
 
 def tls_files(root, host='127.0.0.1', days=30):
@@ -122,6 +124,20 @@ class StartupTests(unittest.TestCase):
     def args(self, **overrides):
         return SimpleNamespace(tls_cert_file=Path('cert'), tls_key_file=Path('key'),
                                **{'check': False, 'migrate': False, 'build_frontend': False, **overrides})
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows TLS event loop')
+    def test_native_https_uses_selector_loop_on_windows(self):
+        from config.native_runtime import serve
+
+        async def observe_loop(server, sockets=None):
+            self.assertIsInstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop)
+            server.started = True
+
+        settings = SimpleNamespace(HOST='127.0.0.1', PORT=8443,
+                                   CSRF_TRUSTED_ORIGINS=['https://127.0.0.1:8443'])
+        with mock.patch.dict(sys.modules, {'config.native_asgi': SimpleNamespace(application=object())}), \
+                mock.patch('uvicorn.Server.serve', new=observe_loop), redirect_stdout(io.StringIO()):
+            serve(self.args(), settings)
 
     @mock.patch('config.native_runtime.verify_frontend')
     @mock.patch('config.native_runtime.call_command')
@@ -412,6 +428,7 @@ class HTTPSIntegrationTests(unittest.TestCase):
                                                 urllib.request.HTTPCookieProcessor(cookies),
                                                 urllib.request.HTTPSHandler(context=context))
             url = f'https://127.0.0.1:{port}'
+            ready = Readiness(url, url, cert, on_ready=lambda _url: None)
             with log.open('w') as output:
                 server = subprocess.Popen([*command, '--migrate'], cwd=backend, env=env,
                                           stdout=output, stderr=subprocess.STDOUT)
@@ -419,19 +436,18 @@ class HTTPSIntegrationTests(unittest.TestCase):
                     for _ in range(150):
                         if server.poll() is not None:
                             self.fail(log.read_text())
-                        try:
-                            with opener.open(url + '/login', timeout=1) as response:
-                                self.assertIn(b'id="app"', response.read())
+                        if ready():
                             break
-                        except (urllib.error.URLError, TimeoutError):
-                            time.sleep(0.1)
+                        time.sleep(0.1)
                     else:
                         self.fail('HTTPS did not become ready: ' + log.read_text())
                     for path in ('/', '/formats/00000000-0000-0000-0000-000000000001/edit',
-                                 '/assets/app.js', '/static/admin/css/base.css'):
+                                 '/login', '/assets/app.js', '/static/admin/css/base.css'):
                         with opener.open(url + path, timeout=5) as response:
                             self.assertEqual(response.status, 200)
                             self.assertIn('max-age=', response.headers['Strict-Transport-Security'])
+                            if path == '/login':
+                                self.assertIn(b'id="app"', response.read())
                     for path, expected in [('/api/missing', 404), ('/assets/missing.js', 404),
                                            ('/media/private.txt', 404), ('/api/v1/formats/', 401)]:
                         with self.assertRaises(urllib.error.HTTPError) as error:

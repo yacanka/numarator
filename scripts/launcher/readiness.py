@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import ssl
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -52,6 +53,7 @@ class Readiness:
             _NoRedirect(),
         )
         self._ready = False
+        self._last_failure = None
         self._on_ready = on_ready
 
     @staticmethod
@@ -68,7 +70,16 @@ class Readiness:
     def __call__(self) -> bool:
         if self._ready:
             return True
-        if not self._probe(self._frontend_probe) or not self._probe(self._backend_probe, csrf=True):
+        url = self._frontend_probe
+        failure = self._probe(url)
+        if failure is None:
+            url = self._backend_probe
+            failure = self._probe(url, csrf=True)
+        if failure is not None:
+            detail = f"{url} ({failure})"
+            if detail != self._last_failure:
+                print(f"[startup] Waiting for {detail}", file=sys.stderr, flush=True)
+                self._last_failure = detail
             return False
         self._ready = True
         print(f"[ready] Services are ready: {self.frontend_url}", flush=True)
@@ -81,22 +92,27 @@ class Readiness:
             print(f"Open the application in your browser: {self.frontend_url}", flush=True)
         return True
 
-    def _probe(self, url: str, *, csrf: bool = False) -> bool:
+    def _probe(self, url: str, *, csrf: bool = False) -> str | None:
         try:
             with self._opener.open(url, timeout=1.0) as response:
                 if response.status != 200:
-                    return False
+                    return f"HTTP {response.status}"
                 if not csrf:
-                    return True
+                    return None
                 # Bound parsing work even if another service occupies the port.
                 body = response.read(65537)
                 if len(body) > 65536:
-                    return False
+                    return "CSRF response exceeds 64 KiB"
                 payload = json.loads(body)
-                return isinstance(payload, dict) and payload.get("success") is True
+                if not isinstance(payload, dict) or payload.get("success") is not True:
+                    return "CSRF response did not report success"
+                return None
         except urllib.error.HTTPError as error:
             error.close()
-            return False
-        except (OSError, urllib.error.URLError, http.client.HTTPException,
-                json.JSONDecodeError, UnicodeDecodeError):
-            return False
+            return f"HTTP {error.code}"
+        except urllib.error.URLError as error:
+            return str(error.reason)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return "CSRF response is not valid JSON"
+        except (OSError, http.client.HTTPException) as error:
+            return str(error) or type(error).__name__

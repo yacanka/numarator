@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -248,8 +248,13 @@ class ReadinessTests(unittest.TestCase):
         responses = self.responses()
         responses["/api/v1/auth/csrf/"] = (503, b'{"success": true}', {})
         with readiness_server(responses) as (url, _), \
-                mock.patch("scripts.launcher.readiness.webbrowser.open") as browser:
-            self.assertFalse(Readiness(url, url)())
+                mock.patch("scripts.launcher.readiness.webbrowser.open") as browser, \
+                redirect_stderr(io.StringIO()) as log:
+            ready = Readiness(url, url)
+            self.assertFalse(ready())
+            self.assertFalse(ready())
+        self.assertIn(f"{url}/api/v1/auth/csrf/", log.getvalue())
+        self.assertEqual(log.getvalue().count("HTTP 503"), 1)
         browser.assert_not_called()
 
     def test_external_redirect_is_not_followed(self):
