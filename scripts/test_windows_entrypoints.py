@@ -14,6 +14,9 @@ import tempfile
 import unittest
 import venv
 from pathlib import Path
+from queue import Queue
+
+from scripts.manager.session import Session
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,7 +49,8 @@ class WindowsEntrypointTests(unittest.TestCase):
             "from pathlib import Path\n"
             "Path(os.environ['NUMARATOR_TEST_RESULT']).write_text(\n"
             "    json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd(),\n"
-            "                'python': sys.executable}),\n"
+            "                'python': sys.executable,\n"
+            "                'site_hook': os.environ.get('NUMARATOR_TEST_SITE_HOOK')}),\n"
             "    encoding='utf-8',\n"
             ")\n"
             "sys.exit(int(os.environ.get('NUMARATOR_TEST_EXIT', '0')))\n",
@@ -55,6 +59,14 @@ class WindowsEntrypointTests(unittest.TestCase):
 
     def install_local_python(self) -> None:
         shutil.copytree(self.runtime, self.root / "backend" / ".venv")
+
+    def install_site_hook(self) -> Path:
+        self.install_local_python()
+        runtime = self.root / "backend" / ".venv"
+        (runtime / "Lib" / "site-packages" / "test_startup.pth").write_text(
+            "import os; os.environ['NUMARATOR_TEST_SITE_HOOK'] = 'loaded'\n", encoding="ascii",
+        )
+        return runtime / "Scripts" / "python.exe"
 
     def run_entrypoint(
         self, name: str, *arguments: str, exit_code: int = 0, path: str = "",
@@ -126,6 +138,34 @@ class WindowsEntrypointTests(unittest.TestCase):
                     json.loads(self.result.read_text(encoding="utf-8"))["argv"][-1],
                     "--prepare",
                 )
+
+    def test_prod_shortcut_keeps_python_startup_hooks_out_of_readiness_process(self) -> None:
+        self.install_site_hook()
+
+        completed = self.run_entrypoint("start-prod.bat")
+
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIsNone(json.loads(self.result.read_text(encoding="utf-8"))["site_hook"])
+
+    def test_manager_prod_worker_keeps_python_startup_hooks_out_of_readiness_process(self) -> None:
+        python = self.install_site_hook()
+        bootstrap = self.root / "scripts" / "launcher" / "windows_child.py"
+        bootstrap.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "scripts" / "launcher" / bootstrap.name, bootstrap)
+        worker = self.root / "scripts" / "manager" / "worker.py"
+        worker.parent.mkdir()
+        worker.write_text(
+            "import json, os\n"
+            "print('[Numarator Manager] ' + json.dumps(\n"
+            "    {'type': 'done', 'site_hook': os.environ.get('NUMARATOR_TEST_SITE_HOOK')}))\n",
+            encoding="ascii",
+        )
+
+        events = Queue()
+        session = Session(self.root, python, {"profile": "production", "action": "start"}, events)
+        self.addCleanup(session.send, {"type": "stop"})
+
+        self.assertEqual(events.get(timeout=15), {"type": "done", "site_hook": None})
 
     def test_entrypoints_fall_back_to_python_on_path(self) -> None:
         for name in ("start-local.bat", "start-prod.bat"):

@@ -43,7 +43,8 @@ class Session:
             env = environment({"PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"})
             env.pop("PYTHONHOME", None)
             env.pop("PYTHONPATH", None)
-            command = [str(python), "-E", "-B", "-X", "utf8", "-u", "-m", "scripts.manager.worker"]
+            # The worker is stdlib-only. Site hooks can replace the PEM trust used by readiness.
+            command = [str(python), "-E", "-S", "-B", "-X", "utf8", "-u", "-m", "scripts.manager.worker"]
             if os.name == "nt":
                 # PyInstaller's process-wide DLL path must not leak into a
                 # different CPython. Workers run from the portable source tree.

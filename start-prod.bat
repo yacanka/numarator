@@ -3,6 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 set "ERRORLEVEL="
 set "ROOT_DIR=%~dp0"
 set "VENV_PYTHON=%ROOT_DIR%backend\.venv\Scripts\python.exe"
+rem Keep site hooks out of the launcher's HTTPS readiness checks.
 
 pushd "%ROOT_DIR%"
 if errorlevel 1 goto :directory_error
@@ -27,22 +28,22 @@ set "EXIT_CODE=1"
 goto :finished
 
 :run_venv
-"%VENV_PYTHON%" "%ROOT_DIR%launcher.py" quickstart --environment production %*
+"%VENV_PYTHON%" -S "%ROOT_DIR%launcher.py" quickstart --environment production %*
 set "EXIT_CODE=%ERRORLEVEL%"
 goto :finished
 
 :run_py
-py.exe -3 "%ROOT_DIR%launcher.py" quickstart --environment production %*
+py.exe -3 -S "%ROOT_DIR%launcher.py" quickstart --environment production %*
 set "EXIT_CODE=%ERRORLEVEL%"
 goto :finished
 
 :run_python
-python.exe "%ROOT_DIR%launcher.py" quickstart --environment production %*
+python.exe -S "%ROOT_DIR%launcher.py" quickstart --environment production %*
 set "EXIT_CODE=%ERRORLEVEL%"
 goto :finished
 
 :run_python3
-python3.exe "%ROOT_DIR%launcher.py" quickstart --environment production %*
+python3.exe -S "%ROOT_DIR%launcher.py" quickstart --environment production %*
 set "EXIT_CODE=%ERRORLEVEL%"
 goto :finished
 
