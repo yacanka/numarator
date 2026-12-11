@@ -176,6 +176,22 @@ class GeneratedDocumentApiTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+    def test_stale_operator_cannot_overwrite_a_cancellation(self):
+        prior = GeneratedDocument.objects.get(pk=self.document.pk)
+        self.document.cancel(reason='Hatalı giriş')
+        response = self.client.patch(
+            f'/api/v1/documents/{prior.id}/status/',
+            {'status': 'used', 'expected_status': 'active'}, format='json',
+        )
+        self.assertEqual(response.status_code, 409)
+        from apps.core.exceptions import StatusConflict
+        with self.assertRaises(StatusConflict):
+            prior.mark_used()
+        prior.refresh_from_db()
+        self.assertEqual(prior.status, 'cancelled')
+        self.assertEqual(prior.cancellation_reason, 'Hatalı giriş')
+        self.assertIsNone(prior.used_at)
+
     def test_legacy_validation_reports_lifecycle_validity(self):
         for document_status, expected_valid in [
             ('active', True), ('cancelled', False), ('used', False), ('expired', False),

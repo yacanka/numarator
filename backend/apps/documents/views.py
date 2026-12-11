@@ -89,7 +89,8 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
 
         doc.change_status(
             serializer.validated_data['status'],
-            reason=serializer.validated_data.get('reason', '')
+            reason=serializer.validated_data.get('reason', ''),
+            expected_status=serializer.validated_data.get('expected_status'),
         )
         data = self.get_serializer(doc).data
         return Response({'success': True, 'data': data})

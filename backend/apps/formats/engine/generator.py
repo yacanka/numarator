@@ -6,9 +6,9 @@ from typing import Any, Dict, List, Optional
 from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
-from redis.exceptions import LockNotOwnedError
+from redis.exceptions import RedisError
 
-from apps.core.exceptions import DuplicateNumberError
+from apps.core.exceptions import DuplicateNumberError, GenerationBusy
 
 from .segments import BaseSegment, ChecksumSegment, SegmentConfig, get_segment_class
 
@@ -78,8 +78,8 @@ class DocumentNumberGenerator:
         metadata: Optional[Dict[str, Any]] = None,
     ) -> List['GeneratedDocument']:
         """Generate a batch atomically, rolling back every item on failure."""
-        if count > 1000:
-            raise ValueError('Bulk generate limit is 1000')
+        if type(count) is not int or not 1 <= count <= 1000:
+            raise ValueError('Bulk generation requires a count between 1 and 1000')
         with self.generation_lock(), transaction.atomic():
             return [
                 self._generate_with_retries(context_data, user, metadata, None, '')
@@ -102,6 +102,9 @@ class DocumentNumberGenerator:
     def generation_lock(self):
         """Serialize a format's generation before starting a transaction."""
         lock_key = f'{self.LOCK_PREFIX}{self.format.id}'
+        # SQLite has a single writer even when two formats have separate counters.
+        if connection.vendor == 'sqlite':
+            lock_key = f'{self.LOCK_PREFIX}sqlite'
         lock = getattr(cache, 'lock', lambda *args, **kwargs: None)(lock_key, self.LOCK_TIMEOUT)
         if lock:
             with self._redis_lock(lock):
@@ -114,17 +117,17 @@ class DocumentNumberGenerator:
     def _redis_lock(self, lock):
         acquired = lock.acquire(blocking=True, blocking_timeout=10)
         if not acquired:
-            raise RuntimeError('Could not acquire lock for document generation')
+            raise GenerationBusy()
         try:
             yield
         finally:
             try:
                 lock.release()
-            except LockNotOwnedError:
-                # Database row locks and uniqueness still protect generation.
-                # An expired lease must not turn a committed result into an
-                # apparent failure, or replace the exception that rolled it back.
-                logger.warning('Document generation lock lease expired for format=%s', self.format.id)
+            except RedisError:
+                # Release happens after commit. A lost connection or expired lease
+                # must not turn a committed result into an apparent failure.
+                logger.warning('Could not release generation lock for format=%s', self.format.id,
+                               exc_info=True)
 
     @contextmanager
     def _thread_lock(self, lock_key: str):
@@ -222,6 +225,11 @@ class DocumentNumberGenerator:
         return ''.join(parts)
 
     def _validate_document_number(self, document_number: str) -> None:
+        from apps.documents.models import GeneratedDocument
+
+        limit = GeneratedDocument._meta.get_field('document_number').max_length
+        if not document_number.strip() or len(document_number) > limit:
+            raise ValueError(f'Document number must contain text and be at most {limit} characters')
         if not self.format.validation_regex:
             return
         import re
@@ -240,11 +248,15 @@ class DocumentNumberGenerator:
         )
         if created:
             return sequence.current_value
+        if sequence.step < 1 or sequence.current_value > 2**63 - 1 - sequence.step:
+            raise ValueError('Sequence cannot advance within the supported integer range')
         sequence.current_value += sequence.step
         sequence.save(update_fields=['current_value', 'updated_at'])
         return sequence.current_value
 
     def _sequence_defaults(self) -> Dict[str, int]:
+        if self.format.sequence_step < 1:
+            raise ValueError('Sequence step must be at least 1')
         return {
             'current_value': self.format.sequence_start,
             'step': self.format.sequence_step,

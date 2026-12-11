@@ -5,7 +5,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.db import close_old_connections, connection
+from django.db import OperationalError, close_old_connections, connection
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -246,6 +246,23 @@ class PrivateApiTests(TestCase):
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(GeneratedDocument.objects.count(), 1)
+
+    def test_failed_receipt_write_rolls_back_number_and_allows_identical_retry(self):
+        original_save = IdempotencyRecord.save
+
+        def fail_link(record, *args, **kwargs):
+            if record.document_id is not None:
+                raise OperationalError('Receipt storage unavailable')
+            return original_save(record, *args, **kwargs)
+
+        with patch.object(IdempotencyRecord, 'save', fail_link):
+            self.assertEqual(self.generate().status_code, 503)
+        self.assertFalse(IdempotencyRecord.objects.exists())
+        self.assertFalse(GeneratedDocument.objects.exists())
+        self.assertFalse(self.document_format.sequences.exists())
+        self.assertEqual(self.generate().status_code, 201)
+        self.assertEqual(self.generate().status_code, 200)
+        self.assertEqual(GeneratedDocument.objects.get().sequence_value, 1)
 
     def test_generate_requires_well_formed_idempotency_key(self):
         response = self.client.post(

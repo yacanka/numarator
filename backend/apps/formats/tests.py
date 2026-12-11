@@ -1,14 +1,16 @@
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from threading import Barrier
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, close_old_connections, connection
+from django.db import IntegrityError, OperationalError, close_old_connections, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
-from redis.exceptions import LockNotOwnedError
+from redis.exceptions import ConnectionError as RedisConnectionError, LockNotOwnedError
 
 from apps.documents.models import GeneratedDocument
+from apps.formats.engine.generator import DocumentNumberGenerator
 from apps.formats.engine.segments import DateSegment, SegmentConfig
 from apps.formats.models import DocumentFormat, FormatCategory, FormatSequence
 
@@ -61,6 +63,37 @@ class DocumentNumberGeneratorTests(TestCase):
 
         self.assertIn('INV-', preview)
         self.assertFalse(FormatSequence.objects.exists())
+
+    def test_database_reserves_numbers_across_formats_and_statuses(self):
+        original = self.format.get_generator().generate()
+        other = DocumentFormat.objects.create(code='OTHER', name='Other')
+        for status, _ in GeneratedDocument.STATUS_CHOICES:
+            with self.subTest(status=status):
+                original.change_status(status)
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    GeneratedDocument.objects.create(
+                        format=other, document_number=original.document_number,
+                        sequence_value=999, generated_at=original.generated_at,
+                    )
+        self.assertEqual(GeneratedDocument.objects.count(), 1)
+
+    def test_counter_overflow_rolls_back_before_writing(self):
+        limit = 2**63 - 1
+        counter = FormatSequence.objects.create(format=self.format, period_key='ALL',
+                                                current_value=limit - 1, step=2)
+        with self.assertRaisesMessage(ValueError, 'integer range'):
+            self.format.get_generator().generate()
+        counter.refresh_from_db()
+        self.assertEqual(counter.current_value, limit - 1)
+        self.assertFalse(self.format.generated_documents.exists())
+
+    def test_invalid_rendered_length_rolls_back_sequence(self):
+        self.format.segments_config = [{'type': 'context', 'config': {'key': 'text', 'max_length': 201}}]
+        for invalid in ['', '  ', 'A' * 201]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.format.get_generator().generate(context_data={'text': invalid})
+        self.assertFalse(self.format.sequences.exists())
+        self.assertFalse(self.format.generated_documents.exists())
 
     def test_monthly_reset_uses_period_specific_sequences(self):
         """Reset periods are isolated by period key in sequence storage."""
@@ -159,6 +192,29 @@ class DocumentFormatApiTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertTrue(response.data['success'])
         self.assertEqual(response.data['data']['name'], 'Finance')
+
+    def test_format_rejects_zero_step(self):
+        response = self.client.patch(f'/api/v1/formats/{self.format.id}/',
+                                     {'sequence_step': 0}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.format.refresh_from_db()
+        self.assertEqual(self.format.sequence_step, 1)
+
+    def test_database_failure_returns_service_error_and_preserves_counter(self):
+        with patch.object(GeneratedDocument.objects, 'create', side_effect=OperationalError('db detail')):
+            response = self.client.post(f'/api/v1/formats/{self.format.id}/generate/', {}, format='json')
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('db detail', str(response.data))
+        self.assertFalse(self.format.sequences.exists())
+        self.assertEqual(self.format.get_generator().generate().sequence_value, 1)
+
+    def test_lock_timeout_does_not_start_generation(self):
+        with patch('apps.formats.engine.generator.cache.lock', create=True) as make_lock:
+            make_lock.return_value.acquire.return_value = False
+            response = self.client.post(f'/api/v1/formats/{self.format.id}/generate/', {}, format='json')
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(self.format.sequences.exists())
+        self.assertFalse(self.format.generated_documents.exists())
 
     def test_duplicate_category_code_has_actionable_message(self):
         """Duplicate category codes explain which field must change."""
@@ -330,3 +386,49 @@ class DocumentGenerationTransactionTests(TransactionTestCase):
         self.assertEqual(sorted(results), [[1, 2, 3], [4, 5, 6], [7, 8, 9]])
         self.assertEqual(self.format.generated_documents.count(), 9)
         self.assertEqual(self.format.sequences.get().current_value, 9)
+
+    def test_competing_formats_with_identical_output_cannot_commit_twins(self):
+        formats = [self.format] + [
+            DocumentFormat.objects.create(code=f'COMPETE_{i}', name='Competing format',
+                                          segments_config=self.format.segments_config)
+            for i in range(3)
+        ]
+        start = Barrier(len(formats))
+
+        def issue(fmt):
+            close_old_connections()
+            try:
+                start.wait(timeout=10)
+                return fmt.get_generator().generate().document_number
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=len(formats)) as pool:
+            numbers = list(pool.map(issue, formats))
+        self.assertEqual(sorted(numbers), ['001', '002', '003', '004'])
+        self.assertEqual(GeneratedDocument.objects.count(), 4)
+
+    def test_postgres_allocates_contiguous_values_with_overlapping_lock_leases(self):
+        if connection.vendor != 'postgresql':
+            self.skipTest('Requires PostgreSQL row locks')
+        start = Barrier(4)
+
+        def issue_batch(_):
+            close_old_connections()
+            try:
+                start.wait(timeout=10)
+                return [doc.sequence_value for doc in self.format.get_generator().bulk_generate(3)]
+            finally:
+                close_old_connections()
+
+        with patch.object(DocumentNumberGenerator, 'generation_lock', return_value=nullcontext()), \
+                ThreadPoolExecutor(max_workers=4) as pool:
+            batches = list(pool.map(issue_batch, range(4)))
+        self.assertEqual(sorted(batches), [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]])
+        self.assertEqual(self.format.sequences.get().current_value, 12)
+
+    def test_redis_disconnect_during_release_does_not_hide_committed_number(self):
+        with patch('apps.formats.engine.generator.cache.lock', create=True) as make_lock:
+            make_lock.return_value.release.side_effect = RedisConnectionError('release failed')
+            doc = self.format.get_generator().generate()
+        self.assertEqual(GeneratedDocument.objects.get().pk, doc.pk)

@@ -116,6 +116,11 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
     def validate_code(self, value):
         return value.upper()
 
+    def validate_sequence_step(self, value):
+        if value < 1:
+            raise serializers.ValidationError('Sequence step must be at least 1')
+        return value
+
     def validate_segments_config(self, value):
         if not value:
             raise serializers.ValidationError("At least one segment is required")

@@ -1,7 +1,7 @@
 import hashlib
 import json
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 
 from .exceptions import Conflict
 from .models import IdempotencyRecord
@@ -41,20 +41,11 @@ def generate_idempotently(*, credential, idempotency_key, document_format, paylo
 @transaction.atomic
 def _generate_idempotently(*, credential, idempotency_key, generator, payload, user):
     payload_hash = request_digest(payload)
-    created = False
-    try:
-        with transaction.atomic():
-            record = IdempotencyRecord.objects.create(
-                credential=credential,
-                key=idempotency_key,
-                request_hash=payload_hash,
-            )
-            created = True
-    except IntegrityError:
-        record = IdempotencyRecord.objects.select_for_update().get(
-            credential=credential,
-            key=idempotency_key,
-        )
+    record, created = IdempotencyRecord.objects.select_for_update().get_or_create(
+        credential=credential,
+        key=idempotency_key,
+        defaults={'request_hash': payload_hash},
+    )
 
     validate_idempotency_payload(record, payload)
     if record.document_id:

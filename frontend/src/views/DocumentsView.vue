@@ -165,15 +165,16 @@ function isStatusUpdating(id: string) {
 }
 
 async function handleStatusChange(row: GeneratedDocument, nextStatus: GeneratedDocument['status']) {
-  if (row.status === nextStatus) return
+  if (row.status === nextStatus || isStatusUpdating(row.id)) return
   updatingStatusIds.value = [...updatingStatusIds.value, row.id]
   try {
-    const response = await documentsApi.updateStatus(row.id, nextStatus)
+    const response = await documentsApi.updateStatus(row.id, nextStatus, '', row.status)
     applyDocumentUpdate(response.data.data)
     await fetchDocuments()
     message.success('Durum güncellendi')
   } catch (err: any) {
     message.error(err.response?.data?.error?.message || 'Durum güncellenemedi')
+    if (err.response?.status === 409) await fetchDocuments()
   } finally {
     updatingStatusIds.value = updatingStatusIds.value.filter((id) => id !== row.id)
   }

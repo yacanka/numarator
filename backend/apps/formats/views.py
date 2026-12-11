@@ -1,5 +1,4 @@
 # apps/formats/views.py
-import logging
 from itertools import count
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action
@@ -19,9 +18,6 @@ from .serializers import (
 from .filters import DocumentFormatFilter
 from apps.documents.serializers import GeneratedDocumentSerializer
 from apps.core.throttles import GenerateRateThrottle
-
-logger = logging.getLogger(__name__)
-
 
 class FormatCategoryViewSet(viewsets.ModelViewSet):
     queryset = FormatCategory.objects.all()
@@ -158,8 +154,7 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
                     'count': len(docs)
                 })
 
-        except Exception as e:
-            logger.error(f"Generation failed: {e}", exc_info=True)
+        except (ValueError, TypeError, RuntimeError) as e:
             return Response(
                 {'success': False, 'error': {'message': str(e)}},
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY

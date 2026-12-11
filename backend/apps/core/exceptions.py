@@ -1,10 +1,28 @@
 # apps/core/exceptions.py
 from rest_framework.views import exception_handler
+from rest_framework.exceptions import APIException
+from django.db import OperationalError
+from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 from rest_framework.response import Response
 from rest_framework import status
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+class GenerationBusy(APIException):
+    status_code = 503
+    default_detail = 'Number generation is busy. Please try again later.'
+
+
+class StorageUnavailable(APIException):
+    status_code = 503
+    default_detail = 'Service temporarily unavailable. Check the result before retrying.'
+
+
+class StatusConflict(APIException):
+    status_code = 409
+    default_detail = 'Belgenin durumu değişti. Güncel durumunu kontrol edin.'
 
 
 class DocumentNumberError(Exception):
@@ -29,6 +47,9 @@ class DuplicateNumberError(DocumentNumberError):
 
 def custom_exception_handler(exc, context):
     """Wrap DRF errors in the API envelope used by the frontend."""
+    if isinstance(exc, (OperationalError, RedisConnectionError, RedisTimeoutError)):
+        logger.exception('Storage operation failed')
+        exc = StorageUnavailable()
     response = exception_handler(exc, context)
 
     if response is not None:

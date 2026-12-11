@@ -250,6 +250,7 @@ async function saveFormat(data: Partial<DocumentFormat>) {
 }
 
 async function handleGenerate() {
+  if (generating.value) return
   if (!isEdit.value) {
     message.warning('Önce formatı kaydedin')
     return

@@ -28,8 +28,24 @@ function setup(context: any, count = 1) {
   })
   const view = harness.mount('@/views/DocumentsView.vue')
   context.after(view.unmount)
-  return view
+  return { ...view, documentsApi, records }
 }
+
+test('a concurrent cancellation refreshes the row after a stale status update', async context => {
+  const view = setup(context)
+  await flushPromises()
+  const row = view.state.documents[0]
+  let submitted: unknown[] = []
+  view.documentsApi.updateStatus = async (...args) => {
+    submitted = args
+    view.records[0].status = 'cancelled'
+    throw { response: { status: 409 } }
+  }
+  await view.state.handleStatusChange(row, 'used')
+  assert.deepEqual(submitted, [row.id, 'used', '', 'active'])
+  assert.equal(view.state.documents[0].status, 'cancelled')
+  assert.equal(view.state.updatingStatusIds.length, 0)
+})
 
 test('changing status removes a document from the active filter and refreshes its total', async context => {
   const view = setup(context)

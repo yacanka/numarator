@@ -33,10 +33,11 @@ export const documentsApi = {
   markUsed: (id: string) =>
     apiClient.post(`/documents/${id}/mark-used/`),
 
-  updateStatus: (id: string, status: GeneratedDocument['status'], reason = '') =>
+  updateStatus: (id: string, status: GeneratedDocument['status'], reason = '', expectedStatus?: GeneratedDocument['status']) =>
     apiClient.patch<ApiResponse<GeneratedDocument>>(`/documents/${id}/status/`, {
       status,
       reason,
+      expected_status: expectedStatus,
     }),
 
   validateNumber: (number: string) =>

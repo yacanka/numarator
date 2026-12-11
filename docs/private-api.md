@@ -265,6 +265,14 @@ Hatalar ortak bir zarfla döner:
 | `422` | Format verilen verilerle numara üretemedi | Format/context sözleşmesini kontrol edin. |
 | `429` | Hız limiti aşıldı | `Retry-After` kadar exponential backoff uygulayın. |
 | `500` | Beklenmeyen sunucu hatası | Aynı idempotency anahtarıyla kontrollü retry yapın. |
+| `503` | Üretim kilidi zamanında alınamadı veya depolama servisine erişilemedi | Kısa bir beklemeden sonra aynı API anahtarı, istek gövdesi ve `Idempotency-Key` ile tekrar deneyin. |
+
+Belge numarasının tamamı veritabanında benzersizdir. Farklı formatlar ve dönemler
+aynı metni üretse bile yalnızca biri kaydedilebilir. İptal edilen numara da kayıtlı
+kalır. Bir aday numara doluysa üretici sonraki adayı dener. Beş aday da doluysa
+istek başarısız olur. Bir toplu üretim tamamlanamazsa o isteğin tüm belgeleri ve
+sayaç değişiklikleri geri alınır. Bu nedenle aynı numarayı sık üreten iki formatı
+ayırmak için farklı ön ekler, dönemsel sıfırlamada da numaraya dönem bilgisi ekleyin.
 
 Her cevapta bulunan `X-Request-ID` değerini hata kaydı ve destek taleplerinde saklayın.
 

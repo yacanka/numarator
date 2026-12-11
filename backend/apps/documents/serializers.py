@@ -30,6 +30,7 @@ class CancelDocumentSerializer(serializers.Serializer):
 
 class DocumentStatusUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=GeneratedDocument.STATUS_CHOICES)
+    expected_status = serializers.ChoiceField(choices=GeneratedDocument.STATUS_CHOICES, required=False)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
 
 
