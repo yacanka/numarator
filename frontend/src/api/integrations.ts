@@ -1,6 +1,6 @@
 import { apiClient } from './client'
-import { fetchAllFormats } from './formats'
-import type { ApiResponse, DocumentFormat } from '@/types'
+import { fetchAllFormats, type FormatOption } from './formats'
+import type { ApiResponse } from '@/types'
 
 export interface ApiScope {
   code: string
@@ -41,6 +41,6 @@ export const integrationsApi = {
 }
 
 /** Load every page so format selection is not limited to the first 100 entries. */
-export async function fetchActiveFormats(): Promise<DocumentFormat[]> {
-  return fetchAllFormats({ status: 'active' })
+export async function fetchActiveFormats(): Promise<FormatOption[]> {
+  return fetchAllFormats({ status: 'active', compact: 1 })
 }

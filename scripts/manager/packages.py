@@ -63,17 +63,30 @@ def canonical_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def mismatched_python_pins(project: Project, versions: dict[str, str]) -> list[str]:
+    """Constraints restrict installed versions without requiring a package to be present."""
+    required = set(requirement_files(project.requirements, project.root, include_constraints=False))
+    mismatches = []
+    for file in requirement_files(project.requirements, project.root):
+        for line in file.read_text(encoding="utf-8").splitlines():
+            entry = re.fullmatch(r"\s*([\w.-]+)==([^\s#]+)\s*(?:#.*)?", line)
+            if not entry:
+                continue
+            name, expected = entry.groups()
+            installed = versions.get(canonical_name(name))
+            if installed is None and file not in required:
+                continue
+            if installed != expected:
+                mismatches.append(f"{name}=={expected}")
+    return mismatches
+
+
 def check_packages(project: Project) -> None:
     ensure_virtual_environment(project, create=False)
     result = run([project.python, "-m", "pip", "list", "--format=json", "--disable-pip-version-check"],
                  project.root, capture=True)
     versions = {canonical_name(row["name"]): row["version"] for row in json.loads(result.stdout)}
-    missing = []
-    for file in requirement_files(project.requirements, project.root):
-        for line in file.read_text(encoding="utf-8").splitlines():
-            entry = re.fullmatch(r"\s*([\w.-]+)==([^\s#]+)\s*(?:#.*)?", line)
-            if entry and versions.get(canonical_name(entry[1])) != entry[2]:
-                missing.append(f"{entry[1]}=={entry[2]}")
+    missing = mismatched_python_pins(project, versions)
     if missing:
         print("Eksik veya farklı sürümde Python paketleri. " + ", ".join(missing), flush=True)
     try:

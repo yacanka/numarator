@@ -88,11 +88,14 @@ export const formatsApi = {
     apiClient.get<ApiResponse<DashboardStats>>('/formats/stats/'),
 }
 
-/** Load every page for views and selectors that filter the full format collection locally. */
-export async function fetchAllFormats(
-  filters: Omit<FormatFilters, 'page' | 'page_size'> = {}
-): Promise<DocumentFormat[]> {
-  const formats: DocumentFormat[] = []
+export type FormatOption = Pick<DocumentFormat, 'id' | 'code' | 'name' | 'status'>
+type CollectionFilters = Omit<FormatFilters, 'page' | 'page_size'>
+
+/** Explicit full export for callers that require the whole catalog. */
+export function fetchAllFormats(filters: CollectionFilters & { compact: 1 }): Promise<FormatOption[]>
+export function fetchAllFormats(filters?: CollectionFilters): Promise<DocumentFormat[]>
+export async function fetchAllFormats(filters: CollectionFilters & { compact?: 1 } = {}): Promise<FormatOption[]> {
+  const formats: FormatOption[] = []
   let page = 1
   let totalPages = 1
   do {

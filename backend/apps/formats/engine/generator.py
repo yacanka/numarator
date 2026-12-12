@@ -1,10 +1,13 @@
 import logging
 import threading
 from contextlib import contextmanager
+from datetime import timedelta
+from functools import cached_property
 from typing import Any, Dict, List, Optional
 
 from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
+from django.db.models import Max
 from django.utils import timezone
 from redis.exceptions import RedisError
 
@@ -27,7 +30,11 @@ class DocumentNumberGenerator:
     def __init__(self, format_instance):
         """Build a generator for one document format instance."""
         self.format = format_instance
-        self.segments = self._build_segments()
+
+    @cached_property
+    def segments(self):
+        # Lifecycle operations must be able to lock even an invalid historical definition.
+        return self._build_segments()
 
     def generate(
         self,
@@ -78,13 +85,17 @@ class DocumentNumberGenerator:
         metadata: Optional[Dict[str, Any]] = None,
     ) -> List['GeneratedDocument']:
         """Generate a batch atomically, rolling back every item on failure."""
+        with self.generation_lock(), transaction.atomic():
+            return self.bulk_generate_locked(count, context_data, user, metadata)
+
+    def bulk_generate_locked(self, count, context_data=None, user=None, metadata=None):
+        """Generate in a caller-held format lock and transaction, like generate_locked."""
         if type(count) is not int or not 1 <= count <= 1000:
             raise ValueError('Bulk generation requires a count between 1 and 1000')
-        with self.generation_lock(), transaction.atomic():
-            return [
-                self._generate_with_retries(context_data, user, metadata, None, '')
-                for _ in range(count)
-            ]
+        return [
+            self._generate_with_retries(context_data, user, metadata, None, '')
+            for _ in range(count)
+        ]
 
     def _build_segments(self) -> List[BaseSegment]:
         segments = []
@@ -237,6 +248,35 @@ class DocumentNumberGenerator:
         if not re.fullmatch(self.format.validation_regex, document_number):
             raise ValueError('Generated number does not match validation pattern')
 
+    def resume_current_period(self):
+        """After a period change, keep prior issues reserved under the format lock."""
+        from apps.documents.statistics import midnight
+
+        now = timezone.now()
+        period = self.format.sequence_reset_period
+        documents = self.format.generated_documents.all()
+        if period != 'never':
+            today = timezone.localdate(now)
+            start = {
+                'daily': today,
+                'weekly': today - timedelta(days=today.weekday()),
+                'monthly': today.replace(day=1),
+                'quarterly': today.replace(month=((today.month - 1) // 3) * 3 + 1, day=1),
+                'yearly': today.replace(month=1, day=1),
+            }[period]
+            documents = documents.filter(generated_at__gte=midnight(start), generated_at__lte=now)
+        last = documents.aggregate(last=Max('sequence_value'))['last']
+        if last is None:
+            return
+        key = self._get_period_key(now, period)
+        target = self.format.sequences.filter(period_key=key)
+        # Never lower a counter or consume a higher configured start prematurely.
+        advanced = target.filter(current_value__lt=last).update(current_value=last, updated_at=now)
+        if not advanced and last >= self.format.sequence_start:
+            self.format.sequences.get_or_create(
+                period_key=key, defaults={'current_value': last, 'step': self.format.sequence_step},
+            )
+
     def _get_next_sequence(self, now) -> int:
         from apps.formats.models import FormatSequence
 
@@ -248,10 +288,11 @@ class DocumentNumberGenerator:
         )
         if created:
             return sequence.current_value
+        sequence.step = self.format.sequence_step
         if sequence.step < 1 or sequence.current_value > 2**63 - 1 - sequence.step:
             raise ValueError('Sequence cannot advance within the supported integer range')
         sequence.current_value += sequence.step
-        sequence.save(update_fields=['current_value', 'updated_at'])
+        sequence.save(update_fields=['current_value', 'step', 'updated_at'])
         return sequence.current_value
 
     def _sequence_defaults(self) -> Dict[str, int]:

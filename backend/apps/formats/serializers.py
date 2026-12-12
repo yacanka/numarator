@@ -1,8 +1,30 @@
 # apps/formats/serializers.py
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from .models import DocumentFormat, FormatCategory, FormatSequence, FormatVersion
 from .engine.segments import SEGMENT_REGISTRY, SegmentConfig, get_segment_class
+
+
+def validate_yearly_sequence(segments, attrs):
+    """A yearly counter renders digits only. Its date must distinguish years."""
+    if not isinstance(segments, list) or not any(
+        isinstance(s, dict) and s.get('type') == 'yearly_sequence' for s in segments
+    ):
+        return attrs
+    if not any(
+        isinstance(s, dict) and s.get('type') == 'date'
+        and isinstance(s.get('config', {}), dict)
+        and s.get('config', {}).get('format', 'YYYY') in ('YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM')
+        for s in segments
+    ):
+        raise serializers.ValidationError({
+            'segments_config': 'Yıllık sıra için yılı içeren bir tarih alanı ekleyin.',
+        })
+    if attrs.get('sequence_reset_period', 'yearly') not in ('never', 'yearly'):
+        raise serializers.ValidationError({'sequence_reset_period': 'Yıllık sıra yıllık sıfırlama gerektirir.'})
+    attrs['sequence_reset_period'] = 'yearly'
+    return attrs
 
 
 class SegmentConfigSerializer(serializers.Serializer):
@@ -44,6 +66,12 @@ class FormatCategorySerializer(serializers.ModelSerializer):
                 'A category with this generated code already exists. Use a different name.'
             )
         return value
+
+
+class DocumentFormatOptionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DocumentFormat
+        fields = ['id', 'code', 'name', 'status']
 
 
 class DocumentFormatListSerializer(serializers.ModelSerializer):
@@ -114,7 +142,30 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
         return seq.current_value if seq else obj.sequence_start
 
     def validate_code(self, value):
-        return value.upper()
+        code = value.upper()
+        existing = DocumentFormat.all_objects.filter(code=code)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            raise serializers.ValidationError('Bu kod daha önce kullanıldı. Farklı bir kod seçin.')
+        return code
+
+    def validate(self, attrs):
+        if self.instance and not {'segments_config', 'sequence_reset_period'} & attrs.keys():
+            return attrs
+        segments = attrs.get('segments_config', getattr(self.instance, 'segments_config', []))
+        return validate_yearly_sequence(segments, attrs)
+
+    def save(self, **kwargs):
+        # A concurrent creator can reserve the code after the uniqueness check.
+        try:
+            with transaction.atomic():
+                return super().save(**kwargs)
+        except IntegrityError:
+            code = self.validated_data.get('code')
+            if code:
+                self.validate_code(code)
+            raise
 
     def validate_sequence_step(self, value):
         if value < 1:
@@ -133,10 +184,14 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
+        previous_period = instance.sequence_reset_period
         # Save version before update
         if 'segments_config' in validated_data:
             self._save_version(instance)
-        return super().update(instance, validated_data)
+        instance = super().update(instance, validated_data)
+        if previous_period != instance.sequence_reset_period:
+            instance.get_generator().resume_current_period()
+        return instance
 
     def _save_version(self, instance):
         last_version = instance.versions.first()
@@ -148,6 +203,25 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
             segments_config=instance.segments_config,
             changed_by=self.context['request'].user,
         )
+
+
+def validate_required_format_context(document_format, context_data):
+    """Reject generation when a context segment has no value or configured default."""
+    missing_keys = []
+    for segment in document_format.segments_config:
+        if segment.get('type') != 'context':
+            continue
+        config = segment.get('config', {})
+        key = config.get('key')
+        if key and 'default' not in config and not str(context_data.get(key, '')).strip():
+            missing_keys.append(key)
+    if missing_keys:
+        raise serializers.ValidationError({
+            'context_data': {
+                key: 'This context value is required by the selected format.'
+                for key in missing_keys
+            }
+        })
 
 
 class GenerateDocumentSerializer(serializers.Serializer):

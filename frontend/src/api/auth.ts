@@ -14,7 +14,7 @@ export function loginWithPassword(username: string, password: string) {
 
 /** Clears secure authentication cookies on the server. */
 export function logoutSession() {
-  return apiClient.post<{ success: boolean }>('/auth/logout/')
+  return apiClient.logout()
 }
 
 /** Fetches the authenticated user's editable profile data. */

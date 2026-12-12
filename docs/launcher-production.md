@@ -26,6 +26,9 @@ sistemi dosya kilidi, aynı veri dizinini ikinci bir launcher'ın açmasını en
 Bu profil tek sunucu ve sınırlı yük içindir. Aynı veritabanıyla başka worker/server
 çalıştırmayın. Yoğun trafik ve çoklu worker için korunan PostgreSQL/Redis profili
 kullanılmalıdır. Bellekteki rate limit sayaçları yeniden başlatmada sıfırlanır.
+Giriş ve oturum yenileme sınırları bağlantının kaynak IP adresini kullanır.
+Native profil `X-Forwarded-For` başlığını dikkate almaz. İstemciler bir vekil
+üzerinden gelirse aynı IP kotasını paylaşır.
 Projede şu an uygulama Celery task'ı yoktur; native profil ileride eklenen task'ları
 senkron yürütür ve hatalarını yayar; arka plan kuyruğu sağladığı varsayılmamalıdır.
 
@@ -103,15 +106,12 @@ kapanır. Güncel sürüm `Unapplied database migrations` mesajını gösterir.
 `npm run build` ile üretildiyse ayrıca `--build-frontend` ekleyin. Sonraki normal
 açılışlarda bu iki seçeneği kaldırın.
 
-İlk yönetici hesabını oluşturmak için sunucuyu durdurup aynı native profil ile:
-
-```powershell
-$env:DJANGO_SETTINGS_MODULE = 'config.settings.native'
-$env:NUMARATOR_ENV_FILE = "$env:LOCALAPPDATA\Numarator\production.env"
-$env:NUMARATOR_HOST = '192.0.2.10'
-$env:NUMARATOR_PORT = '443'
-& .\backend\.venv\Scripts\python.exe .\backend\manage.py createsuperuser
-```
+İlk yönetici hesabı için yukarıdaki `prod` komutuna `--prepare-only --ensure-admin`
+ekleyin. Servis çalışıyorsa önce durdurun. Hazırlık, sunucuyu açmadan ilk hesabı
+oluşturur ve var olan etkin yöneticiyi değiştirmez. Ardından normal başlatma
+komutunu kullanın. Manager ve terminal ilk kurulumda en az 12 karakterlik bir
+parola ister. Yaygın, yalnızca rakamlardan oluşan veya kullanıcı bilgilerine
+çok benzeyen parolalar kabul edilmez.
 
 Launcher kendi alt süreçlerinde ayar profilini seçer; dev komutu yine development
 profilini kullanır. Yönetim komutları, yedekleme ve restore sırasında launcher'ı

@@ -1,18 +1,19 @@
 <!-- src/views/FormatsView.vue -->
 <script setup lang="ts">
-import { ref, onMounted, computed, h } from 'vue'
+import { ref, onMounted, computed, h, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NCard, NButton, NSpace, NText, NInput, NSelect,
   NTag, NEmpty, NSpin, NGrid, NGi, NIcon,
   NDropdown, NPopconfirm, useMessage, NTabs, NTab,
-  NBadge,
+  NBadge, NPagination,
 } from 'naive-ui'
 import {
   AddOutline, SearchOutline, FilterOutline,
   CreateOutline, CopyOutline, TrashOutline,
   PlayOutline, EllipsisHorizontalOutline,
 } from '@vicons/ionicons5'
+import { batchSize, useFormatPages } from '@/composables/useFormatPages'
 import { useFormatsStore } from '@/stores/formats'
 import type { DocumentFormat } from '@/types'
 import GenerateModal from '@/components/document/GenerateModal.vue'
@@ -41,15 +42,25 @@ const categoryOptions = computed(() => [
   ...store.categories.map((c) => ({ label: c.name, value: c.id })),
 ])
 
+const { items, remote, batch, total, loading, load, search } =
+  useFormatPages(false, () => message.error('Format listesi alınamadı'))
+
 onMounted(async () => {
-  await Promise.all([
-    store.fetchAllFormats(),
-    store.fetchCategories(),
-  ])
+  store.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
+  await handleGenerated()
 })
 
+function filters() {
+  return {
+    search: searchQuery.value || undefined,
+    status: statusFilter.value === allFilterValue ? undefined : statusFilter.value,
+    category: categoryFilter.value === allFilterValue ? undefined : categoryFilter.value,
+  }
+}
+
 const filteredFormats = computed(() => {
-  return store.formats.filter((f) => {
+  if (remote.value) return items.value
+  return items.value.filter((f) => {
     if (searchQuery.value) {
       const q = searchQuery.value.toLowerCase()
       if (!f.name.toLowerCase().includes(q) && !f.code.toLowerCase().includes(q)) {
@@ -60,6 +71,26 @@ const filteredFormats = computed(() => {
     if (categoryFilter.value !== allFilterValue && f.category !== categoryFilter.value) return false
     return true
   })
+})
+
+const page = ref(1)
+const pageSize = 20
+const resultCount = computed(() => remote.value ? total.value : filteredFormats.value.length)
+const visibleFormats = computed(() => {
+  const start = (page.value - 1) * pageSize - (batch.value - 1) * batchSize
+  return start < 0 ? [] : filteredFormats.value.slice(start, start + pageSize)
+})
+
+function changePage(next: number) {
+  if (loading.value) return
+  page.value = next
+  const target = Math.ceil(next * pageSize / batchSize)
+  if (remote.value && target !== batch.value) load(filters(), target)
+}
+
+watch([searchQuery, categoryFilter, statusFilter], () => {
+  page.value = 1
+  if (remote.value) search(filters())
 })
 
 function getStatusTag(status: string) {
@@ -91,7 +122,14 @@ function closeGenerateModal(value: boolean) {
 }
 
 async function handleGenerated() {
-  await store.fetchAllFormats()
+  const wasRemote = remote.value
+  const target = Math.ceil(page.value * pageSize / batchSize)
+  await load(wasRemote ? filters() : {}, wasRemote ? target : 1)
+  // A newly enlarged catalog may need a server query for an existing local filter.
+  if (!wasRemote && remote.value && Object.values(filters()).some(Boolean)) {
+    await load(filters(), Math.ceil(page.value * pageSize / batchSize))
+  }
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(resultCount.value / pageSize)))
 }
 
 function getFormatActions(format: DocumentFormat) {
@@ -120,35 +158,40 @@ function getFormatActions(format: DocumentFormat) {
 }
 
 async function handleFormatAction(key: string, format: DocumentFormat) {
-  switch (key) {
-    case 'edit':
-      router.push(`/formats/${format.id}/edit`)
-      break
-    case 'duplicate':
-      try {
+  if (key === 'edit') return router.push(`/formats/${format.id}/edit`)
+  try {
+    switch (key) {
+      case 'duplicate':
         await store.duplicateFormat(format.id)
         message.success('Format kopyalandı')
-      } catch {
-        message.error('Kopyalama hatası')
-      }
-      break
-    case 'activate':
-      await store.activateFormat(format.id)
-      message.success('Format aktifleştirildi')
-      break
-    case 'deactivate':
-      await store.deactivateFormat(format.id)
-      message.success('Format devre dışı bırakıldı')
-      break
-    case 'delete':
-      try {
+        break
+      case 'activate':
+        await store.activateFormat(format.id)
+        message.success('Format aktifleştirildi')
+        break
+      case 'deactivate':
+        await store.deactivateFormat(format.id)
+        message.success('Format devre dışı bırakıldı')
+        break
+      case 'delete':
         await store.deleteFormat(format.id)
         message.success('Format silindi')
-      } catch (err: any) {
-        message.error(err.response?.data?.error?.message || 'Silme hatası')
-      }
-      break
+        break
+      default:
+        return
+    }
+  } catch (err: any) {
+    message.error(err.response?.data?.error?.message || 'Format işlemi başarısız oldu')
+    return
   }
+
+  // Removing the final row of a batch makes that API page invalid (HTTP 404).
+  const leavesResults = key === 'delete' || (key !== 'duplicate' && statusFilter.value !== allFilterValue)
+  if (leavesResults && batch.value > 1 && items.value.length === 1 && items.value[0].id === format.id) {
+    changePage(page.value - 1)
+    return
+  }
+  await handleGenerated()
 }
 
 </script>
@@ -162,8 +205,8 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
           Format Yönetimi
         </n-text>
         <n-text depth="3">
-          {{ store.formats.length }} format tanımlanmış,
-          {{ store.activeFormats.length }} aktif
+          <template v-if="remote">{{ total }} format bulundu</template>
+          <template v-else>{{ items.length }} format tanımlanmış, {{ items.filter(item => item.status === 'active').length }} aktif</template>
         </n-text>
       </div>
       <n-button
@@ -177,7 +220,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
 
     <!-- Filters -->
     <n-card style="margin-bottom: 16px" size="small">
-      <n-space>
+      <div class="filter-row">
         <n-input
           v-model:value="searchQuery"
           placeholder="Format ara..."
@@ -202,15 +245,15 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
           style="width: 200px"
           placeholder="Kategori"
         />
-      </n-space>
+      </div>
     </n-card>
 
     <!-- Formats Grid -->
-    <n-spin :show="store.loading">
-      <template v-if="filteredFormats.length">
+    <n-spin :show="loading">
+      <template v-if="resultCount">
         <n-grid :cols="3" :x-gap="16" :y-gap="16" responsive="screen" :item-responsive="true">
           <n-gi
-            v-for="format in filteredFormats"
+            v-for="format in visibleFormats"
             :key="format.id"
             span="3 m:3 l:1"
           >
@@ -297,6 +340,8 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
             </n-card>
           </n-gi>
         </n-grid>
+        <n-pagination v-if="resultCount > pageSize" :page="page" :disabled="loading" @update:page="changePage"
+          :page-size="pageSize" :item-count="resultCount" :page-slot="5" style="margin-top: 16px" />
       </template>
 
       <n-empty

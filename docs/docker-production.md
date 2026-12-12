@@ -41,9 +41,20 @@ docker compose --env-file backend/docker/.env -f backend/docker/docker-compose.y
 Arayüz, API ve admin `https://SUNUCU/` üzerinden sunulur. Port 80 yalnız HTTPS'e
 yönlendirir; 443 TLS dinler. Yalnız Nginx host portlarını yayımlar. **Gunicorn'un
 8000 portunu host'a yayımlamayın:** Django, özel container ağı üzerindeki Nginx'in
-üzerine yazdığı `X-Forwarded-Proto` başlığına güvenir. Bu ağdaki container'ları
+üzerine yazdığı `X-Forwarded-Proto` başlığına güvenir. Nginx, `X-Forwarded-For`
+başlığını da bağlantının kaynak IP adresiyle değiştirir. Giriş ve oturum yenileme
+sayaçları yalnızca bu tek vekilden gelen adresi kullanır. Bu ağdaki container'ları
 güvenilen uygulama bileşenleriyle sınırlayın. Harici bir proxy eklenecekse TLS ve
 güvenilen proxy zincirini ayrıca yapılandırın.
+
+Migration tamamlandığında ilk yöneticiyi etkileşimli terminalde oluşturabilirsiniz.
+Etkin bir yönetici varsa komut hesabı değiştirmez. En az 12 karakterlik bir parola
+kullanın. Yaygın, tamamen sayısal veya kullanıcı bilgilerine çok benzeyen
+parolalar kabul edilmez.
+
+```bash
+docker compose --env-file backend/docker/.env -f backend/docker/docker-compose.yml exec backend python -m config.initial_admin
+```
 
 SPA sayfalarının yenilenmesi frontend container'ındaki Nginx tarafından
 `index.html` dosyasına yönlendirilir; bulunamayan `/assets/` dosyaları 404 döner.

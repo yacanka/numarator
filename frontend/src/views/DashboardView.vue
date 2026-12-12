@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import {
-  NGrid, NGi, NStatistic, NCard, NSpin, NNumberAnimation,
+  NAlert, NButton, NGrid, NGi, NStatistic, NCard, NSpin, NNumberAnimation,
   NSpace, NText, NIcon, NTag, NEmpty,
   NList, NListItem, NThing,
 } from 'naive-ui'
@@ -21,17 +21,14 @@ const formatStats = ref<DashboardStats | null>(null)
 const docStats = ref<DocumentStats | null>(null)
 
 async function loadStats() {
+  if (loading.value) return
   loading.value = true
-  try {
-    const [fRes, dRes] = await Promise.all([
-      formatsApi.getStats(),
-      documentsApi.getStats(),
-    ])
-    formatStats.value = fRes.data.data
-    docStats.value = dRes.data.data
-  } finally {
-    loading.value = false
-  }
+  const [formats, documents] = await Promise.allSettled([
+    formatsApi.getStats(), documentsApi.getStats(),
+  ])
+  formatStats.value = formats.status === 'fulfilled' ? formats.value.data.data : null
+  docStats.value = documents.status === 'fulfilled' ? documents.value.data.data : null
+  loading.value = false
 }
 
 onMounted(loadStats)
@@ -48,10 +45,15 @@ onMounted(loadStats)
         <n-text depth="3">Belge numarası sistemi genel durumu</n-text>
       </div>
 
+      <n-alert v-if="!loading && (!formatStats || !docStats)" type="error" role="alert">
+        {{ !formatStats && !docStats ? 'İstatistikler' : !formatStats ? 'Format istatistikleri' : 'Belge istatistikleri' }}
+        yüklenemedi.
+        <n-button size="small" @click="loadStats">Tekrar dene</n-button>
+      </n-alert>
       <!-- Stats Cards -->
       <n-spin :show="loading">
         <n-grid :cols="4" :x-gap="16" :y-gap="16" responsive="screen" :item-responsive="true">
-          <n-gi span="4 m:2 l:1">
+          <n-gi v-if="formatStats" span="4 m:2 l:1">
             <n-card>
               <n-statistic label="Toplam Format">
                 <template #prefix>
@@ -67,7 +69,7 @@ onMounted(loadStats)
             </n-card>
           </n-gi>
 
-          <n-gi span="4 m:2 l:1">
+          <n-gi v-if="docStats" span="4 m:2 l:1">
             <n-card>
               <n-statistic label="Toplam Belge">
                 <template #prefix>
@@ -83,7 +85,7 @@ onMounted(loadStats)
             </n-card>
           </n-gi>
 
-          <n-gi span="4 m:2 l:1">
+          <n-gi v-if="docStats" span="4 m:2 l:1">
             <n-card>
               <n-statistic label="Bugün Oluşturulan">
                 <template #prefix>
@@ -97,7 +99,7 @@ onMounted(loadStats)
             </n-card>
           </n-gi>
 
-          <n-gi span="4 m:2 l:1">
+          <n-gi v-if="docStats" span="4 m:2 l:1">
             <n-card>
               <n-statistic label="Bu Ay">
                 <template #prefix>
@@ -115,18 +117,16 @@ onMounted(loadStats)
         </n-grid>
 
         <!-- Bottom Row -->
-        <n-grid :cols="2" :x-gap="16" :y-gap="16" style="margin-top: 16px" responsive="screen" :item-responsive="true">
+        <n-grid v-if="docStats" :cols="2" :x-gap="16" :y-gap="16" style="margin-top: 16px" responsive="screen" :item-responsive="true">
           <!-- Top Formats -->
           <n-gi span="2 l:1">
             <n-card title="En Çok Kullanılan Formatlar">
               <template #header-extra>
-                <n-text
-                  tag="a"
-                  style="cursor: pointer; color: #1890ff"
+                <n-button text type="primary"
                   @click="router.push('/formats')"
                 >
                   Tümünü Gör
-                </n-text>
+                </n-button>
               </template>
 
               <template v-if="docStats?.by_format?.length">
@@ -161,7 +161,7 @@ onMounted(loadStats)
                 <div style="overflow-x: auto">
                   <div class="activity-chart">
                     <div
-                      v-for="item in docStats.daily_trend.slice(-14)"
+                      v-for="item in docStats.daily_trend"
                       :key="item.date"
                       class="activity-bar"
                     >

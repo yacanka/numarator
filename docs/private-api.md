@@ -49,6 +49,11 @@ Oluşturma isteği örneği:
 
 `scopes` ve `allowed_formats` alanları bilinçsiz geniş yetki verilmesini önlemek için zorunludur. `allowed_formats: []` açıkça gönderilirse anahtar tüm aktif formatlara erişir. En az yetki ilkesi için production anahtarlarında bu listeyi format UUID'leriyle sınırlandırın.
 
+`allowed_formats` alanı eksikse veya JSON değeri bir nesne ya da `null` ise
+istek `400` döner. Form gönderiminde her izinli UUID için `allowed_formats`
+alanını tekrarlayın. Tüm formatlara izin vermek için JSON ile açıkça boş dizi
+gönderin. Anahtar ve format izinleri tek işlemde kaydedilir.
+
 İzin verilen bir formatın silinmesi anahtarın erişimini genişletmez. Listedeki tüm
 formatlar silinmişse anahtar başka formatlara erişemez; bu durum açıkça verilen
 `allowed_formats: []` izninden farklıdır.
@@ -223,6 +228,9 @@ curl --fail-with-body -X POST \
 
 `valid` yalnızca durum `active` iken `true` olur. `used`, `cancelled` ve `expired` numaralar vardır fakat geçerli değildir.
 
+Doğrulama ve `document_number` filtresi numarayı baştaki ve sondaki boşluklar
+dahil birebir karşılaştırır. Üretim yanıtında aldığınız metni aynen gönderin.
+
 Kullanıldı olarak işaretleme:
 
 ```http
@@ -239,6 +247,17 @@ Content-Type: application/json
 ```
 
 Durum geçişi yalnızca `active -> used` veya `active -> cancelled` olabilir. Aynı durum isteğini tekrarlamak güvenlidir ve `200` döner; farklı bir terminal duruma geçirme denemesi `409` döner.
+
+Yalnızca `numbers:status` yetkisine sahip anahtarlar ilk işlemde ve tekrarda
+aşağıdaki gibi bir yanıt alır. `numbers:read` yetkisi de varsa yanıtın
+`data` alanı belgenin tüm ayrıntılarını içerir.
+
+```json
+{
+  "success": true,
+  "data": {"id": 1821, "status": "used", "valid": false}
+}
+```
 
 ## 7. Hata sözleşmesi
 

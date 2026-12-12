@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 import subprocess
+import tempfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -66,7 +68,7 @@ def package_offline(
     project: Project, scope: Scope, offline_dir: Path, output: Path
 ) -> None:
     scope.require_any()
-    if output.resolve().is_relative_to(offline_dir.resolve()):
+    if (output.parent.resolve() / output.name).is_relative_to(offline_dir.resolve()):
         raise LauncherError("offline ZIP output must be outside the offline dependency directory")
     verify_offline_manifest(project, scope, offline_dir)
     source_files = tracked_source_files(project)
@@ -193,22 +195,41 @@ def write_zip(
     *,
     allowed_roots: tuple[Path, ...],
 ) -> None:
-    output = output.expanduser().resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
+    """Publish a complete ZIP under an unused name, without overwriting a racing writer."""
+    output = output.expanduser()
+    if output.suffix.lower() != ".zip" or output.exists() or output.is_symlink():
+        raise LauncherError("choose an unused .zip output path")
+    output = output.parent.resolve() / output.name
     roots = tuple(root.expanduser().resolve() for root in allowed_roots)
     unique: dict[str, Path] = {}
     for source, archive_path in entries:
         archive_name = safe_archive_name(archive_path)
         resolved_source = safe_source_file(source, roots)
-        if resolved_source == output:
-            continue
         if archive_name in unique and unique[archive_name] != resolved_source:
             raise LauncherError(f"duplicate archive path: {archive_name}")
         unique[archive_name] = resolved_source
     if not unique:
         raise LauncherError("no files were selected for packaging")
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for archive_name, source in sorted(unique.items()):
+    _publish_archive(output, unique)
+
+
+def _publish_archive(output: Path, entries: dict[str, Path]) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".numarator-zip-", dir=output.parent) as temporary:
+        staging = Path(temporary) / "archive.zip"
+        _write_archive(staging, entries)
+        try:
+            if os.name == "nt":
+                staging.rename(output)  # Windows rename fails if a destination exists.
+            else:
+                os.link(staging, output)  # POSIX rename would replace the destination.
+        except FileExistsError as error:
+            raise LauncherError("choose an unused .zip output path") from error
+
+
+def _write_archive(staging: Path, entries: dict[str, Path]) -> None:
+    with zipfile.ZipFile(staging, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+        for archive_name, source in sorted(entries.items()):
             info = zipfile.ZipInfo(archive_name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o100644 << 16

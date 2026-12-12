@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
+from zipfile import ZipFile
 
+from scripts.launcher.cli import dispatch
 from scripts.launcher.dependencies import (
     install_frontend,
     populate_npm_cache,
@@ -19,6 +24,7 @@ from scripts.launcher.model import LauncherError, Project, Scope
 from scripts.launcher.offline_manifest import (
     artifact_metadata,
     lock_metadata,
+    toolchain_metadata,
     verify_offline_manifest,
     write_offline_manifest,
 )
@@ -111,6 +117,29 @@ class DependencyTests(unittest.TestCase):
 
 
 class ManifestTests(unittest.TestCase):
+    def test_manager_worker_reads_selected_python_pip_version_without_site(self) -> None:
+        script = (
+            "from scripts.launcher.offline_manifest import toolchain_metadata, Scope; "
+            "print(toolchain_metadata(Scope(frontend=False))['pip'])"
+        )
+        result = subprocess.run(
+            [sys.executable, "-E", "-S", "-B", "-X", "utf8", "-u", "-c", script],
+            cwd=Path(__file__).resolve().parents[1], stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), importlib.metadata.version("pip"))
+
+    @mock.patch("scripts.launcher.offline_manifest.subprocess.run")
+    def test_missing_pip_reports_an_error_without_reading_manager_stdin(self, run) -> None:
+        run.return_value = mock.Mock(returncode=1, stdout="", stderr="private details")
+        with self.assertRaisesRegex(LauncherError, "pip") as failure:
+            toolchain_metadata(Scope(frontend=False))
+        self.assertNotIn("private details", str(failure.exception))
+        self.assertEqual(run.call_args.args[0][0], sys.executable)
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        self.assertGreater(run.call_args.kwargs["timeout"], 0)
+
     def test_ephemeral_npm_logs_do_not_invalidate_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             offline_dir = Path(temporary)
@@ -123,6 +152,17 @@ class ManifestTests(unittest.TestCase):
             artifacts = artifact_metadata(offline_dir, Scope(backend=False))
 
         self.assertEqual([item["path"] for item in artifacts], ["npm-cache/entry"])
+
+    def test_constraint_changes_invalidate_backend_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = create_project(Path(temporary))
+            requirements = project.requirements.parent
+            (requirements / "base.txt").write_text("-c constraints.txt\n", encoding="utf-8")
+            constraints = requirements / "constraints.txt"
+            constraints.write_text("asgiref==3.8.0\n", encoding="utf-8")
+            before = lock_metadata(project, Scope(frontend=False))
+            constraints.write_text("asgiref==3.8.1\n", encoding="utf-8")
+            self.assertNotEqual(before, lock_metadata(project, Scope(frontend=False)))
 
     def test_backend_lock_includes_transitive_requirement_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -149,6 +189,75 @@ class ManifestTests(unittest.TestCase):
 
 
 class PackagingTests(unittest.TestCase):
+    def test_zip_publishes_complete_archive_to_new_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.txt"
+            source.write_bytes(b"content")
+            output = root / "archives" / "package.ZIP"
+            write_zip(output, [(source, Path("source.txt"))], allowed_roots=(root,))
+            with ZipFile(output) as archive:
+                self.assertEqual(archive.read("source.txt"), b"content")
+            self.assertEqual(list(output.parent.iterdir()), [output])
+
+    def test_zip_rejects_existing_or_non_zip_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.txt"
+            source.write_bytes(b"content")
+            existing = root / "package.zip"
+            existing.write_bytes(b"previous")
+            for output in (existing, source, root / "new.txt"):
+                with self.subTest(output=output), self.assertRaises(LauncherError):
+                    write_zip(output, [(source, Path("source.txt"))], allowed_roots=(root,))
+            self.assertEqual(existing.read_bytes(), b"previous")
+            self.assertEqual(source.read_bytes(), b"content")
+            self.assertFalse((root / "new.txt").exists())
+
+    @mock.patch("scripts.launcher.packaging.verify_offline_manifest")
+    @mock.patch("scripts.launcher.packaging.tracked_source_files", return_value=[])
+    def test_package_command_rejects_dangling_output_symlink(self, _sources, _verify) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = create_project(Path(temporary))
+            offline = project.root / "offline"
+            (offline / "wheels").mkdir(parents=True)
+            (offline / "wheels" / "example.whl").touch()
+            (offline / "manifest.json").touch()
+            target = project.root / "unexpected.zip"
+            (project.root / "alias.zip").symlink_to(target)
+            args = build_parser().parse_args(["package-offline", "--skip-frontend", "--output", "alias.zip"])
+            with self.assertRaises(LauncherError):
+                dispatch(project, args)
+            self.assertFalse(target.exists())
+
+    def test_zip_write_failure_does_not_publish_partial_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.txt"
+            source.write_bytes(b"content")
+            output = root / "package.zip"
+            with mock.patch("scripts.launcher.packaging.shutil.copyfileobj", side_effect=OSError("disk full")), \
+                    self.assertRaisesRegex(OSError, "disk full"):
+                write_zip(output, [(source, Path("source.txt"))], allowed_roots=(root,))
+            self.assertEqual(list(root.iterdir()), [source])
+
+    def test_zip_does_not_overwrite_a_concurrent_publish(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.txt"
+            source.write_bytes(b"content")
+            output = root / "package.zip"
+
+            def publish_during_copy(reader, writer, **_):
+                writer.write(reader.read())
+                with output.open("xb") as competing:
+                    competing.write(b"other archive")
+
+            with mock.patch("scripts.launcher.packaging.shutil.copyfileobj", side_effect=publish_during_copy), \
+                    self.assertRaises(LauncherError):
+                write_zip(output, [(source, Path("source.txt"))], allowed_roots=(root,))
+            self.assertEqual(output.read_bytes(), b"other archive")
+
     @mock.patch("scripts.launcher.packaging.subprocess.run")
     def test_source_packaging_excludes_local_signing_key_even_if_tracked(
         self, run_mock: mock.Mock

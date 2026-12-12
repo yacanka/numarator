@@ -1,4 +1,5 @@
 # requirements/base.txt
+-c constraints.txt
 Django==5.2.19
 djangorestframework==3.16.1
 djangorestframework-simplejwt==5.3.1

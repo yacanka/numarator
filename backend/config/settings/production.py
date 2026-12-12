@@ -10,6 +10,8 @@ SECURE_SSL_REDIRECT = True
 # TLS and overwrites this header; never publish Gunicorn's port to clients.
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = False
+# Only the private Nginx gateway can reach Gunicorn. It supplies the peer IP.
+REST_FRAMEWORK = {**REST_FRAMEWORK, 'NUM_PROXIES': 1}  # noqa: F405
 SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True

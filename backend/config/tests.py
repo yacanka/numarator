@@ -1,16 +1,23 @@
 """Tests for project-level Django entry points."""
+import io
+import json
 import os
 import secrets
 import tempfile
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.wsgi import WSGIHandler
-from django.test import SimpleTestCase
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase, TestCase
 from rest_framework_simplejwt.state import token_backend
 
+from config.initial_admin import ensure_initial_admin
+from config.manager_setup import create_admin
 from config.settings import development
 from config.settings.secret_key import development_secret_key, validate_secret_key
 
@@ -29,6 +36,45 @@ class LocalCookieSettingsTests(SimpleTestCase):
     def test_development_cookies_are_isolated_from_other_local_django_apps(self):
         self.assertEqual(development.CSRF_COOKIE_NAME, 'dn_csrftoken')
         self.assertEqual(development.SESSION_COOKIE_NAME, 'dn_sessionid')
+
+
+class InitialAdminPolicyTests(TestCase):
+    def test_manager_rejects_weak_passwords_and_creates_a_valid_admin(self):
+        username = 'bootstrap-operator'
+        users = get_user_model().objects
+
+        def submit(password):
+            payload = json.dumps({'username': username, 'password': password})
+            with mock.patch('sys.stdin', io.StringIO(payload)):
+                create_admin()
+
+        for weak in (' ' * 16, secrets.token_hex(5), '1' * 16, username):
+            with self.assertRaises(CommandError) as error:
+                submit(weak)
+            self.assertNotIn(weak, str(error.exception))
+            self.assertFalse(users.exists())
+
+        password = secrets.token_urlsafe(24)
+        submit(password)
+        admin = users.get(username=username)
+        self.assertTrue(admin.is_superuser and admin.is_staff and admin.check_password(password))
+
+    def test_terminal_retries_weak_password_without_offering_an_override(self):
+        username = 'bootstrap-operator'
+        weak = secrets.token_hex(5)
+        valid = secrets.token_urlsafe(24)
+        errors = io.StringIO()
+        with (
+            mock.patch('sys.stdin.isatty', return_value=True),
+            mock.patch('sys.stderr', errors),
+            mock.patch('builtins.input', side_effect=[username, '', username, '']) as prompt,
+            mock.patch('getpass.getpass', side_effect=[weak, weak, valid, valid]),
+        ):
+            ensure_initial_admin()
+        self.assertNotIn(weak, errors.getvalue())
+        self.assertFalse(any('bypass' in call.args[0].lower() for call in prompt.call_args_list))
+        admin = get_user_model().objects.get(username=username)
+        self.assertTrue(admin.check_password(valid))
 
 
 class SecretKeySettingsTests(SimpleTestCase):

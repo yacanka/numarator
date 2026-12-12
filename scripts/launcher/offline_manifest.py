@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.metadata
 import json
 import platform
 import re
@@ -96,12 +95,26 @@ def target_metadata() -> dict[str, str]:
 def toolchain_metadata(scope: Scope) -> dict[str, str]:
     metadata = {
         "python": platform.python_version(),
-        "pip": importlib.metadata.version("pip"),
+        "pip": pip_version(),
     }
     if scope.frontend:
         metadata["node"] = command_version("node")
         metadata["npm"] = command_version("npm")
     return metadata
+
+
+def pip_version() -> str:
+    # Manager runs with -S. Query the same interpreter used for pip wheel
+    # in a child with site packages enabled, keeping the worker isolated.
+    completed = subprocess.run(
+        [sys.executable, "-E", "-P", "-B", "-c",
+         "import importlib.metadata; print(importlib.metadata.version('pip'))"],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+    )
+    version = completed.stdout.strip()
+    if completed.returncode or not re.fullmatch(r"\d[\w.+-]*", version):
+        raise LauncherError("pip version could not be determined for the selected Python")
+    return version
 
 
 def lock_metadata(project: Project, scope: Scope) -> dict[str, str]:
@@ -116,8 +129,11 @@ def lock_metadata(project: Project, scope: Scope) -> dict[str, str]:
     return locks
 
 
-def requirement_files(entrypoint: Path, root: Path) -> list[Path]:
+def requirement_files(entrypoint: Path, root: Path, *, include_constraints: bool = True) -> list[Path]:
     """Return the transitive local requirement files used by the entrypoint."""
+    directives = {"-r", "--requirement"}
+    if include_constraints:
+        directives.update({"-c", "--constraint"})
     pending = [entrypoint.resolve()]
     found: set[Path] = set()
     root = root.resolve()
@@ -129,11 +145,9 @@ def requirement_files(entrypoint: Path, root: Path) -> list[Path]:
             raise LauncherError(f"requirements include is unavailable or unsafe: {path}")
         found.add(path)
         for line in path.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if stripped.startswith("-r "):
-                pending.append((path.parent / stripped[3:].strip()).resolve())
-            elif stripped.startswith("--requirement "):
-                pending.append((path.parent / stripped[14:].strip()).resolve())
+            parts = line.split(maxsplit=1)
+            if len(parts) == 2 and parts[0] in directives:
+                pending.append((path.parent / parts[1].strip()).resolve())
     return sorted(found)
 
 

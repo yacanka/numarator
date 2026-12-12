@@ -118,13 +118,7 @@ def tree(root: Path, commit: str | None) -> dict[str, tuple[bytes, bytes]]:
 def publish(output: Path, entries, allowed_roots: tuple[Path, ...]) -> None:
     if output.suffix.lower() != ".zip" or output.exists() or output.is_symlink():
         raise LauncherError("Kullanılmayan bir .zip dosya adı seçin.")
-    with tempfile.TemporaryDirectory(prefix=".numarator-zip-", dir=output.parent) as temporary:
-        staging = Path(temporary) / "archive.zip"
-        write_zip(staging, entries, allowed_roots=allowed_roots)
-        if os.name == "nt":
-            staging.rename(output)  # Windows rename never overwrites an existing target.
-        else:
-            os.link(staging, output)
+    write_zip(output, entries, allowed_roots=allowed_roots)
 
 
 def export_project(project: Project, values: dict, output: Path, include_packages: bool) -> None:

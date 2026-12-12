@@ -21,6 +21,9 @@ function setup(context: any, count = 1) {
   }
   const harness = createVueHarness({
     'vue-router': { useRoute: () => ({ query: {} }) },
+    '@/api/formats': { formatsApi: { getFormats: async () => ({
+      data: { data: [], pagination: { count: 0, total_pages: 1 } },
+    }) } },
     '@/api/documents': { documentsApi },
     '@/stores/formats': { useFormatsStore: () => ({
       formats: [], categories: [], fetchCategories: async () => {}, fetchAllFormats: async () => {},

@@ -7,10 +7,12 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 
 from apps.documents.models import GeneratedDocument
 from apps.formats.models import DocumentFormat
+from apps.formats.serializers import validate_required_format_context
 
 from .authentication import ApiKeyAuthentication
 from .exceptions import Conflict, GenerationFailed
@@ -27,10 +29,10 @@ from .serializers import (
     PrivateGeneratedDocumentResponseSerializer,
     PrivateGeneratedDocumentSerializer,
     PrivateNumberCreateSerializer,
+    PrivateNumberStatusResponseSerializer,
     PrivateNumberStatusSerializer,
     PrivateNumberValidationResponseSerializer,
     PrivateNumberValidationSerializer,
-    validate_required_format_context,
 )
 from .services import generate_idempotently, validate_idempotency_payload
 from .throttles import ApiCredentialGenerateRateThrottle, ApiCredentialRateThrottle
@@ -211,7 +213,6 @@ class PrivateNumberViewSet(
             ).get(code__iexact=payload['format_code'])
         except DocumentFormat.DoesNotExist as error:
             raise NotFound('Active format not found or not allowed for this API key.') from error
-        validate_required_format_context(document_format, payload['context_data'])
 
         try:
             document, replayed = generate_idempotently(
@@ -276,18 +277,19 @@ class PrivateNumberViewSet(
         })
 
     @extend_schema(
+        description=(
+            'Durum değişikliğinde ve tekrarda id, status ve valid döner. '
+            'Tam belge ayrıntıları için numbers:read yetkisi de gerekir.'
+        ),
         request=PrivateNumberStatusSerializer,
-        responses=PrivateGeneratedDocumentResponseSerializer,
+        responses=PrivateNumberStatusResponseSerializer,
     )
     @action(detail=True, methods=['patch'], url_path='status')
     def status(self, request, pk=None):
         serializer = PrivateNumberStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            try:
-                document = self.get_queryset().select_for_update().get(pk=pk)
-            except GeneratedDocument.DoesNotExist as error:
-                raise NotFound() from error
+            document = get_object_or_404(self.get_queryset().select_for_update(of=('self',)), pk=pk)
             target_status = serializer.validated_data['status']
             if document.status != target_status:
                 if document.status != 'active':
@@ -298,4 +300,8 @@ class PrivateNumberViewSet(
                     target_status,
                     reason=serializer.validated_data.get('reason', ''),
                 )
-        return Response({'success': True, 'data': self.get_serializer(document).data})
+        if 'numbers:read' in request.auth.scopes:
+            data = self.get_serializer(document).data
+        else:
+            data = {'id': document.pk, 'status': document.status, 'valid': document.is_valid}
+        return Response({'success': True, 'data': data})

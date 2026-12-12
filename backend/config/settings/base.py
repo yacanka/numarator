@@ -28,6 +28,15 @@ AUTH_COOKIE_SECURE = config('AUTH_COOKIE_SECURE', default=not DEBUG, cast=bool)
 AUTH_COOKIE_SAMESITE = config('AUTH_COOKIE_SAMESITE', default='Lax')
 AUTH_ACCESS_COOKIE_MAX_AGE = config('AUTH_ACCESS_COOKIE_MAX_AGE', default=300, cast=int)
 AUTH_REFRESH_COOKIE_MAX_AGE = config('AUTH_REFRESH_COOKIE_MAX_AGE', default=60 * 60 * 24, cast=int)
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 12},
+    },
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+]
 CORS_ALLOW_CREDENTIALS = True
 CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE = AUTH_COOKIE_SAMESITE
@@ -119,6 +128,8 @@ SIMPLE_JWT = {
 }
 
 REST_FRAMEWORK = {
+    # Native and local connections have no trusted forwarding proxy.
+    'NUM_PROXIES': 0,
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'apps.core.authentication.CookieJWTAuthentication',
     ),

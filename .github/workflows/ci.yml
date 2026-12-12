@@ -1,0 +1,107 @@
+name: Numarator
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python launcher.py setup
+      - run: python launcher.py check
+      - run: python launcher.py test
+      - name: Verify the Windows Manager and offline installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .manager-build/venv
+          ./.manager-build/venv/Scripts/python.exe -m pip install -r packaging/manager-requirements.txt
+          ./.manager-build/venv/Scripts/python.exe scripts/build_manager.py
+          $bundle = 'output/NumaratorManager-windows-x64.zip'
+          $expected = ((Get-Content "$bundle.sha256") -split ' ')[0]
+          if ((Get-FileHash $bundle).Hash -ne $expected) { throw 'Manager ZIP checksum mismatch' }
+          $manager = Join-Path $env:RUNNER_TEMP 'manager'
+          Expand-Archive -LiteralPath $bundle -DestinationPath $manager
+          $result = Join-Path $manager 'smoke.json'
+          $process = Start-Process -FilePath "$manager/NumaratorManager.exe" -WindowStyle Hidden -PassThru -ArgumentList '--smoke-test', ('"' + $result + '"')
+          if (!$process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw 'Manager did not start' }
+          if (!(Get-Content -Raw $result | ConvertFrom-Json).ready) { throw 'Manager UI not ready' }
+          python launcher.py prepare-offline
+          python launcher.py package-offline
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh'
+          Expand-Archive -LiteralPath numarator-offline.zip -DestinationPath $fresh
+          Set-Location $fresh
+          $env:PIP_NO_INDEX = '1'
+          $env:NPM_CONFIG_OFFLINE = 'true'
+          python launcher.py setup --mode offline
+          python launcher.py check
+      - name: Validate OpenAPI and test the built SPA over native HTTPS
+        if: runner.os == 'Linux'
+        run: |
+          backend/.venv/bin/python backend/manage.py spectacular --validate --fail-on-warn --file "$RUNNER_TEMP/openapi.yaml"
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" NUMARATOR_BROWSER_TEST=1 \
+            backend/.venv/bin/python -m unittest scripts.test_native.HTTPSIntegrationTests
+      - name: Check Docker build contexts and HTTPS gateway
+        if: runner.os == 'Linux'
+        run: |
+          docker pull nginx:1.27-alpine
+          docker pull node:22-bookworm-slim
+          backend/.venv/bin/python -m unittest scripts.test_deployment.DockerFixtureTests
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - '127.0.0.1:6379:6379'
+        options: --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python launcher.py setup --skip-frontend
+      - name: Run Django tests with row locks and Redis
+        working-directory: backend
+        env:
+          DB_ENGINE: django.db.backends.postgresql
+          DB_NAME: postgres
+          DB_USER: postgres
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          CACHE_BACKEND: django_redis.cache.RedisCache
+          CACHE_LOCATION: redis://127.0.0.1:6379/0
+        run: .venv/bin/python manage.py test

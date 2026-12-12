@@ -11,13 +11,14 @@ from contextlib import closing, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from django.contrib.auth import get_user_model, password_validation
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, connection
 from django.db.migrations.executor import MigrationExecutor
 
+from .initial_admin import create_initial_admin
 from .manager_data import backup_sqlite, publish_tls, recover_tls, unlinked
 
 
@@ -79,23 +80,10 @@ def manager_migrate(backups: Path | None, *, new_only: bool = False) -> None:
 def create_admin() -> None:
     payload = json.loads(sys.stdin.readline(16384))
     username, email, password = (payload.get(key, "") for key in ("username", "email", "password"))
-    if not isinstance(password, str) or not password:
-        raise CommandError("Parola gerekli.")
-    users = get_user_model()
-    with transaction.atomic():
-        if users._default_manager.filter(is_active=True, is_superuser=True).exists():
-            return
-        admin = users(username=username, email=users._default_manager.normalize_email(email),
-                      is_active=True, is_staff=True, is_superuser=True)
-        try:
-            # Exclude password from model validation. It is validated separately
-            # and the clear-text value is never assigned to the model.
-            admin.full_clean(exclude=["password"])
-            password_validation.validate_password(password, admin)
-        except ValidationError as error:
-            raise CommandError(" ".join(error.messages)) from None
-        admin.set_password(password)
-        admin.save(force_insert=True)
+    try:
+        create_initial_admin(username, email, password)
+    except ValidationError as error:
+        raise CommandError(" ".join(error.messages)) from None
 
 
 def generate_tls(args) -> None:

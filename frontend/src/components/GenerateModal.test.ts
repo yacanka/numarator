@@ -18,6 +18,17 @@ function setup(context: any, generateNumber = async () => document(), globals = 
   return { ...view, emitted, messages: harness.messages }
 }
 
+test('required context must be entered before issuing a document', async context => {
+  const view = setup(context)
+  view.props.format = { ...format(), segments_config: [{ type: 'context', config: { key: 'branch' } }] }
+  await flushPromises()
+  await view.state.generate()
+  assert.equal(view.emitted.length, 0)
+  view.state.contextData = { branch: 'TR' }
+  await view.state.generate()
+  assert.equal(view.emitted.length, 1)
+})
+
 test('modal close event clears generated numbers and context before another format opens', async context => {
   const view = setup(context)
   view.state.contextData = { department: 'FIN' }

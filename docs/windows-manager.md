@@ -48,13 +48,21 @@ Mevcut verilerle farklı bir klasörde açarken aynı Prod env ve TLS dosyaları
   dizinini seçin. Paket seçili profile, platforma, Python minor sürümüne ve
   bağımlılık kilitlerine uygun olmalı.
 - Git kopyasında **Proje ZIP’i oluştur** izlenen kaynakların diskteki hâlini
-  alır. İsterseniz seçili profilin offline bağımlılıklarını ekler. Hedefte
-  arşivi çıkarıp Manager’ın bulunduğu kaynak kopyasında **Offline** kurulumu
+  alır. İsterseniz seçili profilin offline bağımlılıklarını ekler. **Online**
+  ve **Kurumsal** kaynaklarında paketleri hazırlamak için seçilen Python
+  kurulumunda pip bulunmalıdır. **Offline** kaynağında mevcut paketi doğrular.
+  Hedefte arşivi çıkarıp Manager’ın bulunduğu kaynak kopyasında **Offline** kurulumu
   kullanabilir veya paketin türüne göre `python launcher.py setup --mode offline
   --environment development` ya da `--environment production` çalıştırabilirsiniz.
 - **Git değişikliklerini paketle** son commit’lerin içeriklerini ve silinen yolları
   ayrı bir ZIP’e yazar. Hedefte başlangıç commit’ini doğrulayıp ZIP içindeki
   `UYGULAMA.txt` dosyasını izleyin.
+
+Manager ve `python launcher.py package-offline` için kullanılmayan bir
+`.zip` adı seçin. Arşiv aynı dizinde geçici olarak hazırlanır ve yazma
+tamamlanınca hedef adıyla yayımlanır. Mevcut dosyaların üzerine yazılmaz.
+Önceki arşivi koruyarak yeni bir paket oluşturmak için örneğin
+`python launcher.py package-offline --output numarator-offline-2.zip` çalıştırın.
 
 ## Windows dağıtımını oluşturma
 

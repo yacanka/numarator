@@ -14,6 +14,53 @@ from unittest import mock
 from zipfile import ZipFile
 
 
+class ManagerPackageTests(unittest.TestCase):
+    def setUp(self):
+        from scripts.test_launcher import create_project
+
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.project = create_project(Path(temporary.name))
+        requirements = self.project.requirements.parent
+        (requirements / "base.txt").write_text("Django==5.2.19\n-c constraints.txt\n", encoding="utf-8")
+        (requirements / "constraints.txt").write_text(
+            "asgiref==3.13.0\nasync-timeout==5.0.1\n", encoding="utf-8",
+        )
+        self.project.package_lock.write_text('{"packages": {"": {}}}', encoding="utf-8")
+
+    def check(self, **versions):
+        from scripts.manager import packages
+
+        installed = [{"name": name, "version": version} for name, version in versions.items()]
+        result = subprocess.CompletedProcess([], 0, stdout=json.dumps(installed))
+        with (
+            mock.patch.object(packages, "ensure_virtual_environment"),
+            mock.patch.object(packages, "require_node"),
+            mock.patch.object(packages, "required_tool", return_value="npm"),
+            mock.patch.object(packages, "run", return_value=result),
+        ):
+            packages.check_packages(self.project)
+
+    def test_compatible_installed_dependency_must_match_constraint(self):
+        from scripts.launcher.model import LauncherError
+
+        with redirect_stdout(StringIO()) as output, self.assertRaises(LauncherError):
+            self.check(Django="5.2.19", asgiref="3.8.1")
+        self.assertIn("asgiref==3.13.0", output.getvalue())
+        self.assertNotIn("async-timeout", output.getvalue())
+
+    def test_constraint_does_not_require_absent_platform_dependency(self):
+        with redirect_stdout(StringIO()):
+            self.check(Django="5.2.19", asgiref="3.13.0")
+
+    def test_missing_direct_requirement_still_fails(self):
+        from scripts.launcher.model import LauncherError
+
+        with redirect_stdout(StringIO()) as output, self.assertRaises(LauncherError):
+            self.check(asgiref="3.13.0", async_timeout="5.0.1")
+        self.assertIn("Django==5.2.19", output.getvalue())
+
+
 class ManagerTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

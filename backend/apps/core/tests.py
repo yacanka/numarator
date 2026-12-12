@@ -1,7 +1,10 @@
+from unittest import mock
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
+from rest_framework.throttling import SimpleRateThrottle
 
 from apps.core.auth_urls import CookieTokenObtainPairView, CookieTokenRefreshView
 
@@ -118,3 +121,18 @@ class AuthenticationThrottleScopeTests(TestCase):
         """Login and refresh attempts do not consume the same throttle bucket."""
         self.assertEqual(CookieTokenObtainPairView.throttle_classes[0].scope, 'token_obtain')
         self.assertEqual(CookieTokenRefreshView.throttle_classes[0].scope, 'token_refresh')
+
+    @mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {
+        'token_obtain': '1/minute', 'token_refresh': '1/minute',
+    })
+    def test_direct_connections_use_peer_address_for_both_token_limits(self):
+        client = APIClient(enforce_csrf_checks=True)
+        for endpoint in ('/api/v1/auth/token/', '/api/v1/auth/token/refresh/'):
+            with self.subTest(endpoint=endpoint):
+                # Empty requests stop at CSRF validation after consuming the quota.
+                first = client.post(endpoint, REMOTE_ADDR='192.0.2.1', HTTP_X_FORWARDED_FOR='192.0.2.2')
+                second = client.post(endpoint, REMOTE_ADDR='192.0.2.1', HTTP_X_FORWARDED_FOR='192.0.2.3')
+                other = client.post(endpoint, REMOTE_ADDR='192.0.2.4', HTTP_X_FORWARDED_FOR='192.0.2.3')
+                self.assertEqual(first.status_code, 400)
+                self.assertEqual(second.status_code, 429)
+                self.assertEqual(other.status_code, 400)

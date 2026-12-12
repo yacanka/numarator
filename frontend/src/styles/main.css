@@ -1,3 +1,14 @@
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.filter-row > * { max-width: 100%; min-width: 0; }
+@media (max-width: 800px) {
+  .filter-row > * { flex: 1 1 100%; }
+}
+
 html,
 body,
 #app {

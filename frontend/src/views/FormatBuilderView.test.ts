@@ -4,7 +4,7 @@ import { reactive } from 'vue'
 import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
 import { format } from '../../test-support/fixtures.ts'
 
-function setup(context: any) {
+function setup(context: any, actions = {}) {
   const route = reactive({ params: { id: 'format-a' as string | undefined } })
   const first = deferred<any>()
   const second = deferred<any>()
@@ -13,6 +13,7 @@ function setup(context: any) {
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},
       fetchFormat: (id: string) => id === 'format-a' ? first.promise : second.promise,
+      ...actions,
     }) },
     '@/api/formats': { formatsApi: { previewFormat: async () => ({ data: { data: { preview: '' } } }) } },
   })
@@ -22,6 +23,79 @@ function setup(context: any) {
 }
 
 const loadedFormat = (id: string, code: string) => ({ ...format(id, code), segments_config: [] })
+
+test('a late save cannot open a generation modal for the previous format', async context => {
+  const pending = deferred<any>()
+  const view = setup(context, { updateFormat: () => pending.promise })
+  view.first.resolve(format())
+  await flushPromises()
+  view.state.formRef = { validate: async () => {} }
+  const save = view.state.handleSave()
+  await flushPromises()
+  assert.equal(view.state.saving, true)
+  view.route.params.id = 'format-b'
+  view.second.resolve(loadedFormat('format-b', 'B'))
+  await flushPromises()
+  pending.resolve(format())
+  await save
+  assert.equal(view.state.savedFormat.id, 'format-b')
+  assert.equal(view.state.form.id, 'format-b')
+  assert.equal(view.state.saving, false)
+  assert.equal(view.messages.length, 0)
+})
+
+test('a delayed number cannot appear in another format', async context => {
+  const pending = deferred<any>()
+  const view = setup(context, { generateNumber: () => pending.promise })
+  view.first.resolve(loadedFormat('format-a', 'A'))
+  await flushPromises()
+  const generation = view.state.handleGenerate()
+  view.route.params.id = 'format-b'
+  view.second.resolve(loadedFormat('format-b', 'B'))
+  await flushPromises()
+  assert.equal(view.state.generating, false)
+  pending.resolve({ document_number: 'A001' })
+  await generation
+  assert.equal(view.state.generatedNumber, '')
+  assert.equal(view.messages.length, 0)
+})
+
+test('yearly sequences require a date segment containing a year before saving', async context => {
+  for (const other of [[], [{ type: 'date', config: { format: 'MM' } }], [{ type: 'date', config: { format: null } }]]) {
+    const view = setup(context)
+    view.first.resolve({ ...format(), segments_config: [{ type: 'yearly_sequence', config: {} }, ...other] })
+    await flushPromises()
+    view.state.formRef = { validate: async () => {} }
+    assert.equal(await view.state.validateBeforeSave(), false)
+    assert.match(view.messages[0][1], /YYYY/)
+    assert.ok(view.find('NAlert'))
+  }
+})
+
+test('all supported year formats including the default satisfy the yearly rule', async context => {
+  for (const date of [undefined, 'YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM']) {
+    const view = setup(context)
+    view.first.resolve({ ...format(), segments_config: [
+      { type: 'yearly_sequence', config: {} }, { type: 'date', config: date ? { format: date } : {} },
+    ] })
+    await flushPromises()
+    view.state.formRef = { validate: async () => {} }
+    assert.equal(await view.state.validateBeforeSave(), true, date)
+    assert.equal(view.find('NAlert'), undefined)
+  }
+})
+
+test('generation requests context for the saved format and closes on route changes', async context => {
+  const view = setup(context)
+  view.first.resolve(format())
+  await flushPromises()
+  await view.state.handleGenerate()
+  assert.equal(view.state.showGenerateModal, true)
+  view.route.params.id = 'format-b'
+  await flushPromises()
+  assert.equal(view.state.showGenerateModal, false)
+  assert.equal(view.state.savedFormat, null)
+})
 
 test('a late format response cannot overwrite the newly selected format', async context => {
   const view = setup(context)

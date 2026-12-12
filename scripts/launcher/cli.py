@@ -73,7 +73,8 @@ def dispatch(project: Project, args: argparse.Namespace) -> None:
             project,
             scope,
             project_path(project, args.offline_dir),
-            project_path(project, args.output),
+            # Keep the leaf intact so packaging can reject dangling symlinks.
+            project.root / Path(args.output).expanduser(),
         )
 
 

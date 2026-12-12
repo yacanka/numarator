@@ -8,6 +8,7 @@ test('API key format options keep the active filter across every page', async ()
   const items = Array.from({ length: 102 }, (_, index) => format(`format-${index}`, `FORMAT_${index}`))
   items.push({ ...format('draft-format'), status: 'draft' })
   const apiClient = { async get(_path: string, { params }: any) {
+    assert.equal(params.compact, 1)
     const filtered = items.filter(item => !params.status || item.status === params.status)
     const offset = (params.page - 1) * params.page_size
     return { data: { success: true, data: filtered.slice(offset, offset + params.page_size), pagination: {

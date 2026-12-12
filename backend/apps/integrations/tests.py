@@ -41,6 +41,7 @@ class ApiCredentialManagementTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.data['data']['all_formats'])
         raw_key = response.data['data']['api_key']
         credential = ApiCredential.objects.get(owner=self.user)
         self.assertTrue(raw_key.startswith(f'{credential.key_prefix}_'))
@@ -148,6 +149,50 @@ class ApiCredentialManagementTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('scopes', response.data['error']['details'])
         self.assertIn('allowed_formats', response.data['error']['details'])
+
+    def test_create_rejects_implicit_all_format_access(self):
+        base = {'name': 'Scoped key', 'scopes': ['numbers:read']}
+        for encoding, fields in [
+            ('json', {'allowed_formats': {}}),
+            ('json', {'allowed_formats': None}),
+            ('json', {'allowed_formats': [{}]}),
+            ('multipart', {}),
+        ]:
+            with self.subTest(encoding=encoding, fields=fields):
+                response = self.client.post(
+                    '/api/v1/integrations/api-keys/', {**base, **fields}, format=encoding,
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('allowed_formats', response.data['error']['details'])
+        form = self.client.post(
+            '/api/v1/integrations/api-keys/', 'name=Scoped&scopes=numbers%3Aread',
+            content_type='application/x-www-form-urlencoded',
+        )
+        self.assertEqual(form.status_code, 400)
+        self.assertIn('allowed_formats', form.data['error']['details'])
+        self.assertFalse(ApiCredential.objects.exists())
+
+    def test_multipart_create_preserves_selected_formats(self):
+        selected = DocumentFormat.objects.create(code='SELECTED', name='Selected', status='active')
+        response = self.client.post('/api/v1/integrations/api-keys/', {
+            'name': 'Scoped key', 'scopes': ['numbers:read'],
+            'allowed_formats': [str(selected.id)],
+        }, format='multipart')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(ApiCredential.objects.get().get_allowed_format_ids(), [selected.id])
+
+    def test_failed_format_grant_rolls_back_credential(self):
+        selected = DocumentFormat.objects.create(code='SELECTED', name='Selected', status='active')
+        with patch.object(
+            ApiCredential.allowed_formats.related_manager_cls, 'set',
+            side_effect=OperationalError('Grant storage unavailable'),
+        ):
+            response = self.client.post('/api/v1/integrations/api-keys/', {
+                'name': 'Scoped key', 'scopes': ['numbers:read'],
+                'allowed_formats': [str(selected.id)],
+            }, format='json')
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(ApiCredential.objects.exists())
 
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
@@ -341,6 +386,77 @@ class PrivateApiTests(TestCase):
         self.assertFalse(response.data['data']['valid'])
         self.assertEqual(response.data['data']['status'], 'cancelled')
 
+    def test_validation_and_filter_preserve_document_number_whitespace(self):
+        self.document_format.segments_config = [
+            {'type': 'context', 'config': {'key': 'branch'}},
+        ]
+        self.document_format.save(update_fields=['segments_config'])
+        plain = self.generate('plain', context_data={'branch': 'IST'})
+        padded = self.generate('padded', context_data={'branch': ' IST '})
+        self.assertEqual(plain.status_code, 201)
+        self.assertEqual(padded.status_code, 201)
+        document = GeneratedDocument.objects.get(pk=padded.data['data']['id'])
+        document.cancel()
+        self.assertEqual(document.document_number, ' IST ')
+
+        query = {'document_number': ' IST '}
+        validated = self.client.post(
+            '/api/private/v1/numbers/validate/', query, format='json', **self.auth_headers,
+        )
+        listed = self.client.get('/api/private/v1/numbers/', query, **self.auth_headers)
+        self.assertEqual(validated.status_code, 200)
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item['id'] for item in listed.data['data']], [document.id])
+        self.assertEqual(validated.data['data']['document']['id'], document.id)
+        self.assertFalse(validated.data['data']['valid'])
+
+    def test_status_hides_invalid_or_disallowed_document_ids(self):
+        other = self.other_format.get_generator().generate()
+        self.credential.allowed_formats.set([self.document_format])
+        for pk in ('invalid', other.pk):
+            with self.subTest(pk=pk):
+                result = self.client.patch(
+                    f'/api/private/v1/numbers/{pk}/status/', {'status': 'used'},
+                    format='json', **self.auth_headers,
+                )
+                self.assertEqual(result.status_code, 404)
+        other.refresh_from_db()
+        self.assertEqual(other.status, 'active')
+
+    def test_revocation_while_waiting_prevents_issuance(self):
+        @contextmanager
+        def revoke_before_lock(generator):
+            self.credential.revoke()
+            yield
+
+        with patch.object(DocumentNumberGenerator, 'generation_lock', revoke_before_lock):
+            result = self.generate()
+        self.assertEqual(result.status_code, 401)
+        self.assertFalse(GeneratedDocument.objects.exists())
+        self.assertFalse(IdempotencyRecord.objects.exists())
+
+    def test_status_only_returns_minimal_receipt_on_change_and_retry(self):
+        issued = self.generate()
+        self.assertEqual(issued.status_code, 201)
+        document_id = issued.data['data']['id']
+        self.credential.scopes = ['numbers:status']
+        self.credential.save(update_fields=['scopes'])
+        url = f'/api/private/v1/numbers/{document_id}/status/'
+        body = {'status': 'cancelled', 'reason': 'Order withdrawn'}
+        for _ in range(2):
+            response = self.client.patch(url, body, format='json', **self.auth_headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data['data'], {
+                'id': document_id, 'status': 'cancelled', 'valid': False,
+            })
+
+        self.credential.scopes = ['numbers:status', 'numbers:read']
+        self.credential.save(update_fields=['scopes'])
+        detailed = self.client.patch(url, body, format='json', **self.auth_headers)
+        self.assertEqual(detailed.status_code, 200)
+        self.assertEqual(detailed.data['data']['metadata'], {'customer_id': 42})
+        self.assertEqual(detailed.data['data']['cancellation_reason'], 'Order withdrawn')
+
     def test_status_update_is_idempotent_and_rejects_conflicting_terminal_state(self):
         document = self.document_format.get_generator().generate(user=self.user)
         url = f'/api/private/v1/numbers/{document.id}/status/'
@@ -500,7 +616,7 @@ class IdempotencyTransactionTests(TransactionTestCase):
             code='CONCURRENT', name='Concurrent', status='active',
             segments_config=[{'type': 'sequence', 'config': {'padding': 4}}],
         )
-        credential, _ = ApiCredential.issue(owner=user, name='Concurrent client')
+        credential, _ = ApiCredential.issue(owner=user, name='Concurrent client', scopes=['numbers:generate'])
         barrier = Barrier(len(keys))
 
         def issue(key):
@@ -526,7 +642,7 @@ class IdempotencyTransactionTests(TransactionTestCase):
             code='ATOMIC', name='Atomic', status='active',
             segments_config=[{'type': 'sequence', 'config': {'padding': 4}}],
         )
-        credential, _ = ApiCredential.issue(owner=user, name='Transaction client')
+        credential, _ = ApiCredential.issue(owner=user, name='Transaction client', scopes=['numbers:generate'])
         lock_states = []
         original_lock = DocumentNumberGenerator.generation_lock
 
@@ -552,6 +668,17 @@ class IdempotencyTransactionTests(TransactionTestCase):
 
 class PrivateApiSchemaTests(TestCase):
     """Keep the machine-readable private API contract discoverable."""
+
+    def test_status_response_only_requires_receipt_fields(self):
+        schema = SchemaGenerator().get_schema(request=None, public=True)
+        operation = schema['paths']['/api/private/v1/numbers/{id}/status/']['patch']
+        response = operation['responses']['200']['content']['application/json']['schema']
+        components = schema['components']['schemas']
+        envelope = components[response['$ref'].split('/')[-1]]
+        data_ref = envelope['properties']['data']['$ref']
+        data = components[data_ref.split('/')[-1]]
+        self.assertEqual(set(data['required']), {'id', 'status', 'valid'})
+        self.assertIn('metadata', data['properties'])
 
     def test_generation_documents_api_key_and_idempotency_headers(self):
         schema = SchemaGenerator().get_schema(request=None, public=True)

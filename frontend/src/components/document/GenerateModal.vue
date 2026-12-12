@@ -52,12 +52,18 @@ const contextKeys = computed(() => {
     .map((segment) => ({
       key: String(segment.config?.key ?? ''),
       default: String(segment.config?.default ?? ''),
+      required: segment.config?.default === undefined,
     }))
     .filter((contextKey) => contextKey.key.length > 0)
 })
 
 async function generate() {
   if (loading.value || !props.show) return
+  const missing = contextKeys.value.find(field => field.required && !contextData.value[field.key]?.trim())
+  if (missing) {
+    message.error(missing.key + ' alanını doldurun.')
+    return
+  }
   const requestVersion = ++generationVersion
   loading.value = true
   try {
@@ -134,7 +140,7 @@ function handleVisibilityChange(show: boolean) {
     :show="show"
     @update:show="handleVisibilityChange"
     preset="card"
-    style="width: 640px"
+    style="width: min(640px, calc(100vw - 24px))"
     :mask-closable="false"
   >
     <template #header>
@@ -169,7 +175,7 @@ function handleVisibilityChange(show: boolean) {
           v-model:value="count"
           :min="1"
           :max="100"
-          style="width: 200px"
+          style="width: min(200px, 40vw)"
         />
         <n-text depth="3" style="margin-left: 12px; font-size: 12px">
           Maksimum 100 adet
@@ -216,7 +222,7 @@ function handleVisibilityChange(show: boolean) {
           <n-text strong style="font-family: monospace; font-size: 16px; letter-spacing: 2px">
             {{ doc.document_number }}
           </n-text>
-          <n-button text size="small" @click="copyOne(doc.document_number)">
+          <n-button text size="small" aria-label="Numarayı kopyala" @click="copyOne(doc.document_number)">
             <template #icon><n-icon :component="CopyOutline" /></template>
           </n-button>
         </div>
@@ -244,6 +250,8 @@ function handleVisibilityChange(show: boolean) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   padding: 10px 14px;
   background: var(--n-border-color);
   border-radius: 6px;

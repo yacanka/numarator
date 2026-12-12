@@ -3,10 +3,11 @@ import logging
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.utils import timezone
 from datetime import timedelta
 
+from .statistics import document_counts, midnight
 from .models import GeneratedDocument
 from .serializers import (
     GeneratedDocumentSerializer,
@@ -132,15 +133,8 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='stats')
     def stats(self, request):
-        today = timezone.now().date()
-        month_start = today.replace(day=1)
-        week_start = today - timedelta(days=7)
-
-        qs = GeneratedDocument.objects.all()
-
-        # Status counts
-        status_counts = qs.values('status').annotate(count=Count('id'))
-        status_map = {s['status']: s['count'] for s in status_counts}
+        today = timezone.localdate()
+        qs = GeneratedDocument.objects.filter(generated_at__lt=midnight(today + timedelta(days=1)))
 
         # By format
         by_format = list(
@@ -152,7 +146,7 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         # Daily trend (last 30 days)
         from django.db.models.functions import TruncDate
         daily_trend = list(
-            qs.filter(generated_at__date__gte=today - timedelta(days=30))
+            qs.filter(generated_at__gte=midnight(today - timedelta(days=29)))
             .annotate(date=TruncDate('generated_at'))
             .values('date')
             .annotate(count=Count('id'))
@@ -160,13 +154,7 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         data = {
-            'total_generated': qs.count(),
-            'active_count': status_map.get('active', 0),
-            'cancelled_count': status_map.get('cancelled', 0),
-            'used_count': status_map.get('used', 0),
-            'today_count': qs.filter(generated_at__date=today).count(),
-            'this_week_count': qs.filter(generated_at__date__gte=week_start).count(),
-            'this_month_count': qs.filter(generated_at__date__gte=month_start).count(),
+            **document_counts(qs, today),
             'by_format': by_format,
             'daily_trend': daily_trend,
         }

@@ -9,16 +9,17 @@ import {
 import type { FormInst, FormRules } from 'naive-ui'
 import { isAxiosError } from 'axios'
 import {
-  fetchActiveFormats, integrationsApi,
+  integrationsApi,
   type ApiCredential, type ApiScope,
 } from '@/api/integrations'
-import type { DocumentFormat } from '@/types'
+import { useFormatPages } from '@/composables/useFormatPages'
 
 const message = useMessage()
 const dialog = useDialog()
 const credentials = ref<ApiCredential[]>([])
 const scopes = ref<ApiScope[]>([])
-const formats = ref<DocumentFormat[]>([])
+const { items: formats, remote, load, batch, loading: choicesLoading, search, openFormatMenu, scrollFormats } =
+  useFormatPages(true, () => { loadError.value = 'Format listesi alınamadı. Tekrar deneyin.' })
 const loading = ref(true)
 const loadError = ref('')
 const createError = ref('')
@@ -60,12 +61,11 @@ async function loadData() {
   loading.value = true
   loadError.value = ''
   try {
-    const [keyResponse, scopeResponse, activeFormats] = await Promise.all([
-      integrationsApi.list(), integrationsApi.scopes(), fetchActiveFormats(),
+    const [keyResponse, scopeResponse] = await Promise.all([
+      integrationsApi.list(), integrationsApi.scopes(), load({ status: 'active' }),
     ])
     credentials.value = keyResponse.data.data
     scopes.value = scopeResponse.data.data
-    formats.value = activeFormats
   } catch (error) {
     loadError.value = errorText(error, 'API anahtarları yüklenemedi. Tekrar deneyin.')
   } finally {
@@ -245,9 +245,13 @@ onMounted(() => {
               Bu anahtar, daha sonra aktif edilecek formatlar dahil tüm aktif formatlara erişebilir.
             </n-alert>
             <n-select v-else v-model:value="form.allowed_formats" :options="formatOptions" multiple filterable
+              :remote="remote" :loading="choicesLoading" @scroll="scrollFormats"
+              :reset-menu-on-options-change="batch === 1" :clear-filter-after-select="!remote"
+              @update:show="openFormatMenu"
+              @search="remote && search({ status: 'active', search: $event })"
               placeholder="İzin verilecek formatları seçin" />
             <n-text depth="3">Yalnızca aktif formatlar listelenir. Formatı önce Format Yönetimi ekranından aktif edin.</n-text>
-            <n-text v-if="!formats.length" type="warning">Aktif format bulunamadı.</n-text>
+            <n-text v-if="!remote && !formats.length" type="warning">Aktif format bulunamadı.</n-text>
           </n-space>
         </n-form-item>
         <n-form-item label="Son geçerlilik tarihi (isteğe bağlı)" path="expiresAt">

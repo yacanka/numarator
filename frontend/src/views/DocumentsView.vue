@@ -3,13 +3,16 @@
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  NButton, NCard, NDataTable, NInput, NSelect, NSpace,
+  NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace,
   NStatistic, NText, useMessage, type DataTableColumns,
 } from 'naive-ui'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
+import { useFormatPages } from '@/composables/useFormatPages'
+import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useFormatsStore } from '@/stores/formats'
 import type { GeneratedDocument } from '@/types'
 
+const narrow = useNarrowScreen()
 const route = useRoute()
 const message = useMessage()
 const formatsStore = useFormatsStore()
@@ -38,8 +41,10 @@ const statusOptions = [
   ...documentStatusOptions,
 ]
 
+const { items: choices, remote, load, batch, loading: choicesLoading, search, openFormatMenu, scrollFormats } =
+  useFormatPages(true, () => message.error('Format listesi alınamadı'))
 const formatOptions = computed(() =>
-  formatsStore.formats.map((format) => ({ label: `${format.code} - ${format.name}`, value: format.id }))
+  choices.value.map((format) => ({ label: `${format.code} - ${format.name}`, value: format.id }))
 )
 
 const categoryOptions = computed(() =>
@@ -57,7 +62,7 @@ const columns: DataTableColumns<GeneratedDocument> = [
 
 onMounted(async () => {
   formatsStore.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
-  await formatsStore.fetchAllFormats()
+  load()
   await fetchDocuments()
 })
 
@@ -210,7 +215,7 @@ function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
     </n-space>
 
     <n-card size="small" style="margin-bottom: 16px">
-      <n-space>
+      <div class="filter-row">
         <n-input v-model:value="searchQuery" clearable placeholder="Numara ara..." style="width: 240px" />
         <n-select v-model:value="statusFilter" :options="statusOptions" style="width: 160px" />
         <n-select
@@ -224,16 +229,42 @@ function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
         <n-select
           v-model:value="formatFilter"
           :options="formatOptions"
+          :remote="remote"
+          :loading="choicesLoading"
+          :reset-menu-on-options-change="batch === 1"
+          @update:show="openFormatMenu"
+          @search="remote && search({ search: $event })"
+          @scroll="scrollFormats"
           clearable
           filterable
           placeholder="Format seçin"
           style="width: 280px"
         />
         <n-button :loading="loading" @click="fetchDocuments">Yenile</n-button>
-      </n-space>
+      </div>
     </n-card>
 
-    <n-card>
+    <n-spin v-if="narrow" :show="loading">
+      <n-empty v-if="!loading && !documents.length" description="Belge bulunamadı" />
+      <n-space vertical>
+        <n-card v-for="row in documents" :key="row.id" size="small" class="document-card">
+          <strong class="number">{{ row.document_number }}</strong>
+          <div>{{ row.format_code }} · {{ row.format_name }}</div>
+          <div>Sıra {{ row.sequence_value }} · {{ row.generated_by_username }}</div>
+          <div>{{ renderDate(row) }}</div>
+          <n-select
+            :aria-label="row.document_number + ' durumu'" :value="row.status"
+            :options="documentStatusOptions" :disabled="isStatusUpdating(row.id)"
+            :loading="isStatusUpdating(row.id)" style="margin-top: 12px"
+            @update:value="handleStatusChange(row, $event)"
+          />
+        </n-card>
+        <n-pagination v-if="pagination.itemCount > pagination.pageSize"
+          :page="pagination.page" :page-size="pagination.pageSize" :item-count="pagination.itemCount"
+          :page-slot="5" @update:page="handlePageChange" />
+      </n-space>
+    </n-spin>
+    <n-card v-else>
       <n-data-table
         remote
         :columns="columns"
@@ -252,3 +283,8 @@ function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
     </n-card>
   </div>
 </template>
+
+<style scoped>
+.document-card { overflow-wrap: anywhere; }
+.number { font: 600 16px monospace; white-space: pre-wrap; }
+</style>

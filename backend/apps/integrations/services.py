@@ -2,9 +2,14 @@ import hashlib
 import json
 
 from django.db import transaction
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import AuthenticationFailed, NotFound, PermissionDenied
+
+from apps.formats.models import DocumentFormat
+from apps.formats.serializers import validate_required_format_context
 
 from .exceptions import Conflict
-from .models import IdempotencyRecord
+from .models import ApiCredential, IdempotencyRecord
 
 
 def request_digest(payload):
@@ -40,6 +45,19 @@ def generate_idempotently(*, credential, idempotency_key, document_format, paylo
 
 @transaction.atomic
 def _generate_idempotently(*, credential, idempotency_key, generator, payload, user):
+    # An administrator can revoke the key while this request waits for the format.
+    # Lock only the credential row (owner is nullable on PostgreSQL).
+    current_key = ApiCredential.objects.select_for_update(of=('self',)).select_related('owner').filter(
+        pk=credential.pk, key_hash=credential.key_hash, owner_id=user.pk,
+    ).first()
+    if not current_key or not current_key.is_usable:
+        raise AuthenticationFailed('Invalid or inactive API key.')
+    if 'numbers:generate' not in current_key.scopes:
+        raise PermissionDenied('The API key does not have the required scope.')
+    allowed = current_key.get_allowed_format_ids()
+    if allowed and generator.format.pk not in allowed:
+        raise NotFound('Active format not found or not allowed for this API key.')
+
     payload_hash = request_digest(payload)
     record, created = IdempotencyRecord.objects.select_for_update().get_or_create(
         credential=credential,
@@ -51,7 +69,13 @@ def _generate_idempotently(*, credential, idempotency_key, generator, payload, u
     if record.document_id:
         return record.document, True
 
-    document = generator.generate_locked(
+    # A format can change or disappear while waiting for the generation lock.
+    current = get_object_or_404(
+        DocumentFormat.objects.select_for_update(), pk=generator.format.pk,
+        code__iexact=payload['format_code'], status='active',
+    )
+    validate_required_format_context(current, payload.get('context_data', {}))
+    document = current.get_generator().generate_locked(
         context_data=payload.get('context_data'),
         user=user,
         metadata=payload.get('metadata'),

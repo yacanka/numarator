@@ -85,6 +85,7 @@ from django.conf import settings
 from django.http import HttpResponse
 from django.middleware.security import SecurityMiddleware
 from django.test import RequestFactory
+from rest_framework.throttling import BaseThrottle
 middleware = SecurityMiddleware(lambda request: HttpResponse('OK'))
 results = []
 for scheme in ('https', 'http', None):
@@ -93,7 +94,8 @@ for scheme in ('https', 'http', None):
         headers['HTTP_X_FORWARDED_PROTO'] = scheme
     response = middleware(RequestFactory().get('/api/v1/formats/', **headers))
     results.append([response.status_code, response.get('Location'), response.get('Strict-Transport-Security')])
-print(json.dumps({'responses': results, 'cookies': [settings.AUTH_COOKIE_SECURE,
+peer = RequestFactory().get('/', REMOTE_ADDR='192.0.2.1', HTTP_X_FORWARDED_FOR='192.0.2.2, 192.0.2.3')
+print(json.dumps({'responses': results, 'ident': BaseThrottle().get_ident(peer), 'cookies': [settings.AUTH_COOKIE_SECURE,
                   settings.CSRF_COOKIE_SECURE, settings.SESSION_COOKIE_SECURE]}))
 '''
         environment = {key: value for key, value in os.environ.items() if key in ('PATH', 'SYSTEMROOT')}
@@ -103,6 +105,7 @@ print(json.dumps({'responses': results, 'cookies': [settings.AUTH_COOKIE_SECURE,
                                 env=environment, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
+        self.assertEqual(data['ident'], '192.0.2.3')
         self.assertEqual(data['responses'][0][0], 200)
         self.assertIn('max-age=', data['responses'][0][2])
         self.assertEqual([row[0] for row in data['responses'][1:]], [301, 301])
@@ -192,7 +195,8 @@ class DockerFixtureTests(unittest.TestCase):
             (directory / 'backend.js').write_text('''
 require('http').createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
-  response.end(JSON.stringify({path: request.url, scheme: request.headers['x-forwarded-proto']}));
+  response.end(JSON.stringify({path: request.url, scheme: request.headers['x-forwarded-proto'],
+      client: request.headers['x-forwarded-for'], peer: request.headers['x-real-ip']}));
 }).listen(8000, '0.0.0.0');
 ''')
             docker('network', 'create', network)
@@ -252,9 +256,15 @@ require('http').createServer((request, response) => {
                 self.assertEqual(error.exception.code, 404)
                 error.exception.close()
                 for path in ('/api/v1/auth/csrf/', '/admin/login/'):
-                    request = urllib.request.Request(base + path, headers={'X-Forwarded-Proto': 'http'})
+                    request = urllib.request.Request(base + path, headers={
+                        'X-Forwarded-Proto': 'http', 'X-Forwarded-For': '192.0.2.3',
+                    })
                     with opener.open(request, timeout=5) as response:
-                        self.assertEqual(json.load(response), {'path': path, 'scheme': 'https'})
+                        data = json.load(response)
+                        self.assertEqual(data['path'], path)
+                        self.assertEqual(data['scheme'], 'https')
+                        self.assertTrue(data['peer'])
+                        self.assertEqual(data['client'], data['peer'])
             except Exception as error:
                 logs = []
                 for container in containers:

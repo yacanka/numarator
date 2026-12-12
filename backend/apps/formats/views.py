@@ -1,5 +1,8 @@
 # apps/formats/views.py
+from contextlib import contextmanager
 from itertools import count
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -7,17 +10,20 @@ from django.db.models import Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
-from .models import DocumentFormat, FormatCategory, FormatVersion
+from .models import DocumentFormat, FormatCategory
 from .serializers import (
     DocumentFormatListSerializer,
+    DocumentFormatOptionSerializer,
     DocumentFormatDetailSerializer,
     FormatCategorySerializer,
     GenerateDocumentSerializer,
-    BulkGenerateSerializer,
+    validate_required_format_context,
+    validate_yearly_sequence,
 )
 from .filters import DocumentFormatFilter
 from apps.documents.serializers import GeneratedDocumentSerializer
 from apps.core.throttles import GenerateRateThrottle
+
 
 class FormatCategoryViewSet(viewsets.ModelViewSet):
     queryset = FormatCategory.objects.all()
@@ -58,18 +64,28 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_class = DocumentFormatFilter
 
+    def compact_list(self):
+        return self.action == 'list' and self.request.query_params.get('compact') == '1'
+
     def get_queryset(self):
+        if self.compact_list():
+            return DocumentFormat.objects.only('id', 'code', 'name', 'status').order_by('-created_at', 'pk')
         return DocumentFormat.objects.select_related(
             'category', 'created_by'
         ).annotate(
             _total_generated=Count('generated_documents')
-        ).order_by('-created_at')
+        ).order_by('-created_at', 'pk')
 
     def get_serializer_class(self):
+        if self.compact_list():
+            return DocumentFormatOptionSerializer
         if self.action == 'list':
             return DocumentFormatListSerializer
         return DocumentFormatDetailSerializer
 
+    @extend_schema(parameters=[
+        OpenApiParameter('compact', str, enum=['1'], description='Return only id, code, name and status for selectors.'),
+    ])
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
@@ -89,23 +105,28 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED
         )
 
+    @contextmanager
+    def locked_instance(self):
+        """Lock before starting a transaction, then re-read without joins or aggregates."""
+        snapshot = self.get_object()
+        with snapshot.get_generator().generation_lock(), transaction.atomic():
+            yield get_object_or_404(DocumentFormat.objects.select_for_update(), pk=snapshot.pk)
+
     def update(self, request, *args, **kwargs):
-        """Update a category and keep the response shape consistent."""
-        partial = kwargs.pop('partial', False)
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response({'success': True, 'data': serializer.data})
+        with self.locked_instance() as instance:
+            serializer = self.get_serializer(instance, data=request.data, partial=kwargs.get('partial', False))
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response({'success': True, 'data': serializer.data})
 
     def destroy(self, request, *args, **kwargs):
-        instance = self.get_object()
-        if instance.total_generated > 0:
-            return Response(
-                {'success': False, 'error': {'message': 'Cannot delete format with generated documents'}},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        instance.delete()
+        with self.locked_instance() as instance:
+            if instance.generated_documents.exists():
+                return Response(
+                    {'success': False, 'error': {'message': 'Cannot delete format with generated documents'}},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            instance.delete()
         return Response({'success': True, 'message': 'Format deleted'})
 
     @extend_schema(request=GenerateDocumentSerializer)
@@ -117,43 +138,27 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
     )
     def generate(self, request, pk=None):
         """Generate a document number using this format"""
-        fmt = self.get_object()
-
-        if not fmt.is_active:
-            return Response(
-                {'success': False, 'error': {'message': f'Format is {fmt.status}, not active'}},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
         serializer = GenerateDocumentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        count = serializer.validated_data['count']
 
         try:
-            count = serializer.validated_data.get('count', 1)
-
+            with self.locked_instance() as fmt:
+                if not fmt.is_active:
+                    return Response(
+                        {'success': False, 'error': {'message': f'Format is {fmt.status}, not active'}},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                validate_required_format_context(fmt, serializer.validated_data['context_data'])
+                generator = fmt.get_generator()
+                docs = generator.bulk_generate_locked(
+                    count, context_data=serializer.validated_data['context_data'],
+                    metadata=serializer.validated_data['metadata'], user=request.user,
+                )
             if count == 1:
-                doc = fmt.get_generator().generate(
-                    context_data=serializer.validated_data.get('context_data'),
-                    user=request.user,
-                    metadata=serializer.validated_data.get('metadata'),
-                )
-                return Response({
-                    'success': True,
-                    'data': GeneratedDocumentSerializer(doc).data
-                })
-            else:
-                docs = fmt.get_generator().bulk_generate(
-                    count=count,
-                    context_data=serializer.validated_data.get('context_data'),
-                    user=request.user,
-                    metadata=serializer.validated_data.get('metadata'),
-                )
-                return Response({
-                    'success': True,
-                    'data': GeneratedDocumentSerializer(docs, many=True).data,
-                    'count': len(docs)
-                })
-
+                return Response({'success': True, 'data': GeneratedDocumentSerializer(docs[0]).data})
+            return Response({'success': True, 'data': GeneratedDocumentSerializer(docs, many=True).data,
+                             'count': len(docs)})
         except (ValueError, TypeError, RuntimeError) as e:
             return Response(
                 {'success': False, 'error': {'message': str(e)}},
@@ -177,16 +182,16 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='activate')
     def activate(self, request, pk=None):
-        fmt = self.get_object()
-        fmt.status = 'active'
-        fmt.save(update_fields=['status'])
+        with self.locked_instance() as fmt:
+            fmt.status = 'active'
+            fmt.save(update_fields=['status'])
         return Response({'success': True, 'message': 'Format activated'})
 
     @action(detail=True, methods=['post'], url_path='deactivate')
     def deactivate(self, request, pk=None):
-        fmt = self.get_object()
-        fmt.status = 'deprecated'
-        fmt.save(update_fields=['status'])
+        with self.locked_instance() as fmt:
+            fmt.status = 'deprecated'
+            fmt.save(update_fields=['status'])
         return Response({'success': True, 'message': 'Format deactivated'})
 
     @action(detail=True, methods=['post'], url_path='duplicate')
@@ -208,6 +213,7 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
             'created_by': request.user,
             'status': 'draft',
         }
+        validate_yearly_sequence(fmt.segments_config, copied_values)
         for copy_number in count(1):
             suffix = '_COPY' if copy_number == 1 else f'_COPY_{copy_number}'
             code = f'{fmt.code[:code_limit - len(suffix)]}{suffix}'
@@ -254,20 +260,18 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
         from django.utils import timezone
         from datetime import timedelta
         from apps.documents.models import GeneratedDocument
+        from apps.documents.statistics import document_counts, midnight
 
-        today = timezone.now().date()
-        month_start = today.replace(day=1)
-
+        today = timezone.localdate()
+        counts = document_counts(
+            GeneratedDocument.objects.filter(generated_at__lt=midnight(today + timedelta(days=1))), today,
+        )
         data = {
             'total_formats': DocumentFormat.objects.count(),
             'active_formats': DocumentFormat.objects.filter(status='active').count(),
-            'total_documents': GeneratedDocument.objects.count(),
-            'today_documents': GeneratedDocument.objects.filter(
-                generated_at__date=today
-            ).count(),
-            'month_documents': GeneratedDocument.objects.filter(
-                generated_at__date__gte=month_start
-            ).count(),
+            'total_documents': counts['total_generated'],
+            'today_documents': counts['today_count'],
+            'month_documents': counts['this_month_count'],
         }
 
         return Response({'success': True, 'data': data})

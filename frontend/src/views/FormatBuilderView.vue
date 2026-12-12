@@ -9,6 +9,7 @@ import {
 } from 'naive-ui'
 import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
 import { useFormatsStore } from '@/stores/formats'
+import GenerateModal from '@/components/document/GenerateModal.vue'
 import SegmentPalette from '@/components/format/SegmentPalette.vue'
 import SegmentEditor from '@/components/format/SegmentEditor.vue'
 import FormatPreview from '@/components/format/FormatPreview.vue'
@@ -23,6 +24,8 @@ const isEdit = computed(() => Boolean(route.params.id))
 const loading = ref(false)
 const saving = ref(false)
 const savingCategory = ref(false)
+const savedFormat = ref<DocumentFormat | null>(null)
+const showGenerateModal = ref(false)
 const generating = ref(false)
 const generatedNumber = ref('')
 const formRef = ref()
@@ -38,6 +41,19 @@ const statusOptions = [
   { label: 'Aktif', value: 'active' },
   { label: 'Kullanım Dışı', value: 'deprecated' },
 ]
+
+const hasYearlySequence = computed(() => segments.value.some(segment => segment.type === 'yearly_sequence'))
+const yearFormats = new Set(['YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM'])
+const missingYear = computed(() => hasYearlySequence.value && !segments.value.some(segment => {
+  if (segment.type !== 'date') return false
+  const { format = 'YYYY' } = segment.config
+  return yearFormats.has(format)
+}))
+const yearHint = 'Yıllık sıra için yıl içeren bir tarih segmenti ekleyin. YYYY, YY, YYYYMMDD, DDMMYYYY veya YYYYMM seçebilirsiniz.'
+
+watch(hasYearlySequence, yearly => {
+  if (yearly) form.value.sequence_reset_period = 'yearly'
+})
 
 const resetPeriodOptions = [
   { label: 'Hiçbir Zaman', value: 'never' },
@@ -67,7 +83,7 @@ onBeforeUnmount(() => { latestFormatLoad += 1 })
 watch(
   () => route.params.id,
   () => loadFormat(),
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 function createEmptyFormat(): Partial<DocumentFormat> {
@@ -116,11 +132,18 @@ async function loadFormat() {
 }
 
 function applyLoadedFormat(loadedFormat: DocumentFormat) {
+  savedFormat.value = loadedFormat
   form.value = { ...createEmptyFormat(), ...loadedFormat }
   segments.value = sortSegments(loadedFormat.segments_config || [])
 }
 
 function resetBuilder() {
+  saving.value = false
+  savingCategory.value = false
+  generating.value = false
+  newCategoryName.value = ''
+  savedFormat.value = null
+  showGenerateModal.value = false
   form.value = createEmptyFormat()
   segments.value = []
 }
@@ -187,18 +210,20 @@ function syncSegmentOrder() {
 
 async function handleCreateCategory() {
   const name = newCategoryName.value.trim()
-  if (!name) return
+  if (!name || savingCategory.value) return
 
+  const loadId = latestFormatLoad
   savingCategory.value = true
   try {
     const category = await store.createCategory({ name, code: buildCategoryCode(name) })
+    if (loadId !== latestFormatLoad) return
     form.value.category = category.id
     newCategoryName.value = ''
     message.success('Kategori oluşturuldu')
   } catch (err: any) {
-    message.error(err.response?.data?.error?.message || 'Kategori oluşturulamadı')
+    if (loadId === latestFormatLoad) message.error(err.response?.data?.error?.message || 'Kategori oluşturulamadı')
   } finally {
-    savingCategory.value = false
+    if (loadId === latestFormatLoad) savingCategory.value = false
   }
 }
 
@@ -210,61 +235,77 @@ function buildCategoryCode(name: string) {
 }
 
 async function handleSave() {
-  if (!(await validateBeforeSave())) return
-
+  if (saving.value || loading.value || (isEdit.value && !savedFormat.value)) return
+  const loadId = latestFormatLoad
   saving.value = true
   try {
+    if (!(await validateBeforeSave()) || loadId !== latestFormatLoad) return
     const data = { ...form.value, segments_config: segments.value }
-    await saveFormat(data)
+    await saveFormat(data, loadId)
   } catch (err: any) {
-    message.error(err.response?.data?.error?.message || 'Kaydetme hatası')
+    if (loadId === latestFormatLoad) message.error(err.response?.data?.error?.message || 'Kaydetme hatası')
   } finally {
-    saving.value = false
+    if (loadId === latestFormatLoad) saving.value = false
   }
 }
 
 async function validateBeforeSave(): Promise<boolean> {
+  const loadId = latestFormatLoad
   try {
     await formRef.value?.validate()
   } catch {
-    message.error('Formu kontrol edin')
+    if (loadId === latestFormatLoad) message.error('Formu kontrol edin')
     return false
   }
 
+  if (loadId !== latestFormatLoad) return false
+  if (missingYear.value) {
+    message.error(yearHint)
+    return false
+  }
   if (segments.value.length > 0) return true
   message.error('En az bir segment ekleyin')
   return false
 }
 
-async function saveFormat(data: Partial<DocumentFormat>) {
+async function saveFormat(data: Partial<DocumentFormat>, loadId: number) {
   if (isEdit.value) {
     const updated = await store.updateFormat(route.params.id as string, data)
+    if (loadId !== latestFormatLoad) return
     applyLoadedFormat(updated)
     message.success('Format güncellendi')
     return
   }
 
   const created = await store.createFormat(data)
+  if (loadId !== latestFormatLoad) return
   message.success('Format oluşturuldu')
   router.replace(`/formats/${created.id}/edit`)
 }
 
 async function handleGenerate() {
   if (generating.value) return
-  if (!isEdit.value) {
+  if (!savedFormat.value || savedFormat.value.id !== route.params.id) {
     message.warning('Önce formatı kaydedin')
     return
   }
 
+  if (savedFormat.value.segments_config?.some(segment => segment.type === 'context')) {
+    showGenerateModal.value = true
+    return
+  }
+
+  const loadId = latestFormatLoad
   generating.value = true
   try {
-    const result = await store.generateNumber(route.params.id as string, { context_data: {} })
+    const result = await store.generateNumber(savedFormat.value.id, { context_data: {} })
+    if (loadId !== latestFormatLoad) return
     generatedNumber.value = result.document_number
     message.success('Numara oluşturuldu!')
   } catch (err: any) {
-    message.error(err.response?.data?.error?.message || 'Oluşturma hatası')
+    if (loadId === latestFormatLoad) message.error(err.response?.data?.error?.message || 'Oluşturma hatası')
   } finally {
-    generating.value = false
+    if (loadId === latestFormatLoad) generating.value = false
   }
 }
 
@@ -296,11 +337,11 @@ function handleBack() {
         </n-space>
 
         <n-space>
-          <n-button :loading="generating" :disabled="!isEdit" secondary @click="handleGenerate">
+          <n-button :loading="generating" :disabled="!savedFormat" secondary @click="handleGenerate">
             <template #icon><n-icon :component="PlayOutline" /></template>
             Test Et
           </n-button>
-          <n-button type="primary" :loading="saving" @click="handleSave">
+          <n-button type="primary" :loading="saving" :disabled="loading || (isEdit && !savedFormat)" @click="handleSave">
             <template #icon><n-icon :component="SaveOutline" /></template>
             Kaydet
           </n-button>
@@ -381,7 +422,7 @@ function handleBack() {
               <n-divider>Sıra Numarası Ayarları</n-divider>
 
               <n-form-item label="Sıfırlama Periyodu">
-                <n-select v-model:value="form.sequence_reset_period" :options="resetPeriodOptions" />
+                <n-select v-model:value="form.sequence_reset_period" :options="resetPeriodOptions" :disabled="hasYearlySequence" />
               </n-form-item>
 
               <n-grid :cols="2" :x-gap="12">
@@ -420,6 +461,7 @@ function handleBack() {
               <n-text depth="3" style="font-size: 12px">Segmentleri oklarla sırala</n-text>
             </template>
 
+            <n-alert v-if="missingYear" type="warning" role="alert" style="margin-bottom: 12px">{{ yearHint }}</n-alert>
             <div v-if="segments.length === 0" class="empty-segments">
               <n-text depth="3">← Sol panelden segment ekleyin</n-text>
             </div>
@@ -457,7 +499,7 @@ function handleBack() {
       v-model:show="showSegmentEditor"
       preset="card"
       :title="`Segment Düzenle: ${editingSegmentIndex !== null ? segments[editingSegmentIndex]?.type : ''}`"
-      style="width: 600px"
+      style="width: min(600px, calc(100vw - 24px))"
       @after-leave="editingSegmentIndex = null"
     >
       <segment-editor
@@ -467,6 +509,7 @@ function handleBack() {
         @cancel="closeSegmentEditor"
       />
     </n-modal>
+    <generate-modal v-if="savedFormat && showGenerateModal" v-model:show="showGenerateModal" :format="savedFormat" />
   </div>
 </template>
 

@@ -18,6 +18,8 @@ Dış uygulama entegrasyonunun kimlik doğrulama, endpoint, idempotency, hata ve
 Django 5.2 LTS geçişi, mevcut kurulumlar ve offline paketlerin yenilenmesi için
 [yükseltme notlarına](docs/django-upgrade.md) bakın.
 
+[13 Aralık 2026 sürüm notları ve yükseltme adımları](docs/release-2026-12-13.md)
+
 ## Windows'ta hızlı başlangıç
 
 **Numarator Manager**, Local ve native SQLite + HTTPS Prod profillerini
@@ -62,6 +64,30 @@ python launcher.py dev --migrate
 
 `dev` komutunda migration yalnızca `--migrate` açıkça verildiğinde uygulanır.
 Backend `http://127.0.0.1:8000`, frontend `http://127.0.0.1:5173` üzerinde açılır.
+
+Ön yüz testleri için Node.js 22.14+ kullanın.
+Geliştirme kurulumu yerel HTTPS testlerinin bağımlılıklarını da içerir.
+Python profilleri ortak `backend/requirements/constraints.txt` sürümlerini kullanır.
+Bağımlılıklar değiştiğinde kurulumu ve çevrimdışı paket hazırlığını yenileyin.
+`python launcher.py test` yerel HTTPS ve proxy testlerini de çalıştırır.
+CI ayrıca Chromium, Docker, PostgreSQL ve Redis ile doğrulama yapar.
+
+### Numaralandırma ve istatistikler
+
+- Yıllık sıra, yapılandırılmış saat diliminde 1 Ocak'ta yeniden başlar.
+  `yearly_sequence` için yılı gösteren bir `date` alanı zorunludur.
+  Varsayılan `YYYY` biçimini veya `YY`, `YYYYMMDD`, `DDMMYYYY`, `YYYYMM` kullanın.
+  `formats.0002_yearly_sequences` daha önce sıfırlanmayan yıllık sayaçları
+  son kullanıldıkları yıla taşır. Yılı göstermeyen eski biçimler `never`
+  ayarını korur. Dönem değiştiğinde sayaç, hedef dönemde daha önce
+  verilen en yüksek sıra numarasının gerisine düşmez.
+- Adım değişikliği sıradaki numaradan itibaren geçerlidir. Silinen
+  formatların kodları saklı kalır. Varsayılan değeri olmayan bağlam
+  alanları üretim sırasında zorunludur.
+- İstatistikler yapılandırılmış saat dilimini kullanır. Hafta pazartesi
+  başlar ve son 30 günlük grafiğe bugün dahildir.
+
+### Geliştirme portları
 
 AW Center gibi ikinci bir Django/Vue uygulamasıyla aynı anda çalıştırmak için:
 
@@ -115,6 +141,8 @@ mimari ve Python minor sürümüne sahip bir bilgisayarda hazırla:
 python launcher.py prepare-offline
 python launcher.py package-offline
 ```
+
+Paketleme mevcut ZIP dosyasının üzerine yazmaz. Yeni bir ad için `python launcher.py package-offline --output yeni-paket.zip` kullanın.
 
 Üretilen `numarator-offline.zip` hedef bilgisayarda açıldıktan sonra:
 

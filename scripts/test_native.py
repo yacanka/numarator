@@ -1,4 +1,4 @@
-"""Native production regressions; requires setup --environment production."""
+"""Native production regressions using disposable HTTPS fixtures."""
 
 from __future__ import annotations
 
@@ -64,13 +64,15 @@ def tls_files(root, host='127.0.0.1', days=30):
     return cert_file, key_file
 
 
-def frontend_fixture(root):
+def frontend_fixture(root, *, browser=False):
     frontend = root / 'frontend'
     assets = frontend / 'dist' / 'assets'
     assets.mkdir(parents=True)
     (assets / 'app.js').write_text('/* native regression */', encoding='utf-8')
     (frontend / 'dist' / 'index.html').write_text(
         '<!doctype html><div id="app"></div><script src="/assets/app.js"></script>', encoding='utf-8')
+    if browser:
+        shutil.copytree(ROOT / 'frontend/dist', frontend / 'dist', dirs_exist_ok=True)
     (frontend / MANIFEST_NAME).write_text(json.dumps({
         'profile': 'native-v1', 'files': artifact_hashes(frontend / 'dist'),
     }), encoding='utf-8')
@@ -382,7 +384,8 @@ class HTTPSIntegrationTests(unittest.TestCase):
             backend = source / 'backend'
             shutil.copytree(ROOT / 'backend', backend, ignore=shutil.ignore_patterns(
                 '.venv', '__pycache__', '.env', '.dev-secret-key', '*.sqlite3', 'logs', 'staticfiles', 'media'))
-            frontend_fixture(source)
+            browser = os.environ.get('NUMARATOR_BROWSER_TEST') == '1'
+            frontend_fixture(source, browser=browser)
             cert, key = tls_files(root)
             env_file = root / 'production.env'
             env_file.write_text(f'SECRET_KEY={secrets.token_urlsafe(64)}\nNUMARATOR_DATA_DIR={root / "data"}\n')
@@ -502,6 +505,11 @@ class HTTPSIntegrationTests(unittest.TestCase):
                     request = urllib.request.Request(url + '/login', headers={'X-Forwarded-Proto': 'http'})
                     with opener.open(request, timeout=5) as response:
                         self.assertEqual(response.status, 200)
+                    if browser:
+                        subprocess.run(
+                            ['node', str(ROOT / 'frontend/test-support/browser.cjs')],
+                            env={**env, 'BASE': url, 'TEST_PASSWORD': password}, check=True, timeout=90,
+                        )
                 finally:
                     server.terminate()
                     try:

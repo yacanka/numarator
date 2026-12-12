@@ -6,13 +6,15 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios'
 import { useAuthStore } from '@/stores/auth'
-import { isAuthenticationEndpoint, shouldRefreshAccessToken } from '@/api/authRefreshPolicy'
+import { shouldRefreshAccessToken } from '@/api/authRefreshPolicy'
 
 type RetriableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean }
 
 class ApiClient {
   private instance: AxiosInstance
   private refreshTokenRequest: Promise<void> | null = null
+
+  private signingOut = false
 
   constructor() {
     this.instance = axios.create({
@@ -42,7 +44,7 @@ class ApiClient {
   private async handleUnauthorizedResponse(error: any) {
     const originalRequest = error.config as RetriableRequestConfig | undefined
 
-    if (!originalRequest || !shouldRefreshAccessToken(error.response?.status, originalRequest)) {
+    if (this.signingOut || !originalRequest || !shouldRefreshAccessToken(error.response?.status, originalRequest)) {
       return Promise.reject(error)
     }
 
@@ -52,7 +54,10 @@ class ApiClient {
       await this.refreshAccessToken()
       return this.instance(originalRequest)
     } catch (refreshError) {
-      await this.redirectToLogin()
+      if (!this.signingOut && axios.isAxiosError(refreshError) && [400, 401, 403].includes(refreshError.response?.status ?? 0)) {
+        useAuthStore().clearSession()
+        if (window.location.pathname !== '/login') window.location.href = '/login'
+      }
       return Promise.reject(refreshError)
     }
   }
@@ -68,12 +73,14 @@ class ApiClient {
     await this.instance.post('/auth/token/refresh/')
   }
 
-  private async redirectToLogin() {
-    const authStore = useAuthStore()
-    await authStore.logout()
-
-    if (window.location.pathname !== '/login') {
-      window.location.href = '/login'
+  async logout() {
+    // Let pending refresh cookies arrive before clearing both cookies.
+    this.signingOut = true
+    try {
+      if (this.refreshTokenRequest) await Promise.allSettled([this.refreshTokenRequest])
+      return await this.instance.post<{ success: boolean }>('/auth/logout/')
+    } finally {
+      this.signingOut = false
     }
   }
 

@@ -1,5 +1,6 @@
 import json
 
+from django.db import transaction
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import serializers
@@ -9,25 +10,6 @@ from apps.formats.models import DocumentFormat
 from apps.formats.serializers import GenerateDocumentSerializer
 
 from .models import API_SCOPES, ApiCredential
-
-
-def validate_required_format_context(document_format, context_data):
-    """Reject generation when a context segment has no value or configured default."""
-    missing_keys = []
-    for segment in document_format.segments_config:
-        if segment.get('type') != 'context':
-            continue
-        config = segment.get('config', {})
-        key = config.get('key')
-        if key and 'default' not in config and key not in context_data:
-            missing_keys.append(key)
-    if missing_keys:
-        raise serializers.ValidationError({
-            'context_data': {
-                key: 'This context value is required by the selected format.'
-                for key in missing_keys
-            }
-        })
 
 
 class ApiCredentialSerializer(serializers.ModelSerializer):
@@ -64,10 +46,12 @@ class ApiCredentialCreateSerializer(serializers.Serializer):
         required=True,
         allow_empty=False,
     )
-    allowed_formats = serializers.PrimaryKeyRelatedField(
-        queryset=DocumentFormat.objects.all(),
-        many=True,
+    # Only an explicit empty list grants access to every format. A many=True
+    # relation also treats omitted form fields and empty mappings as empty lists.
+    allowed_formats = serializers.ListField(
+        child=serializers.PrimaryKeyRelatedField(queryset=DocumentFormat.objects.all()),
         required=True,
+        allow_empty=True,
     )
     expires_at = serializers.DateTimeField(required=False, allow_null=True)
 
@@ -81,8 +65,9 @@ class ApiCredentialCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError('Expiration must be in the future.')
         return expires_at
 
+    @transaction.atomic
     def create(self, validated_data):
-        allowed_formats = validated_data.pop('allowed_formats', [])
+        allowed_formats = validated_data.pop('allowed_formats')
         owner = validated_data.pop('owner')
         credential, raw_key = ApiCredential.issue(owner=owner, **validated_data)
         credential.allowed_formats.set(allowed_formats)
@@ -182,7 +167,7 @@ class PrivateGeneratedDocumentSerializer(serializers.ModelSerializer):
 
 
 class PrivateNumberValidationSerializer(serializers.Serializer):
-    document_number = serializers.CharField(max_length=200)
+    document_number = serializers.CharField(max_length=200, trim_whitespace=False)
 
 
 class PrivateNumberStatusSerializer(serializers.Serializer):
@@ -228,6 +213,24 @@ class PrivateFormatPreviewResponseSerializer(serializers.Serializer):
 class PrivateGeneratedDocumentResponseSerializer(serializers.Serializer):
     success = serializers.BooleanField()
     data = PrivateGeneratedDocumentSerializer()
+
+
+class PrivateNumberStatusDataSerializer(PrivateGeneratedDocumentSerializer):
+    """Only id, status and valid are guaranteed without numbers:read."""
+
+    format_code = serializers.CharField(source='format.code', required=False)
+
+    class Meta(PrivateGeneratedDocumentSerializer.Meta):
+        extra_kwargs = {
+            'status': {'read_only': True},
+            'document_number': {'required': False},
+            'generated_at': {'required': False},
+        }
+
+
+class PrivateNumberStatusResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = PrivateNumberStatusDataSerializer()
 
 
 @extend_schema_serializer(many=False)

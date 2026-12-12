@@ -33,13 +33,15 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout() {
-    try {
-      await logoutSession()
-    } finally {
-      user.value = null
-      sessionReady.value = false
-    }
+    const response = await logoutSession()
+    if (!response.data?.success) throw new Error('Çıkış doğrulanamadı')
+    clearSession()
   }
 
-  return { user, isAuthenticated, isAdmin, fullName, login, logout, fetchUser, updateProfile }
+  function clearSession() {
+    user.value = null
+    sessionReady.value = false
+  }
+
+  return { user, isAuthenticated, isAdmin, fullName, login, logout, clearSession, fetchUser, updateProfile }
 })
