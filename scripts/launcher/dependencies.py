@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -95,7 +96,7 @@ def install_frontend(project: Project, mode: str, offline_dir: Path, *,
     if mode == "offline":
         cache = offline_dir / "npm-cache"
         require_files(cache, "offline npm cache")
-        command += ["--offline", "--cache", cache]
+        command += ["--offline", "--include=dev", "--include=optional", "--cache", cache]
     try:
         if npm_registry is None:
             run(command, project.frontend)
@@ -195,6 +196,86 @@ def copy_npm_content(entries: dict[Path, bytes], sources: list[Path], destinatio
     return copied
 
 
+def npm_pack_specs(project: Project, missing: dict[Path, bytes]) -> dict[bytes, str]:
+    """Only exact registry specs from the lock may be passed to npm.cmd."""
+    wanted = {base64.b64encode(digest).decode("ascii"): digest for digest in missing.values()}
+    specs = {}
+    lock = json.loads(project.package_lock.read_text(encoding="utf-8"))
+    for key, entry in lock["packages"].items():
+        digest = wanted.get(entry.get("integrity", "").removeprefix("sha512-"))
+        if digest is None:
+            continue
+        name = entry.get("name", key.rsplit("node_modules/", 1)[-1])
+        version = entry.get("version", "")
+        if not (re.fullmatch(r"(?:@[a-zA-Z0-9_~-][\w.~-]*/)?[a-zA-Z0-9~][\w.~-]*", name, re.ASCII)
+                and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", version, re.ASCII)
+                and len(name) <= 214 and len(version) <= 128):
+            raise LauncherError("Kilit dosyasındaki npm paket adı veya sürümü geçersiz.")
+        specs[digest] = f"{name}@{version}"
+    if len(specs) != len(wanted):
+        raise LauncherError("Hazırlık sırasında package-lock.json değişti. Tekrar deneyin.")
+    return specs
+
+
+def omit_unused_rollup_variant(project: Project, specs: dict[bytes, str]) -> None:
+    # Rollup's two Windows x64 binaries have identical npm os/cpu selectors.
+    # Only skip an unavailable alternative if the active binary is already present.
+    variants = {"@rollup/rollup-win32-x64-gnu", "@rollup/rollup-win32-x64-msvc"}
+    candidates = {digest: spec.rsplit("@", 1)[0] for digest, spec in specs.items()
+                  if spec.rsplit("@", 1)[0] in variants}
+    if len(candidates) != 1:
+        return
+    digest, name = next(iter(candidates.items()))
+    other = next(iter(variants - {name}))
+    lock = json.loads(project.package_lock.read_text(encoding="utf-8"))["packages"]
+    if not lock.get("node_modules/" + name, {}).get("optional") or "node_modules/" + other not in lock:
+        return
+    target = run([required_tool("node"), "-p", "process.report.excludeNetwork=true;process.report.getReport().header.osName"],
+                 project.root, capture=True).stdout.strip()
+    if (target == "Windows_NT" and name.endswith("-gnu")) or (
+            target.startswith("MINGW32_NT") and name.endswith("-msvc")):
+        print(f"Bu Node.js kurulumunda kullanılmayan alternatif atlandı. {name}", flush=True)
+        del specs[digest]
+
+
+def pack_missing_npm(project: Project, cache: Path, missing: dict[Path, bytes]) -> None:
+    """npm ci may install every package without storing the registry responses."""
+    specs = npm_pack_specs(project, missing)
+    omit_unused_rollup_variant(project, specs)
+    if not specs:
+        return
+    paths = {digest: path for path, digest in missing.items()}
+    print(f"npm kurulumu sonrası {len(specs)} arşiv eksik. npm pack ile alınıyor.", flush=True)
+    # Keep batches below the Windows cmd.exe command-line limit even for scoped names.
+    items = list(specs.items())
+    with npm_staging_tree(project) as staging:
+        for start in range(0, len(items), 16):
+            batch = dict(items[start:start + 16])
+            output = staging / f"pack-{start}"
+            output.mkdir()
+            run([required_tool("npm"), "pack", "--ignore-scripts", "--no-audit", "--no-fund",
+                 "--loglevel=error", "--cache", staging / "cache", "--pack-destination", output,
+                 *batch.values()], staging)
+            import_npm_archives(output, cache, {key: paths[key] for key in batch})
+
+
+def import_npm_archives(output: Path, cache: Path, expected: dict[bytes, Path]) -> None:
+    for archive in output.glob("*.tgz"):
+        if archive.is_symlink() or not archive.is_file():
+            raise LauncherError("Geçersiz npm arşivi.")
+        with archive.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha512").digest()
+            if digest not in expected:
+                raise LauncherError("npm arşivinin SHA-512 özeti package-lock.json ile eşleşmiyor.")
+            target = cache / expected.pop(digest)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            stream.seek(0)
+            with target.open("xb") as destination:
+                shutil.copyfileobj(stream, destination)
+    if expected:
+        raise LauncherError(f"npm pack {len(expected)} arşivi oluşturamadı. Paket kaynağını kontrol edin.")
+
+
 def prepare_cached_npm(project: Project, cache: Path, previous: Path) -> None:
     """Seed a private cache and prove npm can install from the portable subset alone."""
     target = run([required_tool("node"), "-p", "JSON.stringify([process.platform,process.arch])"],
@@ -202,18 +283,20 @@ def prepare_cached_npm(project: Project, cache: Path, previous: Path) -> None:
     entries = npm_content_paths(project, *json.loads(target.stdout))
     default = Path(os.environ["LOCALAPPDATA"]) / "npm-cache" if os.name == "nt" else Path.home() / ".npm"
     shared = Path(os.environ.get("NPM_CONFIG_CACHE") or default).expanduser()
-    with tempfile.TemporaryDirectory(prefix="numarator-npm-cache-") as temporary:
-        staging = Path(temporary)
-        sources = [previous, shared] if shared.is_absolute() else [previous]
-        count = copy_npm_content(entries, sources, staging)
-        print(f"Yerel önbellekten {count} npm paketi doğrulandı.", flush=True)
-        if count < len(entries):
+    cache.mkdir(parents=True, exist_ok=True)
+    sources = [previous, shared] if shared.is_absolute() else [previous]
+    count = copy_npm_content(entries, sources, cache)
+    print(f"Yerel önbellekten {count}/{len(entries)} npm paketi doğrulandı.", flush=True)
+    if count < len(entries):
+        with tempfile.TemporaryDirectory(prefix="numarator-npm-cache-") as temporary:
+            staging = Path(temporary)
+            copy_npm_content(entries, [cache], staging)
             populate_npm_cache(project, staging, prefer_offline=True)
-        cache.mkdir(parents=True, exist_ok=True)
-        copied = copy_npm_content(entries, [staging], cache)
-        # npm ci may succeed even when an optional native Rollup or esbuild binary is missing.
-        if copied != len(entries):
-            raise LauncherError(f"{len(entries) - copied} npm paketi eksik. Paket kaynağını ve proxy’yi kontrol edin.")
+            needed = {path: digest for path, digest in entries.items() if not (cache / path).is_file()}
+            copy_npm_content(needed, [staging], cache)
+        missing = {path: digest for path, digest in needed.items() if not (cache / path).is_file()}
+        if missing:
+            pack_missing_npm(project, cache, missing)
     verify_npm_cache(project, cache)
 
 
@@ -225,6 +308,8 @@ def populate_npm_cache(project: Project, cache: Path, *, prefer_offline: bool = 
                 required_tool("npm"),
                 "ci",
                 "--ignore-scripts",
+                "--include=dev",
+                "--include=optional",
                 "--no-audit",
                 "--no-fund",
                 "--cache",
@@ -243,6 +328,8 @@ def verify_npm_cache(project: Project, cache: Path) -> None:
                 required_tool("npm"),
                 "ci",
                 "--ignore-scripts",
+                "--include=dev",
+                "--include=optional",
                 "--no-audit",
                 "--no-fund",
                 "--offline",

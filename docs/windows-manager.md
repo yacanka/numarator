@@ -49,7 +49,12 @@ Mevcut verilerle farklı bir klasörde açarken aynı Prod env ve TLS dosyaları
   **Eksik paketleri indir** ile mevcut kuruluma dokunmadan önbelleği oluşturun.
   Bu işlem, kilit dosyasındaki SHA-512 değerleriyle eşleşen yerel npm paketlerini
   ve önceki önbellekte doğrulanabilen Python wheel dosyalarını kullanır.
-  Eksikler için seçili paket kaynağına erişim gerekir.
+  Eksikler için seçili paket kaynağına erişim gerekir. npm kurulumu başarılı
+  olsa bile bazı proxy ayarlarında paket arşivleri diske yazılmayabilir.
+  Manager bu durumda yalnızca eksik arşivleri kilitli sürümleriyle
+  `npm pack --ignore-scripts` üzerinden ister. SHA-512 kontrolünden sonra
+  temiz bir klasörde çevrimdışı kurulumu sınar. Bu indirme adımı ZIP
+  oluşturulurken çalışmaz.
 - Önbellek her proje kopyası için
   `%LOCALAPPDATA%\Numarator\launcher\<proje kimliği>\packages\` altında
   `development` ve `production` klasörlerinde ayrı tutulur. **Klasörü aç**

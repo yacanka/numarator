@@ -229,6 +229,79 @@ class ManagerCacheTests(unittest.TestCase):
         verify.assert_called_once_with(self.project, target)
         self.assertEqual((target / relative).read_bytes(), blob)
 
+    def test_ci_can_install_without_persisting_any_tarballs(self):
+        import base64
+        import hashlib
+        from scripts.launcher import dependencies
+
+        blob = b"original tarball"
+        digest = base64.b64encode(hashlib.sha512(blob).digest()).decode()
+        self.project.package_lock.write_text(json.dumps({"packages": {
+            "node_modules/@example/lib": {"version": "1.2.3", "integrity": "sha512-" + digest},
+        }}), encoding="utf-8")
+        target = self.root / "target"
+        relative = next(iter(dependencies.npm_content_paths(self.project, "win32", "x64")))
+        self.enterContext(mock.patch.dict(os.environ, NPM_CONFIG_CACHE=str(self.root / "empty")))
+        self.enterContext(mock.patch.object(dependencies, "required_tool", side_effect=lambda name: name))
+
+        def simulate(command, cwd, **kwargs):
+            if command[1] == "pack":
+                self.assertIn("--ignore-scripts", command)
+                self.assertIn("@example/lib@1.2.3", command)
+                destination = Path(command[command.index("--pack-destination") + 1])
+                (destination / "example-lib-1.2.3.tgz").write_bytes(blob)
+            return mock.Mock(stdout='["win32","x64"]')
+
+        with mock.patch.object(dependencies, "run", side_effect=simulate) as run:
+            dependencies.prepare_cached_npm(self.project, target, self.root / "old")
+        self.assertEqual((target / relative).read_bytes(), blob)
+        self.assertIn("--offline", run.call_args.args[0])
+        self.assertEqual([p for p in target.rglob("*") if p.is_file()], [target / relative])
+
+    def test_pack_rejects_tampered_outputs_and_missing_archives(self):
+        import hashlib
+        from scripts.launcher.dependencies import import_npm_archives
+        from scripts.launcher.model import LauncherError
+
+        cache = self.root / "cache"
+        expected = {hashlib.sha512(b"original").digest(): Path("blob")}
+        with self.assertRaisesRegex(LauncherError, "npm pack"):
+            import_npm_archives(self.root, cache, expected)
+        (self.root / "wrong.tgz").write_bytes(b"tampered")
+        with self.assertRaisesRegex(LauncherError, "SHA-512"):
+            import_npm_archives(self.root, cache, expected)
+        self.assertFalse(cache.exists())
+
+    def test_pack_never_passes_untrusted_commands_or_urls_to_npm(self):
+        import base64
+        from scripts.launcher.dependencies import npm_pack_specs
+        from scripts.launcher.model import LauncherError
+
+        digest = bytes(64)
+        integrity = "sha512-" + base64.b64encode(digest).decode()
+        for name, version in (("test&other", "1.0.0"), ("--option", "1.0.0"),
+                              ("test", "https://example.org/"), ("test", "^1.0.0")):
+            self.project.package_lock.write_text(json.dumps({"packages": {
+                "node_modules/" + name: {"integrity": integrity, "version": version},
+            }}), encoding="utf-8")
+            with self.subTest(name=name, version=version), self.assertRaises(LauncherError):
+                npm_pack_specs(self.project, {Path("blob"): digest})
+
+    def test_missing_native_rollup_for_active_runtime_is_not_ignored(self):
+        from scripts.launcher import dependencies
+
+        prefix = "@rollup/rollup-win32-x64-"
+        self.project.package_lock.write_text(json.dumps({"packages": {
+            "node_modules/" + prefix + suffix: {"optional": True} for suffix in ("gnu", "msvc")
+        }}), encoding="utf-8")
+        for runtime, active in (("Windows_NT", "msvc"), ("MINGW32_NT-10", "gnu")):
+            for variant in ("msvc", "gnu"):
+                specs = {b"key": prefix + variant + "@4.61.1"}
+                with mock.patch.object(dependencies, "required_tool", return_value="node"), \
+                        mock.patch.object(dependencies, "run", return_value=mock.Mock(stdout=runtime)):
+                    dependencies.omit_unused_rollup_variant(self.project, specs)
+                self.assertEqual(bool(specs), variant == active)
+
     def test_refresh_rollback_restores_previous_cache_on_publish_failure(self):
         from scripts.manager import packages
 
