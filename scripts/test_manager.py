@@ -106,16 +106,60 @@ class ManagerCacheTests(unittest.TestCase):
         self.npm = self.enterContext(mock.patch.object(packages, "prepare_cached_npm", side_effect=npm))
         return packages.prepare_cache(self.project, self.paths, self.values)
 
-    def test_install_uses_verified_cache_without_downloading_again(self):
+    def test_network_installs_do_not_depend_on_offline_preparation(self):
+        from scripts.manager import packages
+
+        corporate = dict(source="corporate", pip_index="https://example.org/pypi/simple/",
+                         npm_registry="https://example.org/repository/npm/")
+        for values in (self.values, corporate):
+            with self.subTest(source=values["source"]), \
+                    mock.patch.object(packages, "require_node"), \
+                    mock.patch.object(packages, "prepare_cache", side_effect=FileNotFoundError(2, "cache")), \
+                    mock.patch.object(packages, "verify_cache", side_effect=AssertionError("cache read")), \
+                    mock.patch.object(packages, "install") as install:
+                packages.install_packages(self.project, self.paths, values)
+                self.assertEqual(install.call_args.args[2], "online")
+                self.assertEqual(os.environ["PIP_INDEX_URL"], values.get("pip_index", packages.PUBLIC_PYPI))
+                self.assertEqual(os.environ["NPM_CONFIG_REGISTRY"], values.get("npm_registry", packages.PUBLIC_NPM))
+                self.assertNotIn("NPM_CONFIG_OFFLINE", os.environ)
+
+    def test_offline_install_uses_verified_cache_without_downloading_again(self):
         from scripts.manager import packages
 
         cache = self.make_cache()
+        values = dict(source="offline", offline_dir=str(cache))
         with mock.patch.object(packages, "require_node"), mock.patch.object(packages, "install") as install:
-            packages.install_packages(self.project, self.paths, self.values)
+            packages.install_packages(self.project, self.paths, values)
         self.assertEqual(install.call_args.args[2:], ("offline", cache))
+        self.assertEqual(os.environ["NPM_CONFIG_OFFLINE"], "true")
         self.wheels.assert_called_once()
         self.npm.assert_called_once()
         self.assertIn("1 Python", packages.cache_summary(self.paths, self.project.environment))
+
+    def test_long_npm_digest_paths_survive_staging_and_verification(self):
+        from scripts.launcher.quickstart_state import Paths
+        from scripts.manager import packages
+
+        home = self.root / ("profile-" + "x" * 50)
+        paths = Paths(home, home / "launcher" / "0123456789abcdef")
+        relative = Path("_cacache/content-v2/sha512/aa/bb") / ("c" * 124)
+
+        def stage_npm(project, path, previous):
+            file = path / relative
+            self.assertGreater(len(str(file)), 260)
+            if os.name == "nt":
+                self.assertTrue(str(file).startswith("\\\\?\\"))
+            file.parent.mkdir(parents=True)
+            file.write_bytes(b"fixture")
+
+        with mock.patch.object(packages, "prepare_cached_npm", side_effect=stage_npm), \
+                mock.patch.object(packages, "prepare_wheels"):
+            cache = packages.prepare_cache(self.project, paths, self.values)
+        self.assertEqual(packages.verify_cache(self.project, paths, self.values), cache)
+        self.assertEqual((cache / "npm-cache" / relative).read_bytes(), b"fixture")
+        self.assertIn("1 npm", packages.cache_summary(paths, "development"))
+        packages.clear_cache(paths, "development")
+        self.assertFalse(cache.exists())
 
     def test_changed_source_or_inputs_require_refresh(self):
         from scripts.launcher.model import LauncherError

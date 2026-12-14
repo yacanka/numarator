@@ -61,18 +61,17 @@ def offline_source(project: Project, values: dict) -> Path:
 
 
 def install_packages(project: Project, paths: Paths, values: dict) -> None:
+    """Keep normal pip/npm installs independent of the optional ZIP preparation."""
     require_node(project.root)
-    if values["source"] == "offline":
-        set_source(values)
-        offline = offline_source(project, values)
-    else:
-        offline = prepare_cache(project, paths, values)
+    set_source(values)
+    mode = "offline" if values["source"] == "offline" else "online"
+    offline = offline_source(project, values) if mode == "offline" else project.root / "offline"
     # npm ci replaces the shared node_modules used by both profiles and CLI shortcuts.
     for profile in ("development", "production"):
         receipt = paths.receipt(profile)
         if receipt.exists():
             save_json(receipt, {"version": 1, "status": "preparing"})
-    install(project, Scope(), "offline", offline)
+    install(project, Scope(), mode, offline)
 
 
 def cache_path(paths: Paths, profile: str) -> Path:
@@ -85,6 +84,16 @@ def cache_path(paths: Paths, profile: str) -> Path:
     if path.resolve() != path.absolute():
         raise LauncherError("Paket önbelleği yolu güvenli değil.")
     return path
+
+
+def cache_storage(paths: Paths, profile: str) -> Path:
+    """Use extended Windows paths for the long SHA-512 filenames, after path checks."""
+    path = cache_path(paths, profile)
+    if os.name != "nt" or str(path).startswith("\\\\?\\"):
+        return path
+    if str(path).startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + str(path)[2:])
+    return Path("\\\\?\\" + str(path))
 
 
 def reject_link(path: Path) -> None:
@@ -108,7 +117,7 @@ def cache_files(root: Path) -> Iterator[Path]:
 
 
 def cache_summary(paths: Paths, profile: str) -> str:
-    root = cache_path(paths, profile)
+    root = cache_storage(paths, profile)
     wheels = npm = size = 0
     for file in cache_files(root):
         size += file.stat().st_size
@@ -122,7 +131,7 @@ def cache_summary(paths: Paths, profile: str) -> str:
 
 def clear_cache(paths: Paths, profile: str) -> None:
     """Called only after confirmation, under the checkout lock. Never follow an offline_dir."""
-    root = cache_path(paths, profile)
+    root = cache_storage(paths, profile)
     if root.exists():
         check_owned_cache(root)
         shutil.rmtree(root)
@@ -156,7 +165,7 @@ def verify_cache(project: Project, paths: Paths, values: dict) -> Path:
         root = offline_source(project, values)
         verify_offline_manifest(project, Scope(), root)
         return root
-    root = cache_path(paths, project.environment)
+    root = cache_storage(paths, project.environment)
     try:
         check_owned_cache(root)
         if read_json(root / "manager-cache.json") != cache_settings(project, registry):
@@ -201,7 +210,7 @@ def prepare_cache(project: Project, paths: Paths, values: dict) -> Path:
     """Build privately and keep the last good cache until both dependency sets pass."""
     if values["source"] == "offline":
         raise LauncherError("İndirme için Online veya Kurumsal kaynağını seçin.")
-    root = cache_path(paths, project.environment)
+    root = cache_storage(paths, project.environment)
     if root.exists():
         try:
             return verify_cache(project, paths, values)

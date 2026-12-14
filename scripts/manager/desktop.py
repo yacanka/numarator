@@ -183,7 +183,7 @@ class Manager:
         self.button(row, "Paketleri kur", lambda: self.run("install")).pack(side="left")
         cache_area = ttk.Frame(parent)
         cache_area.pack(fill="x")
-        self.cache_panel = ttk.LabelFrame(cache_area, text="Profilin paket önbelleği", padding=(8, 5))
+        self.cache_panel = ttk.LabelFrame(cache_area, text="Çevrimdışı ZIP hazırlığı (isteğe bağlı)", padding=(8, 5))
         self.cache_request = None
         self.cache_info = tk.StringVar(value="Önbellek okunuyor…")
         ttk.Label(self.cache_panel, textvariable=self.cache_info).pack(anchor="w")
@@ -385,7 +385,7 @@ class Manager:
         elif kind == "history" and self.review:
             self.update_history(event)
         elif kind in {"done", "error"}:
-            if not self.closing and self.action in {"install", "cache_prepare", "cache_clear", "cache_verify", "project"}:
+            if not self.closing and self.action in {"cache_prepare", "cache_clear", "cache_verify", "project"}:
                 self.refresh_cache()
             self.session, self.action, self.url = None, None, None
             if self.closing:

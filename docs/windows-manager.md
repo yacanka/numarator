@@ -44,11 +44,14 @@ Mevcut verilerle farklı bir klasörde açarken aynı Prod env ve TLS dosyaları
 - **Online** genel PyPI ve npm kaynaklarını kullanır. **Kurumsal** için tam HTTPS
   PyPI indeks ve npm registry adreslerini girin. Adreslere kullanıcı adı, parola
   veya token eklemeyin.
-- Bu iki kaynakta **Paketleri kur** önce seçili profilin kalıcı önbelleğini
-  hazırlar, sonra paketleri buradan kurar. Daha önce kurulum yaptıysanız
-  **Eksik paketleri indir** ile mevcut kuruluma dokunmadan önbelleği oluşturun.
-  Bu işlem, kilit dosyasındaki SHA-512 değerleriyle eşleşen yerel npm paketlerini
-  ve önceki önbellekte doğrulanabilen Python wheel dosyalarını kullanır.
+- **Online** ve **Kurumsal** kaynaklarında **Paketleri kur** doğrudan
+  `pip install` ve `npm ci` çalıştırır. Kurulum için Manager önbelleği gerekmez.
+  Paket yöneticileri kendi önbelleklerini kullanabilir.
+- Yalnızca çevrimdışı kurulum paketi hazırlayacaksanız **Çevrimdışı ZIP hazırlığı**
+  bölümündeki **Eksik paketleri indir** ile profil önbelleğini oluşturun.
+  Kurulu paketler değişmez. Manager, kilit dosyasındaki SHA-512 değerleriyle
+  eşleşen yerel npm paketlerini ve önceki önbellekte doğrulanabilen Python
+  wheel dosyalarını kullanır.
   Eksikler için seçili paket kaynağına erişim gerekir. npm kurulumu başarılı
   olsa bile bazı proxy ayarlarında paket arşivleri diske yazılmayabilir.
   Manager bu durumda yalnızca eksik arşivleri kilitli sürümleriyle
@@ -59,7 +62,8 @@ Mevcut verilerle farklı bir klasörde açarken aynı Prod env ve TLS dosyaları
   `%LOCALAPPDATA%\Numarator\launcher\<proje kimliği>\packages\` altında
   `development` ve `production` klasörlerinde ayrı tutulur. **Klasörü aç**
   seçili profilin konumunu gösterir. Bu klasöre kişisel dosya koymayın.
-  Paneldeki sayılar saklanan paketleri ve diskte kapladıkları alanı gösterir.
+  Paneldeki sayılar yalnızca ZIP için saklanan paketleri ve diskte kapladıkları
+  alanı gösterir. Kurulumu kontrol etmek için **Paketleri denetle** düğmesini kullanın.
   **Önbelleği doğrula** dosya özetlerini, Python bağımlılıklarını ve temiz bir
   klasörde `npm ci --offline` kurulumunu denetler. **Önbelleği temizle**
   onaydan sonra yalnızca seçili profilin önbelleğini kaldırır. Kurulu paketler,
