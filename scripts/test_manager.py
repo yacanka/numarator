@@ -61,6 +61,216 @@ class ManagerPackageTests(unittest.TestCase):
         self.assertIn("Django==5.2.19", output.getvalue())
 
 
+class ManagerCacheTests(unittest.TestCase):
+    def setUp(self):
+        from scripts.launcher.quickstart_state import Paths
+        from scripts.test_launcher import create_project
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.paths = Paths(self.root, self.root / "checkout")
+        self.project = create_project(self.root / "project")
+        self.values = {"source": "online", "offline_dir": ""}
+        self.enterContext(mock.patch.dict(os.environ))
+        self.enterContext(mock.patch("scripts.launcher.offline_manifest.toolchain_metadata", return_value={}))
+
+    def test_zip_never_downloads_dependencies_when_cache_is_missing(self):
+        from scripts.launcher.model import LauncherError
+        from scripts.launcher.quickstart_state import Paths
+        from scripts.manager import archive
+
+        project = self.project
+        sources = [p.relative_to(project.root) for p in
+                   (project.manage_py, project.package_json, project.package_lock, project.requirements)]
+        sources.append(Path("launcher.py"))
+        with mock.patch.object(archive, "working_sources", return_value=sources), \
+                mock.patch.object(Paths, "for_project", return_value=self.paths), \
+                mock.patch("scripts.launcher.dependencies.run", side_effect=AssertionError("download")), \
+                self.assertRaisesRegex(LauncherError, "Eksik paketleri indir"):
+            archive.export_project(project, self.values, self.root / "export.zip", True)
+        self.assertFalse((self.root / "export.zip").exists())
+
+    def make_cache(self):
+        from scripts.manager import packages
+
+        def wheels(project, path, **kwargs):
+            path.mkdir(parents=True)
+            (path / "valid.whl").write_bytes(b"wheel")
+
+        def npm(project, path, previous):
+            path.mkdir(parents=True)
+            (path / "blob").write_bytes(b"content")
+
+        self.wheels = self.enterContext(mock.patch.object(packages, "prepare_wheels", side_effect=wheels))
+        self.npm = self.enterContext(mock.patch.object(packages, "prepare_cached_npm", side_effect=npm))
+        return packages.prepare_cache(self.project, self.paths, self.values)
+
+    def test_install_uses_verified_cache_without_downloading_again(self):
+        from scripts.manager import packages
+
+        cache = self.make_cache()
+        with mock.patch.object(packages, "require_node"), mock.patch.object(packages, "install") as install:
+            packages.install_packages(self.project, self.paths, self.values)
+        self.assertEqual(install.call_args.args[2:], ("offline", cache))
+        self.wheels.assert_called_once()
+        self.npm.assert_called_once()
+        self.assertIn("1 Python", packages.cache_summary(self.paths, self.project.environment))
+
+    def test_changed_source_or_inputs_require_refresh(self):
+        from scripts.launcher.model import LauncherError
+        from scripts.manager import packages
+
+        self.make_cache()
+        mirrors = dict(source="corporate", pip_index="https://example.org/pypi/",
+                       npm_registry="https://example.org/npm/")
+        with self.assertRaises(LauncherError):
+            packages.verify_cache(self.project, self.paths, mirrors)
+        for path in (self.project.package_json, self.project.package_lock, self.project.requirements):
+            original = path.read_bytes()
+            path.write_bytes(original + b"\n")
+            with self.subTest(path=path), self.assertRaises(LauncherError):
+                packages.verify_cache(self.project, self.paths, self.values)
+            path.write_bytes(original)
+
+    def test_failed_refresh_preserves_cache_and_reuses_only_verified_wheels(self):
+        from scripts.launcher.model import LauncherError
+        from scripts.manager import packages
+
+        cache = self.make_cache()
+        (cache / "wheels" / "extra.whl").write_bytes(b"not in manifest")
+        with self.assertRaises(LauncherError):
+            packages.verify_cache(self.project, self.paths, self.values)
+
+        def fail(project, wheels, *, reuse):
+            self.assertEqual([p.name for p in reuse.iterdir()], ["valid.whl"])
+            raise LauncherError("download failed")
+
+        self.wheels.side_effect = fail
+        with self.assertRaisesRegex(LauncherError, "download failed"):
+            packages.prepare_cache(self.project, self.paths, self.values)
+        self.assertEqual((cache / "wheels" / "valid.whl").read_bytes(), b"wheel")
+
+    def test_corrupt_wheels_are_not_reused(self):
+        from scripts.manager import packages
+
+        cache = self.make_cache()
+        (cache / "wheels" / "valid.whl").write_bytes(b"bad")
+        packages.prepare_cache(self.project, self.paths, self.values)
+        self.assertIsNone(self.wheels.call_args.kwargs["reuse"])
+        self.assertEqual((cache / "wheels" / "valid.whl").read_bytes(), b"wheel")
+
+    def test_clear_is_scoped_and_refuses_unowned_or_linked_directories(self):
+        from scripts.launcher.model import LauncherError
+        from scripts.manager import packages
+
+        cache = self.make_cache()
+        other = packages.cache_path(self.paths, "production")
+        other.mkdir()
+        (other / "data").write_bytes(b"keep")
+        with self.assertRaises(LauncherError):
+            packages.clear_cache(self.paths, "production")
+        with self.assertRaises(LauncherError):
+            packages.clear_cache(self.paths, "../")
+        with mock.patch.object(packages.stat, "S_ISLNK", return_value=True), self.assertRaises(LauncherError):
+            packages.clear_cache(self.paths, "development")
+        packages.clear_cache(self.paths, "development")
+        self.assertFalse(cache.exists())
+        self.assertEqual((other / "data").read_bytes(), b"keep")
+
+    def test_npm_seed_filters_unrelated_and_corrupt_content(self):
+        import base64
+        import hashlib
+        from scripts.launcher import dependencies
+
+        sha = hashlib.sha512(b"package").digest()
+        integrity = "sha512-" + base64.b64encode(sha).decode()
+        self.project.package_lock.write_text(json.dumps({"packages": {"node_modules/test": {
+            "integrity": integrity,
+        }}}), encoding="utf-8")
+        entries = dependencies.npm_content_paths(self.project, "win32", "x64")
+        relative = next(iter(entries))
+        source = self.root / "shared" / relative
+        source.parent.mkdir(parents=True)
+        source.with_name("unrelated").write_bytes(b"other")
+        source.write_bytes(b"corrupt")
+        destination = self.root / "seed"
+        self.assertEqual(dependencies.copy_npm_content(entries, [self.root / "shared"], destination), 0)
+        source.write_bytes(b"package")
+        self.assertEqual(dependencies.copy_npm_content(entries, [self.root / "shared"], destination), 1)
+        self.assertEqual([p for p in destination.rglob("*") if p.is_file()], [destination / relative])
+
+    def test_windows_seed_uses_only_compatible_packages_and_skips_network(self):
+        import base64
+        import hashlib
+        from scripts.launcher import dependencies
+
+        blob = b"win32"
+        digest = base64.b64encode(hashlib.sha512(blob).digest()).decode()
+        self.project.package_lock.write_text(json.dumps({"packages": {
+            "node_modules/bin": {"os": ["win32"], "cpu": ["x64"], "integrity": "sha512-" + digest},
+            "node_modules/linux": {"os": ["linux"]},
+            "node_modules/other": {"cpu": ["!x64"]},
+        }}), encoding="utf-8")
+        entries = dependencies.npm_content_paths(self.project, "win32", "x64")
+        self.assertEqual(len(entries), 1)
+        relative = next(iter(entries))
+        shared = self.root / "shared"
+        (shared / relative).parent.mkdir(parents=True)
+        (shared / relative).write_bytes(blob)
+        target = self.root / "target"
+        with mock.patch.dict(os.environ, NPM_CONFIG_CACHE=str(shared)), \
+                mock.patch.object(dependencies, "required_tool", return_value="node"), \
+                mock.patch.object(dependencies, "run", return_value=mock.Mock(stdout='["win32","x64"]')), \
+                mock.patch.object(dependencies, "populate_npm_cache") as download, \
+                mock.patch.object(dependencies, "verify_npm_cache") as verify:
+            dependencies.prepare_cached_npm(self.project, target, self.root / "previous")
+        download.assert_not_called()
+        verify.assert_called_once_with(self.project, target)
+        self.assertEqual((target / relative).read_bytes(), blob)
+
+    def test_refresh_rollback_restores_previous_cache_on_publish_failure(self):
+        from scripts.manager import packages
+
+        cache = self.make_cache()
+        with self.assertRaises(FileNotFoundError):
+            packages.replace_cache(self.root / "unavailable", cache)
+        self.assertEqual(packages.verify_cache(self.project, self.paths, self.values), cache)
+
+    def test_offline_source_does_not_prepare_or_clear_the_external_folder(self):
+        from scripts.launcher.model import LauncherError
+        from scripts.manager import packages
+
+        original = self.make_cache()
+        external = self.root / "external"
+        original.rename(external)
+        values = dict(source="offline", offline_dir=str(external))
+        self.assertEqual(packages.verify_cache(self.project, self.paths, values), external)
+        with self.assertRaises(LauncherError):
+            packages.prepare_cache(self.project, self.paths, values)
+        packages.clear_cache(self.paths, self.project.environment)
+        self.assertTrue((external / "manifest.json").exists())
+
+    def test_export_verifies_cached_payload_and_omits_local_metadata(self):
+        from scripts.launcher.quickstart_state import Paths
+        from scripts.manager import archive
+
+        cache = self.make_cache()
+        project = self.project
+        (project.root / "launcher.py").write_bytes(b"")
+        sources = [p.relative_to(project.root) for p in project.root.rglob("*") if p.is_file()]
+        output = self.root / "project.zip"
+        with mock.patch.object(archive, "working_sources", return_value=sources), \
+                mock.patch.object(Paths, "for_project", return_value=self.paths), \
+                mock.patch.object(archive, "verify_installation") as verify:
+            archive.export_project(project, self.values, output, True)
+        verify.assert_called_once_with(project, cache)
+        with ZipFile(output) as bundle:
+            self.assertIn("offline/manifest.json", bundle.namelist())
+            self.assertIn("offline/wheels/valid.whl", bundle.namelist())
+            self.assertNotIn("offline/manager-cache.json", bundle.namelist())
+
+
 class ManagerTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

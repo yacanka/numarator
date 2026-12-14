@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
+import os
 import shutil
 import sys
 import tempfile
@@ -112,22 +116,7 @@ def prepare_offline(project: Project, scope: Scope, offline_dir: Path, *,
                     npm_registry: str | None = None) -> None:
     scope.require_any()
     if scope.backend:
-        wheels = offline_dir / "wheels"
-        wheels.mkdir(parents=True, exist_ok=True)
-        run(
-            [
-                sys.executable,
-                "-m",
-                "pip",
-                "wheel",
-                "-r",
-                project.requirements,
-                "--wheel-dir",
-                wheels,
-            ],
-            project.root,
-        )
-        ensure_wheels_only(wheels)
+        prepare_wheels(project, offline_dir / "wheels")
     if scope.frontend:
         cache = offline_dir / "npm-cache"
         cache.mkdir(parents=True, exist_ok=True)
@@ -140,7 +129,95 @@ def prepare_offline(project: Project, scope: Scope, offline_dir: Path, *,
     print(f"[ok] offline dependencies prepared and verified at {offline_dir}")
 
 
-def populate_npm_cache(project: Project, cache: Path) -> None:
+def prepare_wheels(project: Project, wheels: Path, *, reuse: Path | None = None) -> None:
+    """Resolve into an empty destination so replaced and unused wheels stay out of the ZIP."""
+    wheels.mkdir(parents=True, exist_ok=True)
+    command = [sys.executable, "-m", "pip", "wheel", "-r", project.requirements, "--wheel-dir", wheels]
+    if reuse is not None:
+        command.extend(["--find-links", reuse])
+        try:
+            run([*command, "--no-index"], project.root, capture=True)
+        except LauncherError as error:
+            if "No matching distribution found" not in str(error):
+                raise
+            print("Yerel wheel paketleri eksik. Seçili kaynaktan tamamlanacak.", flush=True)
+        else:
+            ensure_wheels_only(wheels)
+            return
+    run(command, project.root)
+    ensure_wheels_only(wheels)
+
+
+def npm_content_paths(project: Project, platform: str, arch: str) -> dict[Path, bytes]:
+    """Only lockfile SHA-512 blobs may cross from a shared npm cache into a project."""
+    lock = json.loads(project.package_lock.read_text(encoding="utf-8"))
+    result = {}
+    for name, entry in lock["packages"].items():
+        if not name or not npm_matches(entry.get("os", []), platform) or not npm_matches(entry.get("cpu", []), arch):
+            continue
+        integrity = entry.get("integrity", "")
+        if not integrity.startswith("sha512-"):
+            raise LauncherError("npm paketinin SHA-512 bilgisi eksik. package-lock.json dosyasını kontrol edin.")
+        digest = base64.b64decode(integrity[7:], validate=True)
+        if len(digest) != 64:
+            raise LauncherError("package-lock.json içinde geçersiz SHA-512 değeri.")
+        key = digest.hex()
+        # npm's cacache uses a content-addressed store. Never copy HTTP indexes,
+        # which can include private registry headers, or unrelated cache entries.
+        path = Path("_cacache/content-v2/sha512") / key[:2] / key[2:4] / key[4:]
+        result[path] = digest
+    return result
+
+
+def npm_matches(selectors: list[str], target: str) -> bool:
+    if "!" + target in selectors:
+        return False
+    return target in selectors or all(value.startswith("!") for value in selectors)
+
+
+def copy_npm_content(entries: dict[Path, bytes], sources: list[Path], destination: Path) -> int:
+    copied = 0
+    for relative, digest in entries.items():
+        for root in sources:
+            source = root / relative
+            if not source.is_file() or not source.resolve().is_relative_to(root.resolve()):
+                continue
+            with source.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha512").digest() != digest:
+                    continue
+                target = destination / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                stream.seek(0)
+                with target.open("xb") as output:
+                    shutil.copyfileobj(stream, output)
+            copied += 1
+            break
+    return copied
+
+
+def prepare_cached_npm(project: Project, cache: Path, previous: Path) -> None:
+    """Seed a private cache and prove npm can install from the portable subset alone."""
+    target = run([required_tool("node"), "-p", "JSON.stringify([process.platform,process.arch])"],
+                 project.root, capture=True)
+    entries = npm_content_paths(project, *json.loads(target.stdout))
+    default = Path(os.environ["LOCALAPPDATA"]) / "npm-cache" if os.name == "nt" else Path.home() / ".npm"
+    shared = Path(os.environ.get("NPM_CONFIG_CACHE") or default).expanduser()
+    with tempfile.TemporaryDirectory(prefix="numarator-npm-cache-") as temporary:
+        staging = Path(temporary)
+        sources = [previous, shared] if shared.is_absolute() else [previous]
+        count = copy_npm_content(entries, sources, staging)
+        print(f"Yerel önbellekten {count} npm paketi doğrulandı.", flush=True)
+        if count < len(entries):
+            populate_npm_cache(project, staging, prefer_offline=True)
+        cache.mkdir(parents=True, exist_ok=True)
+        copied = copy_npm_content(entries, [staging], cache)
+        # npm ci may succeed even when an optional native Rollup or esbuild binary is missing.
+        if copied != len(entries):
+            raise LauncherError(f"{len(entries) - copied} npm paketi eksik. Paket kaynağını ve proxy’yi kontrol edin.")
+    verify_npm_cache(project, cache)
+
+
+def populate_npm_cache(project: Project, cache: Path, *, prefer_offline: bool = False) -> None:
     """Populate the cache from a clean tree without touching workspace node_modules."""
     with npm_staging_tree(project) as staging:
         run(
@@ -152,7 +229,7 @@ def populate_npm_cache(project: Project, cache: Path) -> None:
                 "--no-fund",
                 "--cache",
                 cache,
-                "--prefer-online",
+                "--prefer-offline" if prefer_offline else "--prefer-online",
             ],
             staging,
         )

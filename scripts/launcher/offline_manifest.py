@@ -32,12 +32,12 @@ def https_source_url(value: str) -> str:
 
 
 def write_offline_manifest(project: Project, scope: Scope, offline_dir: Path, *,
-                           npm_registry: str | None = None) -> Path:
+                           npm_registry: str | None = None, commit: str | None = None) -> Path:
     offline_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = offline_dir / MANIFEST_NAME
     manifest = {
         "format_version": MANIFEST_VERSION,
-        "commit": git_commit(project.root),
+        "commit": git_commit(project.root) if commit is None else commit,
         "scope": {"backend": scope.backend, "frontend": scope.frontend},
         "environment": project.environment,
         "target": target_metadata(),

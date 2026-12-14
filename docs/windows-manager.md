@@ -44,13 +44,31 @@ Mevcut verilerle farklı bir klasörde açarken aynı Prod env ve TLS dosyaları
 - **Online** genel PyPI ve npm kaynaklarını kullanır. **Kurumsal** için tam HTTPS
   PyPI indeks ve npm registry adreslerini girin. Adreslere kullanıcı adı, parola
   veya token eklemeyin.
+- Bu iki kaynakta **Paketleri kur** önce seçili profilin kalıcı önbelleğini
+  hazırlar, sonra paketleri buradan kurar. Daha önce kurulum yaptıysanız
+  **Eksik paketleri indir** ile mevcut kuruluma dokunmadan önbelleği oluşturun.
+  Bu işlem, kilit dosyasındaki SHA-512 değerleriyle eşleşen yerel npm paketlerini
+  ve önceki önbellekte doğrulanabilen Python wheel dosyalarını kullanır.
+  Eksikler için seçili paket kaynağına erişim gerekir.
+- Önbellek her proje kopyası için
+  `%LOCALAPPDATA%\Numarator\launcher\<proje kimliği>\packages\` altında
+  `development` ve `production` klasörlerinde ayrı tutulur. **Klasörü aç**
+  seçili profilin konumunu gösterir. Bu klasöre kişisel dosya koymayın.
+  Paneldeki sayılar saklanan paketleri ve diskte kapladıkları alanı gösterir.
+  **Önbelleği doğrula** dosya özetlerini, Python bağımlılıklarını ve temiz bir
+  klasörde `npm ci --offline` kurulumunu denetler. **Önbelleği temizle**
+  onaydan sonra yalnızca seçili profilin önbelleğini kaldırır. Kurulu paketler,
+  diğer profil ve genel npm önbelleği korunur.
 - **Offline** için `manifest.json`, `wheels` ve `npm-cache` içeren `offline`
   dizinini seçin. Paket seçili profile, platforma, Python minor sürümüne ve
   bağımlılık kilitlerine uygun olmalı.
 - Git kopyasında **Proje ZIP’i oluştur** izlenen kaynakların diskteki hâlini
-  alır. İsterseniz seçili profilin offline bağımlılıklarını ekler. **Online**
-  ve **Kurumsal** kaynaklarında paketleri hazırlamak için seçilen Python
-  kurulumunda pip bulunmalıdır. **Offline** kaynağında mevcut paketi doğrular.
+  alır. Bağımlılıkları eklerseniz **Online** ve **Kurumsal** kaynaklarında
+  kalıcı önbelleği internetsiz doğrular. Paket indirmez. Önbellek eksikse,
+  kilit dosyaları, paket kaynağı veya Python alt sürümü değiştiyse önce
+  **Eksik paketleri indir** düğmesini kullanın. Seçilen Python kurulumunda
+  pip, bilgisayarda Node.js ve npm bulunmalıdır. **Offline** kaynağında
+  doğrudan seçtiğiniz klasörü doğrular ve paketler.
   Hedefte arşivi çıkarıp Manager’ın bulunduğu kaynak kopyasında **Offline** kurulumu
   kullanabilir veya paketin türüne göre `python launcher.py setup --mode offline
   --environment development` ya da `--environment production` çalıştırabilirsiniz.

@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 from scripts.launcher.model import LauncherError, Project
 from scripts.launcher.quickstart_state import Paths, checkout_lock
 from .archive import available as git_available
+from .packages import cache_path, cache_summary
 from .session import Session
 from .settings import PROFILES, SOURCES, discover_python, load, python_identity, save
 
@@ -176,15 +177,29 @@ class Manager:
         self.offline.columnconfigure(1, weight=1)
         self.offline.grid(row=2, column=0, columnspan=3, sticky="ew")
         self.field(self.offline, 0, "offline_dir", "Offline paket klasörü", "directory")
-        self.source_fields()
         row = ttk.Frame(parent)
         row.pack(fill="x", pady=(12, 0))
         self.button(row, "Paketleri denetle", lambda: self.run("check")).pack(side="left", padx=(0, 6))
         self.button(row, "Paketleri kur", lambda: self.run("install")).pack(side="left")
+        cache_area = ttk.Frame(parent)
+        cache_area.pack(fill="x")
+        self.cache_panel = ttk.LabelFrame(cache_area, text="Profilin paket önbelleği", padding=(8, 5))
+        self.cache_request = None
+        self.cache_info = tk.StringVar(value="Önbellek okunuyor…")
+        ttk.Label(self.cache_panel, textvariable=self.cache_info).pack(anchor="w")
+        actions = ttk.Frame(self.cache_panel)
+        actions.pack(fill="x", pady=(4, 0))
+        for label, command in (
+            ("Önbelleği doğrula", lambda: self.run("cache_verify")),
+            ("Eksik paketleri indir", lambda: self.run("cache_prepare")),
+            ("Klasörü aç", self.open_cache),
+            ("Önbelleği temizle…", lambda: self.run("cache_clear")),
+        ):
+            self.button(actions, label, command).pack(side="left", padx=(0, 6))
+        self.source_fields()
         if self.has_git:
-            ttk.Separator(parent).pack(fill="x", pady=12)
             exports = ttk.Frame(parent)
-            exports.pack(fill="x")
+            exports.pack(fill="x", pady=(10, 0))
             self.button(exports, "Proje ZIP’i oluştur", self.project_zip).pack(side="left", padx=(0, 6))
             self.button(exports, "Git değişikliklerini paketle", self.git_dialog).pack(side="left")
 
@@ -194,6 +209,35 @@ class Manager:
                 frame.grid()
             else:
                 frame.grid_remove()
+        if self.variables["source"].get() == SOURCES["offline"]:
+            self.cache_panel.pack_forget()
+        else:
+            self.cache_panel.pack(fill="x", pady=(10, 0))
+            self.refresh_cache()
+
+    def refresh_cache(self):
+        profile = self.profile
+        self.cache_request = object()
+        token = self.cache_request
+
+        def inspect():
+            try:
+                summary = cache_summary(self.paths, profile)
+            except (OSError, LauncherError):
+                summary = "Önbellek okunamadı. Klasör izinlerini ve bağlantıları kontrol edin."
+            self.events.put({"type": "cache_summary", "token": token, "summary": summary})
+
+        threading.Thread(target=inspect, daemon=True).start()
+
+    def open_cache(self):
+        try:
+            folder = cache_path(self.paths, self.profile)
+            if not folder.is_dir():
+                self.append("Henüz önbellek yok. Önce «Eksik paketleri indir» seçeneğini kullanın.")
+                return
+            os.startfile(folder)
+        except (LauncherError, OSError) as error:
+            self.append(str(error))
 
     def pick(self, name, picker):
         if picker == "directory":
@@ -314,7 +358,10 @@ class Manager:
 
     def handle_event(self, event):
         kind = event["type"]
-        if kind == "pythons":
+        if kind == "cache_summary":
+            if self.profile and event["token"] is self.cache_request:
+                self.cache_info.set(event["summary"])
+        elif kind == "pythons":
             self.python_choices = event["choices"]
             if self.profile:
                 self.python.configure(values=self.python_choices)
@@ -338,6 +385,8 @@ class Manager:
         elif kind == "history" and self.review:
             self.update_history(event)
         elif kind in {"done", "error"}:
+            if not self.closing and self.action in {"install", "cache_prepare", "cache_clear", "cache_verify", "project"}:
+                self.refresh_cache()
             self.session, self.action, self.url = None, None, None
             if self.closing:
                 self.persist()
@@ -382,6 +431,12 @@ class Manager:
         self.window.destroy()
 
     def prompt(self, kind):
+        if kind == "cache_clear":
+            return messagebox.askyesno(
+                "Paket önbelleğini temizle",
+                f"{PROFILES[self.profile]} profilinin saklanan kurulum paketleri silinecek. "
+                "Kurulu paketler ve mevcut ZIP dosyaları korunacak. Devam edilsin mi?",
+                default="no", parent=self.window)
         if kind == "migrate":
             return messagebox.askyesno("SQLite migration",
                                        "Mevcut veritabanı yedeklenip doğrulandıktan sonra migration uygulanacak. "

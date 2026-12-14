@@ -276,6 +276,17 @@ def execute(request: dict, control: Control) -> None:
             packages.check_packages(project)
         elif action == "install":
             packages.install_packages(project, paths, values)
+        elif action == "cache_prepare":
+            require_node(project.root)
+            packages.prepare_cache(project, paths, values)
+            print(packages.cache_summary(paths, profile), flush=True)
+        elif action == "cache_verify":
+            cache = packages.verify_cache(project, paths, values)
+            packages.verify_installation(project, cache)
+        elif action == "cache_clear":
+            control.ask("cache_clear")
+            control.check()
+            packages.clear_cache(paths, profile)
         elif action == "project":
             archive.export_project(project, values, absolute(request["output"]), request["packages"])
         elif action == "history":

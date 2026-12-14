@@ -11,11 +11,10 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
 
-from scripts.launcher.dependencies import prepare_offline
 from scripts.launcher.model import LauncherError, Project, Scope
-from scripts.launcher.offline_manifest import verify_offline_manifest
 from scripts.launcher.packaging import offline_dependency_entries, source_path_allowed, write_zip
-from .packages import offline_source, set_source
+from scripts.launcher.quickstart_state import Paths
+from .packages import verify_cache, verify_installation
 
 PAGE_SIZE = 25
 ISTANBUL = timezone(timedelta(hours=3))
@@ -130,16 +129,11 @@ def export_project(project: Project, values: dict, output: Path, include_package
     if not include_packages:
         publish(output, entries, (project.root,))
         return
-    with tempfile.TemporaryDirectory(prefix="numarator-packages-") as temporary:
-        if values["source"] == "offline":
-            cache = offline_source(project, values)
-        else:
-            cache = Path(temporary)
-            registry = set_source(values)
-            prepare_offline(project, Scope(), cache, npm_registry=registry)
-        verify_offline_manifest(project, Scope(), cache)
-        entries.extend(offline_dependency_entries(Scope(), cache))
-        publish(output, entries, (project.root, cache))
+    cache = verify_cache(project, Paths.for_project(project), values)
+    if values["source"] != "offline":
+        verify_installation(project, cache)
+    entries.extend(offline_dependency_entries(Scope(), cache))
+    publish(output, entries, (project.root, cache))
 
 
 def export_commits(root: Path, expected_head: str, count: int, output: Path) -> None:
