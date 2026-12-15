@@ -22,7 +22,8 @@ Django 5.2 LTS geçişi, mevcut kurulumlar ve offline paketlerin yenilenmesi iç
 
 ## Kullanıcılar ve belge işlemleri
 
-Güncellemede `core.0001_initial` migration’ını uygulayın ve arayüzü yeniden derleyin.
+Güncellemede backend bağımlılıklarını kurun, bekleyen migration’ları uygulayın ve arayüzü yeniden derleyin.
+Excel raporları için `openpyxl` gerekir. Çevrimdışı kurulum paketini de yenileyin.
 Native Windows kurulumunda önce yedek alın, servisi durdurun ve `start-prod.bat --prepare`
 çalıştırın. Geliştirmede `python launcher.py dev --migrate` kullanılabilir.
 
@@ -58,6 +59,11 @@ oluşturun. `localhost` bağlantıları başka bir bilgisayarda sunucunuza ulaş
 **Belgeler** ekranında mevcut sayfadan en fazla 100 kayıt seçebilirsiniz.
 **Toplu İşlemler** menüsü numaraları liste sırasıyla kopyalar veya onayla durumlarını
 değiştirir. Bir kayıt değişmişse tüm güncelleme geri alınır ve liste yenilenir.
+
+**Excel indir** seçeneği tüm belgeler, mevcut filtreler, tek format veya tek
+kategori için sayfa sınırı olmadan rapor üretir. Belge numarasına tıklayarak
+ayrıntıları ve dosya eklerini açabilirsiniz. [Arşiv dizini ve yedekleme](docs/document-attachments.md)
+ayarlarını ilk yüklemeden önce kontrol edin.
 
 [Geçmiş belge aktarımı ve hatalı numaralar için tasarım önerisi](docs/historical-documents.md)
 

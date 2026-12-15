@@ -33,6 +33,14 @@ export const documentsApi = {
   getDocument: (id: string, signal?: AbortSignal) =>
     apiClient.get<ApiResponse<DocumentDetail>>(`/documents/${id}/`, { signal }),
 
+  exportDocuments: (filters: Omit<DocumentFilters, 'page' | 'page_size'>, signal: AbortSignal) =>
+    apiClient.get<Blob>('/documents/export/', {
+      params: filters,
+      responseType: 'blob',
+      timeout: 120000,
+      signal,
+    }),
+
   cancelDocument: (id: string, reason?: string) =>
     apiClient.post(`/documents/${id}/cancel/`, { reason }),
 

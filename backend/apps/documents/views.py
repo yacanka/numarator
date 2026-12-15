@@ -15,6 +15,7 @@ from django.utils import timezone
 from datetime import timedelta
 
 from .statistics import daily_activity, document_counts, midnight
+from .export import DocumentExportMixin
 from .attachment_storage import open_attachment, store_attachment
 from .models import GeneratedDocument
 from .serializers import (
@@ -39,7 +40,7 @@ from drf_spectacular.types import OpenApiTypes
 logger = logging.getLogger(__name__)
 
 
-class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
+class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSet):
     permission_classes = [NumberAccess]
     serializer_class = GeneratedDocumentSerializer
     filter_backends = [DjangoFilterBackend]

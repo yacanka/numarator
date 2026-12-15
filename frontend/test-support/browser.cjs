@@ -109,6 +109,12 @@ async function run() {
     await p.getByText(/^(FIRST|SECOND)0005$/, { exact: true }).last().waitFor()
     await p.goto(app + '/documents')
     await p.getByText(/^(FIRST|SECOND)0005$/).first().waitFor()
+    await p.getByRole('button', { name: 'Excel indir' }).click()
+    const [report] = await Promise.all([
+      p.waitForEvent('download'),
+      p.getByRole('button', { name: 'Raporu indir (.xlsx)' }).click(),
+    ])
+    assert.match(report.suggestedFilename(), /[.]xlsx$/)
     await p.locator('tbody a').first().click()
     await p.waitForURL(/[/]documents[/][0-9]+$/)
     await p.reload()

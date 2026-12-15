@@ -1,0 +1,163 @@
+"""Create a filtered, pageless workbook using the document list's access and filter pipeline."""
+import re
+from itertools import chain
+from tempfile import SpooledTemporaryFile
+
+from django.http import FileResponse
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.styles import Alignment, Font, NamedStyle, PatternFill
+from openpyxl.utils import get_column_letter
+from rest_framework.decorators import action
+
+from .models import GeneratedDocument
+
+XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+HEADER_ROW = 4
+MAX_DATA_ROWS = 1_048_576 - HEADER_ROW
+COLUMNS = (
+    ('Belge numarası', 32), ('Kategori', 22), ('Format kodu', 18), ('Format adı', 27),
+    ('Durum', 19), ('Sıra', 14), ('Oluşturan', 22), ('Oluşturulma', 23),
+    ('Kullanım', 23), ('İptal', 23), ('İptal gerekçesi', 44), ('Dış referans', 27),
+)
+STATUS_COLORS = {
+    'active': ('D8F5EB', '075644'), 'used': ('DFEDFF', '164880'),
+    'cancelled': ('FFE2DF', '902C22'), 'expired': ('FFF0CC', '805000'),
+}
+INVALID_XML = re.compile(r'[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]')
+
+
+def _add_styles(book):
+    def add(name, background, color, *, size=11, bold=False, center=False):
+        book.add_named_style(NamedStyle(
+            name=name, fill=PatternFill('solid', fgColor=background),
+            font=Font(name='Calibri', size=size, color=color, bold=bold),
+            alignment=Alignment(horizontal='center' if center else 'left', vertical='center',
+                                indent=0 if center else 1),
+        ))
+
+    add('title', '142F4C', 'FFFFFF', size=17, bold=True)
+    add('subtitle', '142F4C', 'BCE1EE')
+    add('filters', 'E6F2F6', '1C4757')
+    add('heading', '106B76', 'FFFFFF', bold=True)
+    add('even', 'F1F6FA', '18344E')
+    add('odd', 'FFFFFF', '18344E')
+    for status, (background, color) in STATUS_COLORS.items():
+        add(status, background, color, bold=True, center=True)
+
+
+def _cell(sheet, value, style):
+    if isinstance(value, str):
+        # Explicit text also preserves leading zeroes and literal Excel errors/formulas.
+        cell = WriteOnlyCell(sheet, value=INVALID_XML.sub('', value))
+        cell.data_type = 's'
+    else:
+        cell = WriteOnlyCell(sheet, value=value)
+    cell.style = style
+    if cell.data_type == 'd':
+        cell.number_format = 'dd.mm.yyyy hh:mm:ss'
+    return cell
+
+
+def _filter_summary(params, first):
+    format_label = params.get('format_id')
+    category_label = params.get('category')
+    if first and format_label:
+        format_label = first.format.code
+    if first and category_label and first.format.category:
+        category_label = first.format.category.name
+    values = {
+        'Format': format_label, 'Kategori': category_label,
+        'Durum': dict(GeneratedDocument.STATUS_CHOICES).get(params.get('status'), params.get('status')),
+        'Arama': params.get('search'), 'Başlangıç': params.get('date_from'), 'Bitiş': params.get('date_to'),
+        'Kullanıcı No': params.get('generated_by'),
+    }
+    return '   •   '.join(f'{key} = {value}' for key, value in values.items() if value) or 'Tüm belgeler'
+
+
+def _start_sheet(book, summary, timestamp):
+    sheet = book.create_sheet('Belgeler' if not book.worksheets else f'Belgeler {len(book.worksheets) + 1}')
+    sheet.freeze_panes = 'B5'
+    sheet.sheet_view.showGridLines = False
+    sheet.sheet_format.defaultRowHeight = 21
+    sheet.print_title_rows = '1:4'
+    sheet.page_setup.orientation = 'landscape'
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    for index, (_, width) in enumerate(COLUMNS, start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    for row, (text, style, height) in enumerate([
+        ('Numaratör   /   Belge raporu', 'title', 34),
+        (f'{timestamp:%d.%m.%Y %H:%M}   •   {timezone.get_current_timezone_name()}', 'subtitle', 23),
+        (summary, 'filters', 26),
+    ], start=1):
+        sheet.merged_cells.add(f'A{row}:L{row}')
+        sheet.row_dimensions[row].height = height
+        sheet.append([_cell(sheet, text, style)])
+    sheet.row_dimensions[HEADER_ROW].height = 25
+    sheet.append([_cell(sheet, label, 'heading') for label, _ in COLUMNS])
+    return sheet
+
+
+def _local_time(timestamp):
+    return timezone.localtime(timestamp).replace(tzinfo=None) if timestamp else None
+
+
+def _document_row(sheet, record, style):
+    fmt = record.format
+    # Excel can only represent 15 significant digits in a numeric cell.
+    sequence = record.sequence_value if record.sequence_value < 10**15 else str(record.sequence_value)
+    values = (
+        record.document_number, fmt.category.name if fmt.category else None, fmt.code, fmt.name,
+        record.get_status_display(), sequence, record.generated_by.username if record.generated_by else None,
+        _local_time(record.generated_at), _local_time(record.used_at), _local_time(record.cancelled_at),
+        record.cancellation_reason, record.external_reference,
+    )
+    return [_cell(sheet, value, record.status if index == 4 else style) for index, value in enumerate(values)]
+
+
+def _write_report(output, queryset, params, timestamp):
+    book = Workbook(write_only=True)
+    _add_styles(book)
+    rows = queryset.iterator(chunk_size=500)
+    first = next(rows, None)
+    summary = _filter_summary(params, first)
+    sheet = _start_sheet(book, summary, timestamp)
+    count = 0
+    for record in chain([first] if first else [], rows):
+        if count == MAX_DATA_ROWS:
+            sheet.auto_filter.ref = f'A4:L{HEADER_ROW + count}'
+            sheet = _start_sheet(book, summary, timestamp)
+            count = 0
+        sheet.append(_document_row(sheet, record, 'even' if count % 2 else 'odd'))
+        count += 1
+    sheet.auto_filter.ref = f'A4:L{HEADER_ROW + count}'
+    book.save(output)
+
+
+class DocumentExportMixin:
+    @extend_schema(filters=True, responses={(200, XLSX): OpenApiTypes.BINARY})
+    @action(detail=False, methods=['get'], pagination_class=None)
+    def export(self, request):
+        """Download all matching documents as an Excel report."""
+        queryset = self.filter_queryset(self.get_queryset()).select_related('format__category').only(
+            'document_number', 'format__category__name', 'format__code', 'format__name',
+            'status', 'sequence_value', 'generated_by__username', 'generated_at',
+            'used_at', 'cancelled_at', 'cancellation_reason', 'external_reference',
+        ).order_by('-generated_at', '-pk')
+        timestamp = timezone.localtime()
+        output = SpooledTemporaryFile(max_size=4 * 1024 * 1024, mode='w+b')
+        try:
+            _write_report(output, queryset, request.query_params, timestamp)
+            output.seek(0)
+            response = FileResponse(output, as_attachment=True, content_type=XLSX,
+                                    filename=f'belgeler-{timestamp:%Y%m%d-%H%M%S}.xlsx')
+            response['Cache-Control'] = 'private, no-store'
+            return response
+        except Exception:
+            output.close()
+            raise

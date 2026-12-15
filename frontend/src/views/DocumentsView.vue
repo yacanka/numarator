@@ -26,6 +26,18 @@ const searchQuery = ref('')
 const statusFilter = ref('all')
 const formatFilter = ref<string | null>(auth.can('formats.view') ? normalizeFormatId(route.query.format_id) : null)
 const categoryFilter = ref<number | null>(null)
+const exportOpen = ref(false)
+const exporting = ref(false)
+const exportScope = ref<'filtered' | 'all' | 'format' | 'category'>('filtered')
+const exportFormat = ref<string | null>(null)
+const exportCategory = ref<number | null>(null)
+let exportRequest: AbortController | undefined
+const exportOptions = computed(() => [
+  { label: `Mevcut filtreler • ${pagination.value.itemCount} belge`, value: 'filtered' },
+  { label: 'Tüm belgeler', value: 'all' },
+  ...(auth.can('formats.view') ? [{ label: 'Tek format', value: 'format' }] : []),
+  ...(auth.can('categories.view') ? [{ label: 'Tek kategori', value: 'category' }] : []),
+])
 const updatingStatusIds = ref<string[]>([])
 const selectedIds = ref<Array<string | number>>([])
 const selected = computed(() => documents.value.filter(row => selectedIds.value.includes(row.id)))
@@ -111,6 +123,7 @@ watch(() => route.query.format_id, (formatId) => {
 })
 
 onBeforeUnmount(() => {
+  exportRequest?.abort()
   clearSearchDebounce()
   latestFetchId += 1
 })
@@ -125,14 +138,52 @@ function clearSearchDebounce() {
   searchDebounceTimer = undefined
 }
 
-function buildFilters(): DocumentFilters {
+function currentFilters(): DocumentFilters {
   return {
-    page: pagination.value.page,
-    page_size: pagination.value.pageSize,
     search: searchQuery.value || undefined,
     format_id: formatFilter.value || undefined,
     category: categoryFilter.value ?? undefined,
     status: statusFilter.value === 'all' ? undefined : statusFilter.value,
+  }
+}
+
+function openExport() {
+  exportScope.value = 'filtered'
+  exportCategory.value = categoryFilter.value
+  exportFormat.value = formatFilter.value
+  exportOpen.value = true
+}
+
+const exportFilters = computed(() => {
+  switch (exportScope.value) {
+    case 'filtered': return currentFilters()
+    case 'all': return {}
+    case 'format': return exportFormat.value && auth.can('formats.view') ? { format_id: exportFormat.value } : null
+    case 'category': return exportCategory.value && auth.can('categories.view') ? { category: exportCategory.value } : null
+  }
+})
+
+async function downloadReport() {
+  if (!auth.can('documents.export') || exporting.value || !exportFilters.value) return
+  exporting.value = true
+  exportRequest = new AbortController()
+  try {
+    const { data } = await documentsApi.exportDocuments(exportFilters.value, exportRequest.signal)
+    if (exportRequest.signal.aborted) return
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(data)
+    link.download = `belgeler-${new Date().toISOString().slice(0, 10)}.xlsx`
+    try {
+      link.click()
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    }
+    exportOpen.value = false
+  } catch {
+    if (!exportRequest.signal.aborted) message.error('Excel raporu indirilemedi. Lütfen tekrar deneyin.')
+  } finally {
+    exporting.value = false
+    exportRequest = undefined
   }
 }
 
@@ -142,7 +193,11 @@ async function fetchDocuments(): Promise<void> {
   const fetchId = ++latestFetchId
   loading.value = true
   try {
-    const response = await documentsApi.getDocuments(buildFilters())
+    const response = await documentsApi.getDocuments({
+      ...currentFilters(),
+      page: pagination.value.page,
+      page_size: pagination.value.pageSize,
+    })
     if (fetchId !== latestFetchId) return
     documents.value = response.data.data
     pagination.value.itemCount = response.data.pagination.count
@@ -294,7 +349,12 @@ async function submitBulk() {
         </n-text>
         <n-text depth="3">Oluşturulan belge numaralarını buradan takip edebilirsiniz.</n-text>
       </div>
-      <n-statistic label="Toplam" :value="pagination.itemCount" />
+      <n-space align="center" :size="20">
+        <n-statistic label="Toplam" :value="pagination.itemCount" />
+        <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy" @click="openExport">
+          Excel indir
+        </n-button>
+      </n-space>
     </n-space>
 
     <n-card size="small" style="margin-bottom: 16px">
@@ -384,6 +444,30 @@ async function submitBulk() {
         }"
       />
     </n-card>
+    <n-modal v-if="auth.can('documents.export')" v-model:show="exportOpen" preset="card" title="Excel raporu"
+      style="width: min(440px, calc(100vw - 32px))" :closable="!exporting"
+      :mask-closable="!exporting" :close-on-esc="!exporting">
+      <n-space vertical :size="16">
+        <n-select v-model:value="exportScope" :options="exportOptions" :disabled="exporting" aria-label="Rapor kapsamı" />
+        <n-select v-if="exportScope === 'category'" v-model:value="exportCategory" :options="categoryOptions"
+          filterable placeholder="Kategori seçin" aria-label="Rapor kategorisi" :disabled="exporting" />
+        <n-select v-if="exportScope === 'format'" v-model:value="exportFormat" :options="formatOptions"
+          filterable placeholder="Format seçin" aria-label="Rapor formatı" :disabled="exporting"
+          :remote="remote" :loading="choicesLoading" :reset-menu-on-options-change="batch === 1"
+          @update:show="openFormatMenu" @search="remote && search({ search: $event })" @scroll="scrollFormats" />
+        <n-text depth="3">
+          {{ exportScope === 'filtered'
+            ? 'Filtrelere uyan tüm sayfalar rapora dahil edilir.'
+            : 'Rapor yalnızca burada seçtiğiniz kapsamı kullanır. Liste filtreleri uygulanmaz.' }}
+        </n-text>
+        <n-space justify="end">
+          <n-button :disabled="exporting" @click="exportOpen = false">Vazgeç</n-button>
+          <n-button type="primary" :loading="exporting" :disabled="!exportFilters" @click="downloadReport">
+            Raporu indir (.xlsx)
+          </n-button>
+        </n-space>
+      </n-space>
+    </n-modal>
     <n-modal v-model:show="bulkOpen" preset="card" title="Toplu durum değişikliği"
       style="width: min(440px, calc(100vw - 32px))" :closable="!saving" :mask-closable="!saving" :close-on-esc="!saving">
       <n-space vertical>
