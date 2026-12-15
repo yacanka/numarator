@@ -115,7 +115,7 @@ class PrivateFormatViewSet(
             serializer.validated_data['context_data'],
         )
         try:
-            preview = document_format.generate_preview(serializer.validated_data['context_data'])
+            preview = document_format.generate_preview(serializer.validated_data['context_data'], user=request.user)
         except (TypeError, ValueError) as error:
             raise GenerationFailed(str(error)) from error
         return Response({'success': True, 'data': {'preview': preview}})

@@ -11,6 +11,7 @@ const props = defineProps<{
   formatId?: string
   draft?: boolean
   sequenceStart?: number
+  username?: string
 }>()
 
 const preview = ref('')
@@ -21,7 +22,8 @@ const segmentColors: Record<string, string> = {
   static: '#595959',
   date: '#096dd9',
   sequence: '#389e0d',
-  yearly_sequence: '#389e0d',
+  select: '#0d9488',
+  user_code: '#6366f1',
   random: '#d46b08',
   checksum: '#cf1322',
   context: '#531dab',
@@ -52,8 +54,9 @@ function buildLocalPreview(seg: SegmentConfig): string {
   switch (seg.type) {
     case 'static': return config.value || 'TEXT'
     case 'date': return getDatePreview(config.format || 'YYYY')
-    case 'sequence':
-    case 'yearly_sequence': return String(props.sequenceStart ?? 1).padStart(config.padding ?? 4, '0')
+    case 'select': return `[${config.key.toUpperCase()}]`
+    case 'user_code': return props.username || '[KULLANICI]'
+    case 'sequence': return String(props.sequenceStart ?? 1).padStart(config.padding ?? 4, '0')
     case 'random': return 'X'.repeat(config.length || 6)
     case 'checksum': return 'C'
     case 'context': return `[${(config.key || 'CTX').toUpperCase()}]`
@@ -64,6 +67,7 @@ function buildLocalPreview(seg: SegmentConfig): string {
 
 function getDatePreview(format: string): string {
   const now = new Date()
+  const { week, year } = isoWeek(now)
   const map: Record<string, string> = {
     'YYYY': now.getFullYear().toString(),
     'YY': now.getFullYear().toString().slice(2),
@@ -73,23 +77,26 @@ function getDatePreview(format: string): string {
     'YYYYMM': `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}`,
     'DDMMYYYY': `${String(now.getDate()).padStart(2,'0')}${String(now.getMonth()+1).padStart(2,'0')}${now.getFullYear()}`,
     'Q': String(Math.ceil((now.getMonth() + 1) / 3)),
-    'WW': String(getWeekNumber(now)).padStart(2, '0'),
+    'WW': week,
+    'IYYY': year,
+    'IYYYWW': year + week,
   }
   return map[format] || format
 }
 
-function getWeekNumber(date: Date): number {
+function isoWeek(date: Date) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
   const dayNum = d.getUTCDay() || 7
   d.setUTCDate(d.getUTCDate() + 4 - dayNum)
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
-  return Math.ceil((((d.valueOf() - yearStart.valueOf()) / 86400000) + 1) / 7)
+  const week = Math.ceil((((d.valueOf() - yearStart.valueOf()) / 86400000) + 1) / 7)
+  return { week: String(week).padStart(2, '0'), year: String(d.getUTCFullYear()) }
 }
 
 // Debounced watch
 let timer: ReturnType<typeof setTimeout>
 watch(
-  () => [props.segments, props.formatId, props.draft, props.sequenceStart],
+  () => [props.segments, props.formatId, props.draft, props.sequenceStart, props.username],
   () => {
     clearTimeout(timer)
     latestPreviewRequest += 1

@@ -1,9 +1,9 @@
 <!-- src/components/format/SegmentEditor.vue -->
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import {
   NForm, NFormItem, NInput, NSelect, NInputNumber,
-  NButton, NSpace, NText, NDivider, NSwitch,
+  NButton, NSpace, NText, NDivider,
 } from 'naive-ui'
 import type { SegmentConfig } from '@/types'
 
@@ -27,7 +27,9 @@ const dateFormatOptions = [
   { label: 'YYYYMM (202401)', value: 'YYYYMM' },
   { label: 'DDMMYYYY (15012024)', value: 'DDMMYYYY' },
   { label: 'Q (Çeyrek: 1,2,3,4)', value: 'Q' },
-  { label: 'WW (Hafta numarası)', value: 'WW' },
+  { label: 'WW (ISO hafta numarası)', value: 'WW' },
+  { label: 'IYYY (ISO hafta yılı)', value: 'IYYY' },
+  { label: 'IYYYWW (ISO hafta yılı ve hafta)', value: 'IYYYWW' },
 ]
 
 const charTypeOptions = [
@@ -53,7 +55,29 @@ const separatorOptions = [
   { label: ': (İki nokta)', value: ':' },
 ]
 
+interface Choice { label: string; code: string }
+const choices = computed<Choice[]>(() => localSegment.value.config.options ?? [])
+const choiceError = computed(() => {
+  if (localSegment.value.type !== 'select') return ''
+  const { key } = localSegment.value.config
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key || '') || ['constructor', 'prototype', 'user_code'].includes(key)) {
+    return 'Anahtar bir harfle başlamalı ve yalnızca A–Z, a–z, 0–9 veya _ içermelidir.'
+  }
+  if (!choices.value.length) return 'En az bir seçenek ekleyin.'
+  if (choices.value.some(item => !item.label.trim() || !/^[A-Z0-9_-]{1,20}$/.test(item.code))) {
+    return 'Her satıra ad ve kod girin. Kod için A–Z, 0–9, _ ve - kullanabilirsiniz.'
+  }
+  if (new Set(choices.value.map(item => item.code)).size !== choices.value.length) return 'Kodlar farklı olmalı.'
+  return ''
+})
+
+function moveChoice(index: number, step: number) {
+  const [choice] = choices.value.splice(index, 1)
+  choices.value.splice(index + step, 0, choice)
+}
+
 function handleSave() {
+  if (choiceError.value) return
   emit('update', localSegment.value)
 }
 </script>
@@ -93,8 +117,28 @@ function handleSave() {
         </n-form-item>
       </template>
 
-      <!-- Sequence / Yearly Sequence -->
-      <template v-else-if="['sequence', 'yearly_sequence'].includes(localSegment.type)">
+      <template v-else-if="localSegment.type === 'select'">
+        <n-form-item label="Seçim anahtarı">
+          <n-input v-model:value="localSegment.config.key" placeholder="birim" :maxlength="50" />
+        </n-form-item>
+        <div v-for="(choice, index) in choices" :key="index" class="option-row">
+          <n-input v-model:value="choice.label" :maxlength="100" placeholder="Seçenek adı" aria-label="Seçenek adı" />
+          <n-input :value="choice.code" @update:value="v => choice.code = v.toUpperCase()"
+            :maxlength="20" placeholder="Kod" aria-label="Kod" />
+          <n-button text :disabled="index === 0" aria-label="Yukarı taşı" @click="moveChoice(index, -1)">↑</n-button>
+          <n-button text :disabled="index === choices.length - 1" aria-label="Aşağı taşı" @click="moveChoice(index, 1)">↓</n-button>
+          <n-button text type="error" @click="choices.splice(index, 1)">Kaldır</n-button>
+        </div>
+        <n-space vertical>
+          <n-button :disabled="choices.length >= 100" @click="choices.push({ label: '', code: '' })">+ Seçenek ekle</n-button>
+          <n-text v-if="choiceError" type="error" role="alert">{{ choiceError }}</n-text>
+          <n-text v-else depth="3">Üretimde seçim zorunludur. Numaraya yalnızca seçilen kod yazılır.</n-text>
+        </n-space>
+      </template>
+      <n-text v-else-if="localSegment.type === 'user_code'">
+        Oturumdaki kullanıcı adı aynen yazılır. Özel API üzerinden üretimde anahtar sahibinin kullanıcı adı kullanılır.
+      </n-text>
+      <template v-else-if="localSegment.type === 'sequence'">
         <n-form-item label="Basamak Sayısı (Padding)">
           <n-input-number
             v-model:value="localSegment.config.padding"
@@ -173,7 +217,15 @@ function handleSave() {
 
     <n-space justify="end" style="margin-top: 16px">
       <n-button @click="emit('cancel')">İptal</n-button>
-      <n-button type="primary" @click="handleSave">Uygula</n-button>
+      <n-button type="primary" :disabled="!!choiceError" @click="handleSave">Uygula</n-button>
     </n-space>
   </div>
-</template>
+</template><style scoped>
+.option-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(65px, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+</style>

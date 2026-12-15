@@ -62,7 +62,7 @@ class StaticSegment(BaseSegment):
 
 class DateSegment(BaseSegment):
     segment_type, label, description, icon = 'date', 'Date', 'Date based value', 'calendar'
-    formats = {'YYYY': '%Y', 'YY': '%y', 'MM': '%m', 'DD': '%d', 'YYYYMMDD': '%Y%m%d', 'DDMMYYYY': '%d%m%Y', 'YYYYMM': '%Y%m', 'Q': 'Q', 'WW': '%W'}
+    formats = {'YYYY': '%Y', 'YY': '%y', 'MM': '%m', 'DD': '%d', 'YYYYMMDD': '%Y%m%d', 'DDMMYYYY': '%d%m%Y', 'YYYYMM': '%Y%m', 'Q': 'Q', 'WW': '%V', 'IYYY': '%G', 'IYYYWW': '%G%V'}
 
     def validate_config(self) -> None:
         if self.config.get('format', 'YYYY') not in self.formats:
@@ -100,8 +100,54 @@ class SequenceSegment(BaseSegment):
         if not isinstance(value, int) or value < minimum or (maximum and value > maximum):
             raise ValueError(f'{key} must be an integer in the allowed range')
 
-class YearlyResetSequenceSegment(SequenceSegment):
-    segment_type, label, description, icon = 'yearly_sequence', 'Yearly Sequence', 'Yearly reset sequence', 'refresh'
+class SelectSegment(BaseSegment):
+    segment_type, label, description, icon = 'select', 'Seçim Listesi', 'Listeden seçilen kod', 'list'
+
+    def validate_config(self) -> None:
+        key = self.config.get('key')
+        if (not isinstance(key, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,49}', key)
+                or key in ('constructor', 'prototype', 'user_code')):
+            raise ValueError('Geçerli bir seçim anahtarı girin.')
+        options = self.config.get('options')
+        if not isinstance(options, list) or not 1 <= len(options) <= 100:
+            raise ValueError('1 ile 100 arasında seçenek ekleyin.')
+        self.codes = set()
+        for option in options:
+            if not isinstance(option, dict) or set(option) != {'label', 'code'}:
+                raise ValueError('Her seçenek için ad ve kod girin.')
+            label, code = option['label'], option['code']
+            if not isinstance(label, str) or not label.strip() or len(label) > 100:
+                raise ValueError('Seçenek adı 1–100 karakter olmalıdır.')
+            if not isinstance(code, str) or not re.fullmatch(r'[A-Z0-9_-]{1,20}', code) or code in self.codes:
+                raise ValueError('Benzersiz bir kod girin (1–20 karakter, A–Z, 0–9, _ veya -).')
+            self.codes.add(code)
+
+    def generate(self, context: Dict[str, Any]) -> str:
+        value = context.get('context_data', {}).get(self.config.get('key'))
+        if not isinstance(value, str) or value not in self.codes:
+            raise ValueError('Listeden geçerli bir seçenek belirleyin.')
+        return value
+
+    def preview(self) -> str:
+        return f"[{self.config.get('key').upper()}]"
+
+
+class UserCodeSegment(BaseSegment):
+    segment_type, label, description, icon = 'user_code', 'Kullanıcı Kodu', 'İşlemi yapan hesabın kullanıcı adı', 'person'
+
+    def validate_config(self) -> None:
+        if self.config.options:
+            raise ValueError('Kullanıcı kodu hesaptan otomatik alınır.')
+
+    def generate(self, context: Dict[str, Any]) -> str:
+        user = context.get('user')
+        if not user or not user.is_authenticated or not user.get_username():
+            raise ValueError('Kullanıcı adı bulunamadı.')
+        return user.get_username()
+
+    def preview(self) -> str:
+        return '[KULLANICI]'
+
 
 class RandomSegment(BaseSegment):
     segment_type, label, description, icon = 'random', 'Random', 'Random characters', 'shuffle'
@@ -179,7 +225,7 @@ class SeparatorSegment(BaseSegment):
 
 SEGMENT_REGISTRY: Dict[str, Type[BaseSegment]] = {
     cls.segment_type: cls
-    for cls in [StaticSegment, DateSegment, SequenceSegment, YearlyResetSequenceSegment, RandomSegment, ChecksumSegment, ContextSegment, SeparatorSegment]
+    for cls in [StaticSegment, DateSegment, SequenceSegment, SelectSegment, UserCodeSegment, RandomSegment, ChecksumSegment, ContextSegment, SeparatorSegment]
 }
 
 

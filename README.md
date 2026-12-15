@@ -115,13 +115,19 @@ CI ayrıca Chromium, Docker, PostgreSQL ve Redis ile doğrulama yapar.
 
 ### Numaralandırma ve istatistikler
 
-- Yıllık sıra, yapılandırılmış saat diliminde 1 Ocak'ta yeniden başlar.
-  `yearly_sequence` için yılı gösteren bir `date` alanı zorunludur.
-  Varsayılan `YYYY` biçimini veya `YY`, `YYYYMMDD`, `DDMMYYYY`, `YYYYMM` kullanın.
-  `formats.0002_yearly_sequences` daha önce sıfırlanmayan yıllık sayaçları
-  son kullanıldıkları yıla taşır. Yılı göstermeyen eski biçimler `never`
-  ayarını korur. Dönem değiştiğinde sayaç, hedef dönemde daha önce
-  verilen en yüksek sıra numarasının gerisine düşmez.
+- **Seçim Listesi** için bir anahtar ve her satırda ad ile benzersiz kod tanımlayın.
+  Örneğin `birim` anahtarında Muhasebe seçildiğinde numaraya `MH` yazılır.
+  Liste yalnızca ilgili formata aittir. Tekil veya toplu üretimde seçim zorunludur.
+- **Kullanıcı Kodu** oturumdaki kullanıcı adını aynen yazar. Özel API’de
+  anahtar sahibinin adı kullanılır. Bu formatla üretilen her numarada kullanıcı
+  adı görülebileceği için formatı paylaşırken bunu dikkate alın.
+- Tek sıra segmenti `sequence` için sıfırlama periyodunu formatta seçin.
+  Yıllıkta yıl, çeyreklikte yıl ve çeyrek veya ay, aylıkta yıl ve ay,
+  günlükte tam tarih gerekir. Haftalıkta `IYYYWW` (ISO hafta yılı ve haftası),
+  `IYYY` ile `WW` birlikte veya tam tarih kullanın. Örneğin 30 Aralık 2024,
+  2025’in ilk ISO haftasındadır. `WW` artık ISO haftasını gösterir.
+  `formats.0003_single_sequence` eski yıllık sıra segmentlerini dönüştürür.
+  Mevcut sayaçlar ve üretilmiş numaralar korunur.
 - Adım değişikliği sıradaki numaradan itibaren geçerlidir. Silinen
   formatların kodları saklı kalır. Varsayılan değeri olmayan bağlam
   alanları üretim sırasında zorunludur.

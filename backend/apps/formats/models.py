@@ -82,8 +82,8 @@ class DocumentFormat(SoftDeleteModel):
         from .engine.generator import DocumentNumberGenerator
         return DocumentNumberGenerator(self)
 
-    def generate_preview(self, context_data=None):
-        return self.get_generator().preview(context_data)
+    def generate_preview(self, context_data=None, user=None):
+        return self.get_generator().preview(context_data, user=user)
 
     @property
     def total_generated(self):

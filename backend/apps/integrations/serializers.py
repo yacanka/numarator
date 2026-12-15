@@ -91,7 +91,7 @@ class PrivateFormatSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.CharField(allow_null=True))
     def get_preview(self, document_format):
         try:
-            return document_format.generate_preview()
+            return document_format.generate_preview(user=getattr(self.context.get('request'), 'user', None))
         except (TypeError, ValueError):
             return None
 
@@ -99,6 +99,13 @@ class PrivateFormatSerializer(serializers.ModelSerializer):
     def get_required_context(self, document_format):
         fields = []
         for segment in document_format.segments_config:
+            if segment.get('type') == 'select':
+                config = segment['config']
+                fields.append({
+                    'key': config['key'], 'type': 'select', 'required': True,
+                    'label': segment.get('label') or config['key'], 'options': config['options'],
+                })
+                continue
             if segment.get('type') != 'context':
                 continue
             config = segment.get('config', {})

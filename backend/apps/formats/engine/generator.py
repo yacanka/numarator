@@ -13,7 +13,7 @@ from redis.exceptions import RedisError
 
 from apps.core.exceptions import DuplicateNumberError, GenerationBusy
 
-from .segments import BaseSegment, ChecksumSegment, SegmentConfig, get_segment_class
+from .segments import BaseSegment, ChecksumSegment, SegmentConfig, SelectSegment, UserCodeSegment, get_segment_class
 
 logger = logging.getLogger(__name__)
 _local_locks: dict[str, threading.Lock] = {}
@@ -72,10 +72,10 @@ class DocumentNumberGenerator:
             context_data, user, metadata, source_credential, external_reference,
         )
 
-    def preview(self, context_data: Optional[Dict[str, Any]] = None) -> str:
+    def preview(self, context_data: Optional[Dict[str, Any]] = None, user=None) -> str:
         """Render a non-persistent preview using the sequence start value."""
-        context = self._build_context(timezone.now(), self.format.sequence_start, context_data)
-        return self._render_number(context)
+        context = self._build_context(timezone.now(), self.format.sequence_start, context_data, user)
+        return self._render_number(context, preview=True)
 
     def bulk_generate(
         self,
@@ -227,12 +227,17 @@ class DocumentNumberGenerator:
             'user': user,
         }
 
-    def _render_number(self, context: Dict[str, Any]) -> str:
+    def _render_number(self, context: Dict[str, Any], *, preview=False) -> str:
         parts = []
         for segment in self.segments:
             if isinstance(segment, ChecksumSegment):
                 context['partial_number'] = ''.join(parts)
-            parts.append(segment.generate(context))
+            if preview and isinstance(segment, SelectSegment) and segment.config.get('key') not in context['context_data']:
+                parts.append(segment.preview())
+            elif preview and isinstance(segment, UserCodeSegment) and not context['user']:
+                parts.append(segment.preview())
+            else:
+                parts.append(segment.generate(context))
         return ''.join(parts)
 
     def _validate_document_number(self, document_number: str) -> None:

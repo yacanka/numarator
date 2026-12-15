@@ -6,25 +6,52 @@ from .models import DocumentFormat, FormatCategory, FormatSequence, FormatVersio
 from .engine.segments import SEGMENT_REGISTRY, SegmentConfig, get_segment_class
 
 
-def validate_yearly_sequence(segments, attrs):
-    """A yearly counter renders digits only. Its date must distinguish years."""
-    if not isinstance(segments, list) or not any(
-        isinstance(s, dict) and s.get('type') == 'yearly_sequence' for s in segments
+def validate_format_segments(segments, period):
+    """Ensure choice keys are distinct and dates distinguish successive periods."""
+    if not isinstance(segments, list) or any(
+        not isinstance(s, dict) or not isinstance(s.get('config', {}), dict) for s in segments
     ):
-        return attrs
-    if not any(
-        isinstance(s, dict) and s.get('type') == 'date'
-        and isinstance(s.get('config', {}), dict)
-        and s.get('config', {}).get('format', 'YYYY') in ('YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM')
-        for s in segments
-    ):
-        raise serializers.ValidationError({
-            'segments_config': 'Yıllık sıra için yılı içeren bir tarih alanı ekleyin.',
-        })
-    if attrs.get('sequence_reset_period', 'yearly') not in ('never', 'yearly'):
-        raise serializers.ValidationError({'sequence_reset_period': 'Yıllık sıra yıllık sıfırlama gerektirir.'})
-    attrs['sequence_reset_period'] = 'yearly'
-    return attrs
+        raise serializers.ValidationError({'segments_config': 'Geçersiz segment yapılandırması.'})
+    keys = set()
+    selections = set()
+    dates = set()
+    for segment in segments:
+        config = segment.get('config', {})
+        kind = segment.get('type')
+        if kind == 'date':
+            pattern = config.get('format', 'YYYY')
+            if not isinstance(pattern, str):
+                raise serializers.ValidationError({'segments_config': 'Geçersiz tarih biçimi.'})
+            dates.add(pattern)
+        if kind in ('select', 'context'):
+            key = config.get('key')
+            if not isinstance(key, str) or not key:
+                raise serializers.ValidationError({'segments_config': 'Alan anahtarı gereklidir.'})
+            if key in selections or (kind == 'select' and key in keys):
+                raise serializers.ValidationError({'segments_config': 'Seçim anahtarı başka bir alanla aynı olamaz.'})
+            keys.add(key)
+            if kind == 'select':
+                selections.add(key)
+
+    if period != 'never' and any(segment.get('type') == 'sequence' for segment in segments):
+        validate_period_dates(dates, period)
+
+
+def validate_period_dates(dates, period):
+    year = bool(dates & {'YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM'})
+    month = bool(dates & {'MM', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM'})
+    day = bool(dates & {'DD', 'YYYYMMDD', 'DDMMYYYY'})
+    week = 'IYYYWW' in dates or {'IYYY', 'WW'} <= dates
+    rules = {
+        'yearly': (year, 'yıl (YYYY veya YY)'),
+        'quarterly': (year and (month or 'Q' in dates), 'yıl ve çeyrek (YYYY + Q) veya ay'),
+        'monthly': (year and month, 'yıl ve ay (YYYYMM)'),
+        'weekly': (week or (year and month and day), 'ISO hafta yılı ve hafta (IYYYWW) veya tam tarih'),
+        'daily': (year and month and day, 'yıl, ay ve gün (YYYYMMDD)'),
+    }
+    valid, required = rules[period]
+    if not valid:
+        raise serializers.ValidationError({'segments_config': f'Sıfırlama için {required} ekleyin.'})
 
 
 class SegmentConfigSerializer(serializers.Serializer):
@@ -84,7 +111,7 @@ class DocumentFormatListSerializer(serializers.ModelSerializer):
     def get_preview(self, obj):
         """Keep historical invalid segment data from hiding the format list."""
         try:
-            return obj.generate_preview()
+            return obj.generate_preview(user=getattr(self.context.get('request'), 'user', None))
         except (TypeError, ValueError, AttributeError):
             return None
 
@@ -122,7 +149,7 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.CharField(allow_null=True))
     def get_preview(self, obj):
         try:
-            return obj.generate_preview()
+            return obj.generate_preview(user=getattr(self.context.get('request'), 'user', None))
         except Exception:
             return None
 
@@ -151,10 +178,12 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
         return code
 
     def validate(self, attrs):
-        if self.instance and not {'segments_config', 'sequence_reset_period'} & attrs.keys():
+        if self.instance and attrs.get('status') != 'active' and not {'segments_config', 'sequence_reset_period'} & attrs.keys():
             return attrs
         segments = attrs.get('segments_config', getattr(self.instance, 'segments_config', []))
-        return validate_yearly_sequence(segments, attrs)
+        period = attrs.get('sequence_reset_period', getattr(self.instance, 'sequence_reset_period', 'never'))
+        validate_format_segments(segments, period)
+        return attrs
 
     def save(self, **kwargs):
         # A concurrent creator can reserve the code after the uniqueness check.
@@ -209,6 +238,12 @@ def validate_required_format_context(document_format, context_data):
     """Reject generation when a context segment has no value or configured default."""
     missing_keys = []
     for segment in document_format.segments_config:
+        if segment.get('type') == 'select':
+            config = segment['config']
+            key = config['key']
+            if context_data.get(key) not in [option['code'] for option in config['options']]:
+                raise serializers.ValidationError({'context_data': {key: 'Listeden geçerli bir seçenek belirleyin.'}})
+            continue
         if segment.get('type') != 'context':
             continue
         config = segment.get('config', {})

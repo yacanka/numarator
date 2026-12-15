@@ -142,8 +142,25 @@ async function run() {
     await modal.getByRole('button', { name: 'Kaydet' }).click()
     await p.getByText('Rapor sorumlusu', { exact: true }).waitFor()
 
+    await p.goto(app + '/formats/new')
+    await p.getByPlaceholder('INVOICE_2024').fill('SELECT_TEST')
+    await p.getByPlaceholder('Fatura Numarası').fill('Birim Belgesi')
+    await p.locator('.n-form-item').filter({ hasText: /^Durum/ }).locator('.n-base-selection').click()
+    await p.getByText('Aktif', { exact: true }).click()
+    for (const name of ['Seçim Listesi', 'Kullanıcı Kodu', 'Sequence']) {
+      await p.locator('.segment-palette-item').getByText(name, { exact: true }).click()
+    }
+    await p.getByRole('button', { name: 'Kaydet' }).click()
+    await p.waitForURL('**/formats/*/edit')
+    await p.getByRole('button', { name: 'Test Et' }).click()
+    await modal.locator('.n-base-selection').click()
+    await p.getByText('Muhasebe (MH)', { exact: true }).click()
+    await modal.getByRole('button', { name: '1 Numara Oluştur' }).click()
+    await modal.getByText('MHnative-regression0001', { exact: true }).waitFor()
+
     await p.setViewportSize({ width: 375, height: 812 })
     await p.goto(app + '/documents')
+    await p.getByText('MHnative-regression0001', { exact: true }).waitFor()
     await p.route('**/auth/logout/', r => r.abort('failed'))
     await p.getByRole('button', { name: 'Kullanıcı menüsü' }).focus()
     await p.keyboard.press('Enter')

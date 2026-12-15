@@ -120,10 +120,13 @@ class FormatLifecycleTests(TransactionTestCase):
             segments_config=[{'type': 'date', 'config': {'format': 'MM'}}, {'type': 'yearly_sequence'}],
         )
         with patch('django.utils.timezone.now', return_value=datetime(2026, 12, 31, 20, tzinfo=timezone.utc)):
-            self.fmt.get_generator().bulk_generate(5)
+            self.fmt.sequences.create(period_key='ALL', current_value=5)
         with patch('django.utils.timezone.now', return_value=datetime(2026, 12, 31, 21, tzinfo=timezone.utc)):
             migration.use_yearly_period(apps, SimpleNamespace(connection=connection))
+            unified = import_module('apps.formats.migrations.0003_single_sequence')
+            unified.unify_sequences(apps, SimpleNamespace(connection=connection))
             self.fmt.refresh_from_db()
+            self.assertEqual(self.fmt.segments_config, [{'type': 'sequence'}])
             other.refresh_from_db()
             self.assertEqual(self.fmt.sequence_reset_period, 'never')
             self.assertEqual(other.sequence_reset_period, 'never')
@@ -131,45 +134,52 @@ class FormatLifecycleTests(TransactionTestCase):
             self.assertEqual(self.fmt.get_generator().generate().document_number, '0006')
             self.assertEqual(self.fmt.sequences.get().period_key, 'ALL')
 
-    def test_yearly_segment_requires_a_year_on_create_update_and_copy(self):
-        yearly = {'type': 'yearly_sequence'}
+    def test_yearly_period_requires_a_year_on_create_update_and_copy(self):
+        yearly = {'type': 'sequence'}
         created = self.web.post('/api/v1/formats/', {
-            'name': 'Yearless', 'code': 'YEARLESS', 'segments_config': [yearly],
+            'name': 'Yearless', 'code': 'YEARLESS', 'sequence_reset_period': 'yearly', 'segments_config': [yearly],
         }, format='json')
         self.assertEqual(created.status_code, 400)
         self.assertIn('segments_config', created.data['error']['details'])
         for pattern in ('MM', 'DD', 'WW', 'Q'):
             with self.subTest(pattern=pattern):
-                result = self.web.patch(self.url, {'segments_config': [
+                result = self.web.patch(self.url, {'sequence_reset_period': 'yearly', 'segments_config': [
                     {'type': 'date', 'config': {'format': pattern}}, yearly,
                 ]}, format='json')
                 self.assertEqual(result.status_code, 400)
+        self.fmt.sequence_reset_period = 'yearly'
         self.fmt.segments_config = [yearly]
+        self.fmt.status = 'draft'
         self.fmt.save()
+        self.assertEqual(self.web.post(self.url + 'activate/').status_code, 400)
+        self.assertEqual(self.web.patch(self.url, {'status': 'active'}).status_code, 400)
         self.assertEqual(self.web.post(self.url + 'duplicate/').status_code, 400)
         self.assertEqual(DocumentFormat.objects.count(), 1)
 
-    def test_yearly_segment_accepts_all_year_patterns_and_rejects_conflicting_period(self):
+    def test_yearly_period_accepts_all_year_patterns_and_rejects_conflicting_period(self):
         for pattern in (None, 'YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM'):
             with self.subTest(pattern=pattern):
                 date = {'type': 'date'}
                 if pattern:
                     date['config'] = {'format': pattern}
-                result = self.web.patch(self.url, {'segments_config': [date, {'type': 'yearly_sequence'}]},
+                result = self.web.patch(self.url, {'segments_config': [date, {'type': 'sequence'}], 'sequence_reset_period': 'yearly'},
                                         format='json')
                 self.assertEqual(result.data['data']['sequence_reset_period'], 'yearly')
+        self.assertEqual(self.web.patch(self.url, {'segments_config': [
+            {'type': 'date'}, {'type': 'sequence'},
+        ]}, format='json').status_code, 200)
         conflict = self.web.patch(self.url, {'sequence_reset_period': 'monthly'}, format='json')
         self.assertEqual(conflict.status_code, 400)
-        self.assertIn('sequence_reset_period', conflict.data['error']['details'])
+        self.assertIn('segments_config', conflict.data['error']['details'])
 
     def test_switching_periods_resumes_after_previous_issues_in_both_directions(self):
         plain = [{'type': 'date'}, {'type': 'sequence'}]
-        yearly = [{'type': 'date'}, {'type': 'yearly_sequence'}]
+        yearly = [{'type': 'date'}, {'type': 'sequence'}]
         self.fmt.segments_config = plain
         self.fmt.save()
         with patch('django.utils.timezone.now', return_value=datetime(2026, 6, 1, tzinfo=timezone.utc)):
             self.fmt.get_generator().bulk_generate(5)
-            self.assertEqual(self.web.patch(self.url, {'segments_config': yearly}, format='json').status_code, 200)
+            self.assertEqual(self.web.patch(self.url, {'segments_config': yearly, 'sequence_reset_period': 'yearly'}, format='json').status_code, 200)
             batch = self.web.post(self.url + 'generate/', {'count': 5}, format='json')
             self.assertEqual(batch.status_code, 200)
             self.assertEqual([doc['sequence_value'] for doc in batch.data['data']], [6, 7, 8, 9, 10])
@@ -187,7 +197,7 @@ class FormatLifecycleTests(TransactionTestCase):
             self.fmt.get_generator().bulk_generate(5)
         with patch('django.utils.timezone.now', return_value=datetime(2026, 12, 31, 21, tzinfo=timezone.utc)):
             result = self.web.patch(self.url, {
-                'segments_config': [{'type': 'date'}, {'type': 'yearly_sequence'}],
+                'segments_config': [{'type': 'date'}, {'type': 'sequence'}], 'sequence_reset_period': 'yearly',
             }, format='json')
             self.assertEqual(result.status_code, 200)
             doc = self.web.post(self.url + 'generate/', {}, format='json')
@@ -197,20 +207,24 @@ class FormatLifecycleTests(TransactionTestCase):
         with patch('django.utils.timezone.now', return_value=datetime(2026, 6, 1, tzinfo=timezone.utc)):
             self.fmt.get_generator().generate()
             self.fmt.sequences.create(period_key='202606', current_value=10)
-            monthly = self.web.patch(self.url, {'sequence_reset_period': 'monthly'}, format='json')
+            monthly = self.web.patch(self.url, {
+                'sequence_reset_period': 'monthly', 'segments_config': [
+                    {'type': 'date', 'config': {'format': 'YYYYMM'}}, {'type': 'sequence'},
+                ],
+            }, format='json')
             self.assertEqual(monthly.data['data']['current_sequence'], 10)
             yearly = self.web.patch(self.url, {
-                'segments_config': [{'type': 'date'}, {'type': 'yearly_sequence'}],
+                'segments_config': [{'type': 'date'}, {'type': 'sequence'}], 'sequence_reset_period': 'yearly',
                 'sequence_start': 20,
             }, format='json')
             self.assertEqual(yearly.status_code, 200)
             doc = self.web.post(self.url + 'generate/', {}, format='json')
             self.assertEqual(doc.data['data']['document_number'], '20260020')
 
-    def test_yearly_segment_resets_at_local_new_year(self):
-        result = self.web.patch(self.url, {'segments_config': [
+    def test_yearly_period_resets_at_local_new_year(self):
+        result = self.web.patch(self.url, {'sequence_reset_period': 'yearly', 'segments_config': [
             {'type': 'date', 'config': {'format': 'YYYY'}},
-            {'type': 'yearly_sequence', 'config': {'padding': 4}},
+            {'type': 'sequence', 'config': {'padding': 4}},
         ]}, format='json')
         self.assertEqual(result.data['data']['sequence_reset_period'], 'yearly')
         for hour, expected in [(20, '20260001'), (21, '20270001')]:

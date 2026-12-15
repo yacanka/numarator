@@ -19,7 +19,7 @@ from .serializers import (
     FormatCategorySerializer,
     GenerateDocumentSerializer,
     validate_required_format_context,
-    validate_yearly_sequence,
+    validate_format_segments,
 )
 from .filters import DocumentFormatFilter
 from apps.documents.serializers import GeneratedDocumentSerializer
@@ -173,7 +173,7 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
         context_data = request.query_params.dict()
 
         try:
-            preview = fmt.generate_preview(context_data=context_data)
+            preview = fmt.generate_preview(context_data=context_data, user=request.user)
             return Response({'success': True, 'data': {'preview': preview}})
         except Exception as e:
             return Response(
@@ -184,6 +184,7 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='activate')
     def activate(self, request, pk=None):
         with self.locked_instance() as fmt:
+            validate_format_segments(fmt.segments_config, fmt.sequence_reset_period)
             fmt.status = 'active'
             fmt.save(update_fields=['status'])
         return Response({'success': True, 'message': 'Format activated'})
@@ -214,7 +215,7 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
             'created_by': request.user,
             'status': 'draft',
         }
-        validate_yearly_sequence(fmt.segments_config, copied_values)
+        validate_format_segments(fmt.segments_config, fmt.sequence_reset_period)
         for copy_number in count(1):
             suffix = '_COPY' if copy_number == 1 else f'_COPY_{copy_number}'
             code = f'{fmt.code[:code_limit - len(suffix)]}{suffix}'

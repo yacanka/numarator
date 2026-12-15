@@ -3,7 +3,7 @@
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import {
   NModal, NButton, NSpace, NText, NInput,
-  NForm, NFormItem, NInputNumber, NTag, NDivider,
+  NForm, NFormItem, NSelect, NInputNumber, NTag, NDivider,
   NIcon,
 } from 'naive-ui'
 import { CopyOutline, DownloadOutline, ListOutline } from '@vicons/ionicons5'
@@ -49,9 +49,14 @@ const contextKeys = computed(() => {
   const segments = props.format.segments_config ?? []
 
   return segments
-    .filter((segment) => segment.type === 'context')
+    .filter((segment) => segment.type === 'context' || segment.type === 'select')
     .map((segment) => ({
       key: String(segment.config?.key ?? ''),
+      label: segment.type === 'select' ? segment.label || segment.config.key : segment.config.key,
+      options: segment.type === 'select'
+        ? segment.config.options.map((item: { label: string; code: string }) => ({
+          value: item.code, label: `${item.label} (${item.code})`,
+        })) : null,
       default: String(segment.config?.default ?? ''),
       required: segment.config?.default === undefined,
     }))
@@ -60,9 +65,12 @@ const contextKeys = computed(() => {
 
 async function generate() {
   if (loading.value || !props.show) return
-  const missing = contextKeys.value.find(field => field.required && !contextData.value[field.key]?.trim())
+  const missing = contextKeys.value.find(field => {
+    const value = contextData.value[field.key]
+    return field.required && (typeof value !== 'string' || !value.trim())
+  })
   if (missing) {
-    message.error(missing.key + ' alanını doldurun.')
+    message.error(missing.label + ' alanını doldurun.')
     return
   }
   const requestVersion = ++generationVersion
@@ -160,9 +168,11 @@ function handleVisibilityChange(show: boolean) {
         <n-form-item
           v-for="ctx in contextKeys"
           :key="ctx.key"
-          :label="ctx.key"
+          :label="ctx.label"
         >
-          <n-input
+          <n-select v-if="ctx.options" v-model:value="contextData[ctx.key]" filterable
+            :options="ctx.options" placeholder="Seçin" />
+          <n-input v-else
             v-model:value="contextData[ctx.key]"
             :placeholder="ctx.default || ctx.key"
           />

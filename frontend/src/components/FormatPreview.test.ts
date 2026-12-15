@@ -78,10 +78,10 @@ test('draft sequence preview follows the format start value and reacts to change
   assert.equal(view.state.preview, '0250')
 })
 
-test('yearly sequence preview respects the configured start and padding', async context => {
+test('sequence preview respects the configured start and padding', async context => {
   const view = setup(context, {
     draft: true, sequenceStart: 75,
-    segments: [{ type: 'yearly_sequence', config: { padding: 6 }, order: 0 }],
+    segments: [{ type: 'sequence', config: { padding: 6 }, order: 0 }],
   })
   await flushPromises()
   assert.equal(view.state.preview, '000075')

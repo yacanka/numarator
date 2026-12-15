@@ -119,3 +119,20 @@ test('CSV neutralizes formula-leading numbers while leaving ordinary document nu
     assert.equal(await blob!.text(), `Document Number,Status,Generated At\n"${expected}","active","2026-11-07T12:00:00Z"`)
   }
 })
+
+test('select requires a choice and submits its code in the existing context', async context => {
+  const view = setup(context, async (_id?: string, data?: any) => {
+    assert.equal(data.context_data.unit, 'IK')
+    return document()
+  })
+  view.props.format = { ...format(), segments_config: [
+    { type: 'select', config: { key: 'unit', options: [{ label: 'İnsan Kaynakları', code: 'IK' }] } },
+  ] }
+  await flushPromises()
+  assert.equal(view.find('NSelect')!.props.options[0].value, 'IK')
+  await view.state.generate()
+  assert.equal(view.emitted.length, 0)
+  view.state.contextData = { unit: 'IK' }
+  await view.state.generate()
+  assert.equal(view.emitted.length, 1)
+})

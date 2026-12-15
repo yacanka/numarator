@@ -64,7 +64,7 @@ test('a delayed number cannot appear in another format', async context => {
 test('yearly sequences require a date segment containing a year before saving', async context => {
   for (const other of [[], [{ type: 'date', config: { format: 'MM' } }], [{ type: 'date', config: { format: null } }]]) {
     const view = setup(context)
-    view.first.resolve({ ...format(), segments_config: [{ type: 'yearly_sequence', config: {} }, ...other] })
+    view.first.resolve({ ...format(), sequence_reset_period: 'yearly', segments_config: [{ type: 'sequence', config: {} }, ...other] })
     await flushPromises()
     view.state.formRef = { validate: async () => {} }
     assert.equal(await view.state.validateBeforeSave(), false)
@@ -76,8 +76,8 @@ test('yearly sequences require a date segment containing a year before saving', 
 test('all supported year formats including the default satisfy the yearly rule', async context => {
   for (const date of [undefined, 'YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM']) {
     const view = setup(context)
-    view.first.resolve({ ...format(), segments_config: [
-      { type: 'yearly_sequence', config: {} }, { type: 'date', config: date ? { format: date } : {} },
+    view.first.resolve({ ...format(), sequence_reset_period: 'yearly', segments_config: [
+      { type: 'sequence', config: {} }, { type: 'date', config: date ? { format: date } : {} },
     ] })
     await flushPromises()
     view.state.formRef = { validate: async () => {} }

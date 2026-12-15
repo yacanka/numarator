@@ -123,6 +123,15 @@ curl --fail-with-body \
   https://numarator.example.com/api/private/v1/formats/ORDER/
 ```
 
+**Seçim listesi** alanları `required_context` içinde `type: "select"` ve
+`options` dizisiyle gelir. Her seçenekte `label` ve `code` bulunur. Örneğin
+`key` değeri `birim`, seçenek kodu `MH` ise önizleme ve üretim isteklerinde
+`{"context_data":{"birim":"MH"}}` gönderin. Eksik veya tanımsız kod reddedilir.
+
+**Kullanıcı Kodu** segmenti API anahtarının sahibinin kullanıcı adını aynen
+kullanır. İstekten değiştirilmez. Bu segment için `context_data` alanı gerekmez.
+Numaraya dahil olan kullanıcı adı, numarayı gören herkese görünür.
+
 Format cevabındaki `required_context`, üretim sırasında gönderilebilecek dinamik alanları belirtir:
 
 ```json

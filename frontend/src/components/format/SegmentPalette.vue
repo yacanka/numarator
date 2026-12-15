@@ -15,7 +15,8 @@ const segmentColors: Record<string, string> = {
   static: '#8c8c8c',
   date: '#1890ff',
   sequence: '#52c41a',
-  yearly_sequence: '#87d068',
+  select: '#0d9488',
+  user_code: '#6366f1',
   random: '#faad14',
   checksum: '#f5222d',
   context: '#722ed1',
@@ -26,7 +27,8 @@ const segmentEmojis: Record<string, string> = {
   static: '📝',
   date: '📅',
   sequence: '🔢',
-  yearly_sequence: '🔄',
+  select: '📋',
+  user_code: '👤',
   random: '🎲',
   checksum: '✅',
   context: '🏷️',
@@ -39,7 +41,7 @@ const segmentEmojis: Record<string, string> = {
     <n-gi v-for="seg in segmentTypes" :key="seg.type">
       <n-tooltip :delay="500">
         <template #trigger>
-          <div
+          <button type="button"
             class="segment-palette-item"
             :style="{ borderColor: segmentColors[seg.type] }"
             @click="emit('add', seg.type)"
@@ -48,7 +50,7 @@ const segmentEmojis: Record<string, string> = {
             <n-text style="font-size: 12px; text-align: center">
               {{ seg.label }}
             </n-text>
-          </div>
+          </button>
         </template>
         {{ seg.description }}
       </n-tooltip>
@@ -58,6 +60,8 @@ const segmentEmojis: Record<string, string> = {
 
 <style scoped>
 .segment-palette-item {
+  width: 100%;
+  font: inherit;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -44,17 +44,24 @@ const statusOptions = [
   { label: 'Kullanım Dışı', value: 'deprecated' },
 ]
 
-const hasYearlySequence = computed(() => segments.value.some(segment => segment.type === 'yearly_sequence'))
-const yearFormats = new Set(['YYYY', 'YY', 'YYYYMMDD', 'DDMMYYYY', 'YYYYMM'])
-const missingYear = computed(() => hasYearlySequence.value && !segments.value.some(segment => {
-  if (segment.type !== 'date') return false
-  const { format = 'YYYY' } = segment.config
-  return yearFormats.has(format)
-}))
-const yearHint = 'Yıllık sıra için yıl içeren bir tarih segmenti ekleyin. YYYY, YY, YYYYMMDD, DDMMYYYY veya YYYYMM seçebilirsiniz.'
-
-watch(hasYearlySequence, yearly => {
-  if (yearly) form.value.sequence_reset_period = 'yearly'
+const periodHint = computed(() => {
+  const period = form.value.sequence_reset_period || 'never'
+  if (period === 'never' || !segments.value.some(s => s.type === 'sequence')) return ''
+  const dates = new Set(segments.value.filter(s => s.type === 'date')
+    .map(({ config: { format = 'YYYY' } }) => format))
+  const full = dates.has('YYYYMMDD') || dates.has('DDMMYYYY')
+  const year = full || dates.has('YYYYMM') || dates.has('YYYY') || dates.has('YY')
+  const month = full || dates.has('YYYYMM') || dates.has('MM')
+  const day = full || dates.has('DD')
+  const week = dates.has('IYYYWW') || (dates.has('IYYY') && dates.has('WW'))
+  if (year && month && day) return ''
+  switch (period) {
+    case 'yearly': return year ? '' : 'Yıllık sıfırlama için yıl ekleyin (YYYY veya YY).'
+    case 'quarterly': return year && (month || dates.has('Q')) ? '' : 'Yıl ve çeyrek (YYYY + Q) veya yıl ve ay ekleyin.'
+    case 'monthly': return year && month ? '' : 'Yıl ve ay ekleyin (YYYYMM).'
+    case 'weekly': return week ? '' : 'ISO hafta yılı ve hafta (IYYYWW) veya tam tarih ekleyin.'
+    case 'daily': return 'Yıl, ay ve gün ekleyin (YYYYMMDD).'
+  }
 })
 
 const resetPeriodOptions = [
@@ -158,9 +165,14 @@ function sortSegments(items: SegmentConfig[]): SegmentConfig[] {
 }
 
 function addSegment(segmentType: string) {
+  const config = createDefaultSegmentConfig(segmentType)
+  if (segmentType === 'select') {
+    const used = new Set(segments.value.map(s => s.config.key))
+    for (let suffix = 2; used.has(config.key); suffix++) config.key = 'birim' + suffix
+  }
   segments.value.push({
     type: segmentType as SegmentType,
-    config: createDefaultSegmentConfig(segmentType),
+    config,
     order: segments.value.length,
     label: store.segmentTypes.find((segment) => segment.type === segmentType)?.label || segmentType,
   })
@@ -171,7 +183,8 @@ function createDefaultSegmentConfig(segmentType: string): Record<string, any> {
     static: { value: 'DOC' },
     date: { format: 'YYYY' },
     sequence: { padding: 4, start: 1, step: 1 },
-    yearly_sequence: { padding: 4 },
+    select: { key: 'birim', options: [{ label: 'İnsan Kaynakları', code: 'IK' }, { label: 'Muhasebe', code: 'MH' }] },
+    user_code: {},
     random: { length: 6, char_type: 'alphanumeric' },
     checksum: { algorithm: 'mod10' },
     context: { key: 'department', default: 'GEN' },
@@ -262,8 +275,13 @@ async function validateBeforeSave(): Promise<boolean> {
   }
 
   if (loadId !== latestFormatLoad) return false
-  if (missingYear.value) {
-    message.error(yearHint)
+  if (periodHint.value) {
+    message.error(periodHint.value)
+    return false
+  }
+  const keys = segments.value.filter(s => ['context', 'select'].includes(s.type)).map(s => s.config.key)
+  if (segments.value.some(s => s.type === 'select' && keys.indexOf(s.config.key) !== keys.lastIndexOf(s.config.key))) {
+    message.error('Her seçim listesine farklı bir anahtar verin.')
     return false
   }
   if (segments.value.length > 0) return true
@@ -293,7 +311,7 @@ async function handleGenerate() {
     return
   }
 
-  if (savedFormat.value.segments_config?.some(segment => segment.type === 'context')) {
+  if (savedFormat.value.segments_config?.some(segment => ['context', 'select'].includes(segment.type))) {
     showGenerateModal.value = true
     return
   }
@@ -425,7 +443,7 @@ function handleBack() {
               <n-divider>Sıra Numarası Ayarları</n-divider>
 
               <n-form-item label="Sıfırlama Periyodu">
-                <n-select v-model:value="form.sequence_reset_period" :options="resetPeriodOptions" :disabled="hasYearlySequence" />
+                <n-select v-model:value="form.sequence_reset_period" :options="resetPeriodOptions" />
               </n-form-item>
 
               <n-grid :cols="2" :x-gap="12">
@@ -457,14 +475,14 @@ function handleBack() {
         </n-gi>
 
         <n-gi span="3 l:2">
-          <format-preview :segments="segments" :draft="true" :sequence-start="form.sequence_start" :format-id="isEdit ? (route.params.id as string) : undefined" />
+          <format-preview :username="auth.user?.username" :segments="segments" :draft="true" :sequence-start="form.sequence_start" :format-id="isEdit ? (route.params.id as string) : undefined" />
 
           <n-card title="Segment Yapısı" size="small" style="margin-top: 16px">
             <template #header-extra>
               <n-text depth="3" style="font-size: 12px">Segmentleri oklarla sırala</n-text>
             </template>
 
-            <n-alert v-if="missingYear" type="warning" role="alert" style="margin-bottom: 12px">{{ yearHint }}</n-alert>
+            <n-alert v-if="periodHint" type="warning" role="alert" style="margin-bottom: 12px">{{ periodHint }}</n-alert>
             <div v-if="segments.length === 0" class="empty-segments">
               <n-text depth="3">← Sol panelden segment ekleyin</n-text>
             </div>
@@ -524,7 +542,8 @@ function getSegmentTagType(type: SegmentType): TagType {
     static: 'default',
     date: 'info',
     sequence: 'success',
-    yearly_sequence: 'success',
+    select: 'info',
+    user_code: 'success',
     random: 'warning',
     checksum: 'error',
     context: 'primary',
@@ -539,7 +558,8 @@ function getSegmentDescription(segment: SegmentConfig) {
     case 'static': return `"${config.value || ''}"`
     case 'date': return config.format || 'YYYY'
     case 'sequence': return `${config.padding || 4} basamak`
-    case 'yearly_sequence': return `${config.padding || 4} basamak / yıllık`
+    case 'select': return `${config.key} · ${config.options.length} seçenek`
+    case 'user_code': return 'Hesabın kullanıcı adı'
     case 'random': return `${config.length || 6} ${config.char_type || 'alphanumeric'}`
     case 'checksum': return config.algorithm || 'mod10'
     case 'context': return `key: ${config.key || ''}`
@@ -574,6 +594,11 @@ function getSegmentDescription(segment: SegmentConfig) {
   transition: all 0.2s;
 }
 
+@media (max-width: 720px) {
+  .segment-item { flex-wrap: wrap; }
+  .segment-info { min-width: 75%; }
+}
+
 .segment-item:hover {
   border-color: #1890ff;
   background: var(--app-surface-bg);
@@ -592,6 +617,8 @@ function getSegmentDescription(segment: SegmentConfig) {
   flex: 1;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .segment-enter-active,
