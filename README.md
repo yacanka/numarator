@@ -49,6 +49,8 @@ oluşturun. `localhost` bağlantıları başka bir bilgisayarda sunucunuza ulaş
 **Toplu İşlemler** menüsü numaraları liste sırasıyla kopyalar veya onayla durumlarını
 değiştirir. Bir kayıt değişmişse tüm güncelleme geri alınır ve liste yenilenir.
 
+[Geçmiş belge aktarımı ve hatalı numaralar için tasarım önerisi](docs/historical-documents.md)
+
 ## Windows'ta hızlı başlangıç
 
 **Numarator Manager**, Local ve native SQLite + HTTPS Prod profillerini
