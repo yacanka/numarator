@@ -6,9 +6,15 @@ import { document } from '../../test-support/fixtures.ts'
 function setup(context: any, count = 1, canWriteNumbers = true) {
   const records = Array.from({ length: count }, (_, index) => document(`document-${index + 1}`, `DOC-${index + 1}`))
   const documentsApi = {
+    async bulkStatus(rows: typeof records, status: string) {
+      const updated = records.filter(item => rows.some(row => row.id === item.id))
+      updated.forEach(item => { item.status = status })
+      return { data: { data: updated } }
+    },
     async getDocuments(filters: any) {
       const filtered = records.filter(item => !filters.status || item.status === filters.status)
       const offset = (filters.page - 1) * filters.page_size
+      if (offset > 0 && offset >= filtered.length) throw { response: { status: 404 } }
       return { data: { success: true, data: filtered.slice(offset, offset + filters.page_size).map(item => ({ ...item })),
         pagination: { count: filtered.length, total_pages: Math.max(1, Math.ceil(filtered.length / filters.page_size)),
           current_page: filters.page, page_size: filters.page_size, next: null, previous: null } } }
@@ -29,11 +35,62 @@ function setup(context: any, count = 1, canWriteNumbers = true) {
     '@/stores/formats': { useFormatsStore: () => ({
       formats: [], categories: [], fetchCategories: async () => {}, fetchAllFormats: async () => {},
     }) },
-  })
+  }, { navigator: { clipboard: { writeText: async (text: string) => copies.push(text) } } })
+  const copies: string[] = []
   const view = harness.mount('@/views/DocumentsView.vue')
   context.after(view.unmount)
-  return { ...view, documentsApi, records }
+  return { ...view, documentsApi, records, copies }
 }
+
+test('viewer can copy in list order but cannot submit, and selection resets between pages', async context => {
+  const { state, copies, records } = setup(context, 21, false)
+  await flushPromises()
+  state.selectedIds = [records[1].id, records[0].id]
+  await state.bulkAction('copy')
+  assert.deepEqual(copies, ['DOC-1\nDOC-2'])
+  await state.submitBulk()
+  assert.equal(records[0].status, 'active')
+  state.handlePageChange(2)
+  assert.equal(state.selectedIds.length, 0)
+})
+
+test('bulk changes move the final filtered page back and refresh after conflicts', async context => {
+  const { state, documentsApi, records } = setup(context, 22)
+  await flushPromises()
+  state.statusFilter = 'active'
+  await flushPromises()
+  state.handlePageChange(2)
+  await flushPromises()
+  state.selectedIds = records.slice(20).map(item => item.id)
+  await state.submitBulk()
+  assert.equal(state.pagination.page, 1)
+  assert.equal(state.pagination.itemCount, 20)
+  assert.equal(state.selectedIds.length, 0)
+  state.selectedIds = [records[0].id]
+  documentsApi.bulkStatus = async () => { records[0].status = 'expired'; throw { response: { status: 409 } } }
+  await state.submitBulk()
+  assert.equal(state.pagination.itemCount, 19)
+  assert.equal(state.selectedIds.length, 0)
+})
+
+test('a conflict that removes the last filtered page reloads a valid page', async context => {
+  const { state, documentsApi, records } = setup(context, 21)
+  await flushPromises()
+  state.statusFilter = 'active'
+  await flushPromises()
+  state.handlePageChange(2)
+  await flushPromises()
+  state.selectedIds = [records[20].id]
+  documentsApi.bulkStatus = async () => {
+    records[20].status = 'cancelled'
+    throw { response: { status: 409 } }
+  }
+  await state.submitBulk()
+  assert.equal(state.pagination.page, 1)
+  assert.equal(state.pagination.itemCount, 20)
+  assert.equal(state.documents.length, 20)
+  assert.equal(state.selectedIds.length, 0)
+})
 
 test('a concurrent cancellation refreshes the row after a stale status update', async context => {
   const view = setup(context)

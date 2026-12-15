@@ -80,18 +80,23 @@ class GeneratedDocument(models.Model):
         """Mark this document number as used."""
         self.change_status('used')
 
-    def change_status(self, new_status, reason='', *, expected_status=None):
-        """Change lifecycle status while keeping audit timestamps consistent."""
-        if new_status not in dict(self.STATUS_CHOICES):
+    @classmethod
+    def status_fields(cls, new_status, reason=''):
+        """Build consistent lifecycle fields for single and bulk writes."""
+        if new_status not in dict(cls.STATUS_CHOICES):
             raise ValueError(f'Unsupported document status: {new_status}')
         from django.utils import timezone
         now = timezone.now()
-        fields = {
+        return {
             'status': new_status,
             'used_at': now if new_status == 'used' else None,
             'cancelled_at': now if new_status == 'cancelled' else None,
             'cancellation_reason': reason if new_status == 'cancelled' else '',
         }
+
+    def change_status(self, new_status, reason='', *, expected_status=None):
+        """Change lifecycle status while keeping audit timestamps consistent."""
+        fields = self.status_fields(new_status, reason)
         previous = self.status if expected_status is None else expected_status
         if not GeneratedDocument.objects.filter(pk=self.pk, status=previous).update(**fields):
             from apps.core.exceptions import StatusConflict

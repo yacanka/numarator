@@ -40,6 +40,13 @@ export const documentsApi = {
       expected_status: expectedStatus,
     }),
 
+  bulkStatus: (rows: GeneratedDocument[], status: GeneratedDocument['status'], reason = '') =>
+    apiClient.patch<ApiResponse<GeneratedDocument[]>>('/documents/bulk-status/', {
+      documents: rows.map(row => ({ id: row.id, expected_status: row.status })),
+      status,
+      reason,
+    }),
+
   validateNumber: (number: string) =>
     apiClient.get<ApiResponse<any>>('/documents/validate/', { params: { number } }),
 

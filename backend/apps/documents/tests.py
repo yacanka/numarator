@@ -194,6 +194,58 @@ class GeneratedDocumentApiTests(TestCase):
         self.assertEqual(prior.cancellation_reason, 'Hatalı giriş')
         self.assertIsNone(prior.used_at)
 
+    def test_bulk_conflict_rolls_back_other_writes_and_preserves_timestamps(self):
+        other = GeneratedDocument.objects.create(
+            format=self.document_format, document_number='API-2', sequence_value=2,
+            generated_at=timezone.now(),
+        )
+        other.cancel('İlk iptal')
+        selected = [{'id': doc.pk, 'expected_status': 'active'} for doc in (self.document, other)]
+        url = '/api/v1/documents/bulk-status/'
+        payload = {'status': 'cancelled', 'documents': selected, 'reason': 'Toplu iptal'}
+        self.assertEqual(self.client.patch(url, payload, format='json').status_code, 409)
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.status, 'active')
+        selected[1]['expected_status'] = 'cancelled'
+        response = self.client.patch(url, payload, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['data']), 2)
+        self.assertEqual(GeneratedDocument.objects.get(pk=other.pk).cancelled_at, other.cancelled_at)
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.cancellation_reason, 'Toplu iptal')
+        self.assertIsNotNone(self.document.cancelled_at)
+
+    def test_full_page_bulk_transition_and_retry(self):
+        GeneratedDocument.objects.bulk_create([
+            GeneratedDocument(format=self.document_format, document_number=f'API-{i}',
+                              sequence_value=i, generated_at=timezone.now())
+            for i in range(2, 101)
+        ])
+        url = '/api/v1/documents/bulk-status/'
+        ids = list(GeneratedDocument.objects.values_list('pk', flat=True))
+        for previous in ('active', 'used'):
+            response = self.client.patch(url, {
+                'documents': [{'id': pk, 'expected_status': previous} for pk in ids],
+                'status': 'used',
+            }, format='json')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.data['data']), 100)
+        self.assertEqual(GeneratedDocument.objects.filter(status='used', used_at__isnull=False).count(), 100)
+
+    def test_bulk_validation_and_missing_documents(self):
+        row = {'id': self.document.pk, 'expected_status': 'active'}
+        for selection, status in [
+            ([], 400), ([row, row], 400), ([{'id': row['id']}], 400),
+            ([{**row, 'id': i} for i in range(1, 102)], 400),
+            ([row, {**row, 'id': row['id'] + 1}], 409),
+        ]:
+            response = self.client.patch('/api/v1/documents/bulk-status/', {
+                'documents': selection, 'status': 'used',
+            }, format='json')
+            self.assertEqual(response.status_code, status)
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.status, 'active')
+
     def test_legacy_validation_reports_lifecycle_validity(self):
         for document_status, expected_valid in [
             ('active', True), ('cancelled', False), ('used', False), ('expired', False),

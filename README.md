@@ -45,6 +45,10 @@ güvenli bir kanaldan paylaşın. Alıcı bağlantıya sahip olduğu için kayı
 ayrıca e-posta doğrulaması yapılmaz. Alıcının erişebildiği HTTPS adresinden davet
 oluşturun. `localhost` bağlantıları başka bir bilgisayarda sunucunuza ulaşmaz.
 
+**Belgeler** ekranında mevcut sayfadan en fazla 100 kayıt seçebilirsiniz.
+**Toplu İşlemler** menüsü numaraları liste sırasıyla kopyalar veya onayla durumlarını
+değiştirir. Bir kayıt değişmişse tüm güncelleme geri alınır ve liste yenilenir.
+
 ## Windows'ta hızlı başlangıç
 
 **Numarator Manager**, Local ve native SQLite + HTTPS Prod profillerini

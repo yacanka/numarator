@@ -4,7 +4,7 @@ import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace,
-  NStatistic, NText, useMessage, type DataTableColumns,
+  NStatistic, NText, NCheckbox, NModal, NDropdown, useMessage, type DataTableColumns,
 } from 'naive-ui'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
 import { useFormatPages } from '@/composables/useFormatPages'
@@ -27,6 +27,17 @@ const statusFilter = ref('all')
 const formatFilter = ref<string | null>(normalizeFormatId(route.query.format_id))
 const categoryFilter = ref<number | null>(null)
 const updatingStatusIds = ref<string[]>([])
+const selectedIds = ref<Array<string | number>>([])
+const selected = computed(() => documents.value.filter(row => selectedIds.value.includes(row.id)))
+const bulkOpen = ref(false)
+const saving = ref(false)
+const bulkStatus = ref<GeneratedDocument['status']>('used')
+const reason = ref('')
+const busy = computed(() => saving.value || loading.value || updatingStatusIds.value.length > 0)
+const actions = computed(() => [
+  { label: 'Numaraları kopyala', key: 'copy' },
+  ...(auth.canWriteNumbers ? [{ label: 'Durumu değiştir', key: 'status' }] : []),
+])
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0 })
 let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined
 let latestFetchId = 0
@@ -54,6 +65,7 @@ const categoryOptions = computed(() =>
 )
 
 const columns: DataTableColumns<GeneratedDocument> = [
+  { type: 'selection', disabled: () => busy.value },
   { title: 'Numara', key: 'document_number', render: renderDocumentNumber },
   { title: 'Format', key: 'format_name', render: renderFormat },
   { title: 'Durum', key: 'status', render: renderStatus },
@@ -69,6 +81,9 @@ onMounted(async () => {
 })
 
 watch(searchQuery, () => {
+  resetSelection()
+  latestFetchId++
+  loading.value = true
   pagination.value.page = 1
   clearSearchDebounce()
   searchDebounceTimer = setTimeout(fetchDocuments, SEARCH_DEBOUNCE_MS)
@@ -109,7 +124,8 @@ function buildFilters(): DocumentFilters {
   }
 }
 
-async function fetchDocuments() {
+async function fetchDocuments(): Promise<void> {
+  resetSelection()
   clearSearchDebounce()
   const fetchId = ++latestFetchId
   loading.value = true
@@ -120,6 +136,11 @@ async function fetchDocuments() {
     pagination.value.itemCount = response.data.pagination.count
   } catch (err: any) {
     if (fetchId !== latestFetchId) return
+    // A concurrent update can remove the filtered page entirely.
+    if (err.response?.status === 404 && pagination.value.page > 1) {
+      pagination.value.page = 1
+      return fetchDocuments()
+    }
     message.error(err.response?.data?.error?.message || 'Belge numaraları alınamadı')
   } finally {
     if (fetchId === latestFetchId) loading.value = false
@@ -157,7 +178,7 @@ function renderStatus(row: GeneratedDocument) {
     value: row.status,
     options: documentStatusOptions,
     size: 'small',
-    disabled: isStatusUpdating(row.id),
+    disabled: saving.value || loading.value || isStatusUpdating(row.id),
     loading: isStatusUpdating(row.id),
     style: 'width: 140px',
     onUpdateValue: (value) => handleStatusChange(row, value),
@@ -173,7 +194,7 @@ function isStatusUpdating(id: string) {
 }
 
 async function handleStatusChange(row: GeneratedDocument, nextStatus: GeneratedDocument['status']) {
-  if (!auth.canWriteNumbers || row.status === nextStatus || isStatusUpdating(row.id)) return
+  if (!auth.canWriteNumbers || saving.value || row.status === nextStatus || isStatusUpdating(row.id)) return
   updatingStatusIds.value = [...updatingStatusIds.value, row.id]
   try {
     const response = await documentsApi.updateStatus(row.id, nextStatus, '', row.status)
@@ -203,10 +224,53 @@ function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
   documents.value[index] = updatedDocument
 }
 
+function resetSelection() {
+  selectedIds.value = []
+  bulkOpen.value = false
+}
+
 function statusLabel(status: GeneratedDocument['status']) {
   return documentStatusOptions.find(option => option.value === status)?.label
 }
 
+function toggleRow(id: string, checked: boolean) {
+  selectedIds.value = checked ? [...selectedIds.value, id] : selectedIds.value.filter(key => key !== id)
+}
+
+async function bulkAction(key: string) {
+  if (busy.value || !selected.value.length) return
+  if (key === 'copy') {
+    const numbers = selected.value.map(row => row.document_number)
+    try {
+      await navigator.clipboard.writeText(numbers.join('\n'))
+      message.success(`${numbers.length} numara kopyalandı.`)
+    } catch {
+      message.error('Panoya erişilemedi. Tarayıcı iznini kontrol edin.')
+    }
+    return
+  }
+  if (!auth.canWriteNumbers) return
+  reason.value = ''
+  bulkStatus.value = 'used'
+  bulkOpen.value = true
+}
+
+async function submitBulk() {
+  if (busy.value || !auth.canWriteNumbers || !selected.value.length) return
+  saving.value = true
+  try {
+    const result = await documentsApi.bulkStatus(selected.value, bulkStatus.value,
+      bulkStatus.value === 'cancelled' ? reason.value.trim() : '')
+    result.data.data.forEach(applyDocumentUpdate)
+    await fetchDocuments()
+    message.success('Seçilen belgelerin durumu güncellendi.')
+  } catch (err: any) {
+    message.error(err.response?.data?.error?.message || 'Durumlar güncellenemedi. Listeyi yenileyin.')
+    if (err.response?.status === 409) await fetchDocuments()
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
@@ -247,22 +311,34 @@ function statusLabel(status: GeneratedDocument['status']) {
           placeholder="Format seçin"
           style="width: 280px"
         />
-        <n-button :loading="loading" @click="fetchDocuments">Yenile</n-button>
+        <div class="actions">
+          <n-button :disabled="saving" :loading="loading" @click="fetchDocuments">Yenile</n-button>
+          <n-dropdown trigger="click" :options="actions" :disabled="busy || !selected.length" @select="bulkAction">
+            <n-button type="primary" :disabled="busy || !selected.length">Toplu İşlemler ({{ selected.length }})</n-button>
+          </n-dropdown>
+        </div>
       </div>
     </n-card>
 
     <n-spin v-if="narrow" :show="loading">
       <n-empty v-if="!loading && !documents.length" description="Belge bulunamadı" />
       <n-space vertical>
+        <n-checkbox v-if="documents.length" :checked="selected.length === documents.length"
+          :indeterminate="selected.length > 0 && selected.length < documents.length" :disabled="busy"
+          @update:checked="selectedIds = $event ? documents.map(row => row.id) : []">
+          Sayfadakileri seç
+        </n-checkbox>
         <n-card v-for="row in documents" :key="row.id" size="small" class="document-card">
-          <strong class="number">{{ row.document_number }}</strong>
+          <n-checkbox :checked="selectedIds.includes(row.id)" :disabled="busy" @update:checked="toggleRow(row.id, $event)">
+            <strong class="number">{{ row.document_number }}</strong>
+          </n-checkbox>
           <div>{{ row.format_code }} · {{ row.format_name }}</div>
           <div>Sıra {{ row.sequence_value }} · {{ row.generated_by_username }}</div>
           <div>{{ renderDate(row) }}</div>
           <n-select
             v-if="auth.canWriteNumbers"
             :aria-label="row.document_number + ' durumu'" :value="row.status"
-            :options="documentStatusOptions" :disabled="isStatusUpdating(row.id)"
+            :options="documentStatusOptions" :disabled="saving || loading || isStatusUpdating(row.id)"
             :loading="isStatusUpdating(row.id)" style="margin-top: 12px"
             @update:value="handleStatusChange(row, $event)"
           />
@@ -276,6 +352,8 @@ function statusLabel(status: GeneratedDocument['status']) {
     <n-card v-else>
       <n-data-table
         remote
+        v-model:checked-row-keys="selectedIds"
+        :row-key="row => row.id"
         :columns="columns"
         :data="documents"
         :loading="loading"
@@ -290,10 +368,24 @@ function statusLabel(status: GeneratedDocument['status']) {
         }"
       />
     </n-card>
+    <n-modal v-model:show="bulkOpen" preset="card" title="Toplu durum değişikliği"
+      style="width: min(440px, calc(100vw - 32px))" :closable="!saving" :mask-closable="!saving" :close-on-esc="!saving">
+      <n-space vertical>
+        <n-select v-model:value="bulkStatus" :options="documentStatusOptions" :disabled="saving" aria-label="Yeni durum" />
+        <n-input v-if="bulkStatus === 'cancelled'" v-model:value="reason" type="textarea" :maxlength="500"
+          placeholder="İptal gerekçesi (isteğe bağlı)" :disabled="saving" />
+        <div>{{ selected.length }} belgenin durumu “{{ statusLabel(bulkStatus) }}” olacak.</div>
+        <n-space justify="end">
+          <n-button :disabled="saving" @click="bulkOpen = false">Vazgeç</n-button>
+          <n-button type="primary" :loading="saving" @click="submitBulk">Onayla</n-button>
+        </n-space>
+      </n-space>
+    </n-modal>
   </div>
 </template>
 
 <style scoped>
+.actions { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .document-card { overflow-wrap: anywhere; }
 .number { font: 600 16px monospace; white-space: pre-wrap; }
 </style>

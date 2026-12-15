@@ -2,9 +2,11 @@
 import logging
 from rest_framework import viewsets, status
 from apps.core.permissions import NumberAccess
+from apps.core.exceptions import StatusConflict
+from django.db import transaction
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from datetime import timedelta
 
@@ -13,6 +15,7 @@ from .models import GeneratedDocument
 from .serializers import (
     GeneratedDocumentSerializer,
     CancelDocumentSerializer,
+    BulkStatusSerializer,
     DocumentStatusUpdateSerializer,
     DocumentNumberValidationSerializer,
     DocumentStatsSerializer,
@@ -96,6 +99,30 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         )
         data = self.get_serializer(doc).data
         return Response({'success': True, 'data': data})
+
+    @extend_schema(request=BulkStatusSerializer, responses=GeneratedDocumentSerializer(many=True))
+    @action(detail=False, methods=['patch'], url_path='bulk-status', pagination_class=None, filter_backends=[])
+    @transaction.atomic
+    def bulk_status(self, request):
+        """Apply all requested changes or roll back the entire selection."""
+        serializer = BulkStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        expected = {item['id']: item['expected_status'] for item in values['documents']}
+        target = values['status']
+        # A conditional write also protects SQLite. Leave existing target timestamps intact.
+        changes = Q(pk__in=[])
+        for previous in set(expected.values()) - {target}:
+            ids = [pk for pk, state in expected.items() if state == previous]
+            changes |= Q(pk__in=ids, status=previous)
+        fields = GeneratedDocument.status_fields(target, values.get('reason', ''))
+        count = self.get_queryset().filter(changes).update(**fields)
+        if count != sum(state != target for state in expected.values()):
+            raise StatusConflict()
+        result = list(self.get_queryset().filter(pk__in=expected))
+        if len(result) != len(expected) or any(doc.status != target for doc in result):
+            raise StatusConflict()
+        return Response({'success': True, 'data': self.get_serializer(result, many=True).data})
 
     @extend_schema(parameters=[OpenApiParameter('number', str, OpenApiParameter.PATH)])
     @action(detail=False, methods=['get'], url_path='validate/(?P<number>[^/.]+)')

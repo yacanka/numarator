@@ -38,6 +38,22 @@ class DocumentNumberValidationSerializer(serializers.Serializer):
     number = serializers.CharField(max_length=200, trim_whitespace=False)
 
 
+class SelectedDocumentSerializer(serializers.Serializer):
+    id = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+    expected_status = serializers.ChoiceField(choices=GeneratedDocument.STATUS_CHOICES)
+
+
+class BulkStatusSerializer(serializers.Serializer):
+    documents = SelectedDocumentSerializer(many=True, min_length=1, max_length=100)
+    status = serializers.ChoiceField(choices=GeneratedDocument.STATUS_CHOICES)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+    def validate_documents(self, documents):
+        if len({item['id'] for item in documents}) != len(documents):
+            raise serializers.ValidationError('Aynı belge birden fazla kez seçilemez.')
+        return documents
+
+
 class DocumentStatsSerializer(serializers.Serializer):
     total_generated = serializers.IntegerField()
     active_count = serializers.IntegerField()

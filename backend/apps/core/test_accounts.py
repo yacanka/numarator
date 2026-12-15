@@ -62,7 +62,7 @@ class AccountTests(TestCase):
             self.assertEqual(self.client.get('/api/v1/auth/me/').data['data']['role'], role)
             for url in ('documents/', 'documents/stats/', 'formats/', 'categories/'):
                 self.assertEqual(self.client.get('/api/v1/' + url).status_code, 200)
-            for url, allowed_response in (('documents/1/status/', 404),):
+            for url, allowed_response in (('documents/1/status/', 404), ('documents/bulk-status/', 400)):
                 response = self.client.patch('/api/v1/' + url, {}, format='json')
                 self.assertEqual(response.status_code, 403 if role == Role.VIEWER else allowed_response)
             response = self.client.post('/api/v1/formats/00000000-0000-0000-0000-000000000001/generate/')
