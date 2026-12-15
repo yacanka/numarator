@@ -10,12 +10,14 @@ import { documentsApi, type DocumentFilters } from '@/api/documents'
 import { useFormatPages } from '@/composables/useFormatPages'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useFormatsStore } from '@/stores/formats'
+import { useAuthStore } from '@/stores/auth'
 import type { GeneratedDocument } from '@/types'
 
 const narrow = useNarrowScreen()
 const route = useRoute()
 const message = useMessage()
 const formatsStore = useFormatsStore()
+const auth = useAuthStore()
 const SEARCH_DEBOUNCE_MS = 300
 
 const documents = ref<GeneratedDocument[]>([])
@@ -150,6 +152,7 @@ function renderFormat(row: GeneratedDocument) {
 }
 
 function renderStatus(row: GeneratedDocument) {
+  if (!auth.canWriteNumbers) return statusLabel(row.status)
   return h(NSelect, {
     value: row.status,
     options: documentStatusOptions,
@@ -170,7 +173,7 @@ function isStatusUpdating(id: string) {
 }
 
 async function handleStatusChange(row: GeneratedDocument, nextStatus: GeneratedDocument['status']) {
-  if (row.status === nextStatus || isStatusUpdating(row.id)) return
+  if (!auth.canWriteNumbers || row.status === nextStatus || isStatusUpdating(row.id)) return
   updatingStatusIds.value = [...updatingStatusIds.value, row.id]
   try {
     const response = await documentsApi.updateStatus(row.id, nextStatus, '', row.status)
@@ -198,6 +201,10 @@ function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
   }
 
   documents.value[index] = updatedDocument
+}
+
+function statusLabel(status: GeneratedDocument['status']) {
+  return documentStatusOptions.find(option => option.value === status)?.label
 }
 
 </script>
@@ -253,11 +260,13 @@ function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
           <div>Sıra {{ row.sequence_value }} · {{ row.generated_by_username }}</div>
           <div>{{ renderDate(row) }}</div>
           <n-select
+            v-if="auth.canWriteNumbers"
             :aria-label="row.document_number + ' durumu'" :value="row.status"
             :options="documentStatusOptions" :disabled="isStatusUpdating(row.id)"
             :loading="isStatusUpdating(row.id)" style="margin-top: 12px"
             @update:value="handleStatusChange(row, $event)"
           />
+          <div v-else>{{ statusLabel(row.status) }}</div>
         </n-card>
         <n-pagination v-if="pagination.itemCount > pagination.pageSize"
           :page="pagination.page" :page-size="pagination.pageSize" :item-count="pagination.itemCount"

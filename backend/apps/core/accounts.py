@@ -1,0 +1,236 @@
+"""Interactive account management and one-time registration."""
+import hashlib
+import secrets
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as PasswordError
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from rest_framework import generics, serializers
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
+
+from .auth_urls import AuthSuccessSerializer, CurrentUserSerializer, enforce_csrf
+from .models import Invitation, Role, UserRole
+
+User = get_user_model()
+INVALID_INVITATION = 'Davet bağlantısı geçersiz veya süresi dolmuş.'
+
+
+class AccountSerializer(CurrentUserSerializer):
+    class Meta(CurrentUserSerializer.Meta):
+        fields = [*CurrentUserSerializer.Meta.fields, 'is_active', 'last_login']
+
+
+class AccountUpdateSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(choices=Role.choices, required=False)
+    is_active = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise ValidationError('Rol veya hesap durumu seçin.')
+        return attrs
+
+
+def require_role_access(actor, role):
+    if role == Role.ADMIN and not actor.is_superuser:
+        raise PermissionDenied('Yönetici rolünü yalnızca süper yönetici yönetebilir.')
+
+
+@extend_schema_view(get=extend_schema(parameters=[OpenApiParameter('search', str)]))
+class AccountList(generics.ListAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = AccountSerializer
+    queryset = User.objects.select_related('app_role').order_by('username', 'pk')
+
+    def get_queryset(self):
+        users = super().get_queryset()
+        term = self.request.query_params.get('search', '').strip()
+        if not term:
+            return users
+        return users.filter(
+            Q(username__icontains=term) | Q(email__icontains=term) |
+            Q(first_name__icontains=term) | Q(last_name__icontains=term)
+        )
+
+
+class AccountDetail(APIView):
+    permission_classes = [IsAdminUser]
+
+    @extend_schema(request=AccountUpdateSerializer, responses=AccountSerializer)
+    @transaction.atomic
+    def patch(self, request, pk):
+        account = get_object_or_404(User.objects.select_for_update(), pk=pk)
+        if account.pk == request.user.pk or account.is_superuser:
+            raise PermissionDenied('Bu hesap değiştirilemez.')
+        if account.is_staff:
+            require_role_access(request.user, Role.ADMIN)
+
+        serializer = AccountUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        was_staff = account.is_staff
+        if 'role' in values:
+            role = values['role']
+            require_role_access(request.user, role)
+            account.is_staff = role == Role.ADMIN
+            UserRole.objects.update_or_create(
+                user=account, defaults={'role': Role.VIEWER if account.is_staff else role},
+            )
+        account.is_active = values.get('is_active', account.is_active)
+        account.save(update_fields=['is_active', 'is_staff'])
+        if was_staff and (not account.is_staff or not account.is_active):
+            Invitation.objects.filter(
+                created_by=account, accepted_at=None, revoked_at=None,
+            ).update(revoked_at=timezone.now())
+        return Response({'success': True, 'data': AccountSerializer(account).data})
+
+
+class InvitationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Invitation
+        fields = ['id', 'email', 'role', 'created_at', 'expires_at', 'revoked_at', 'accepted_at']
+        read_only_fields = fields
+
+
+class InviteRequest(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    role = serializers.ChoiceField(choices=Role.choices, default=Role.VIEWER)
+
+    def validate_email(self, value):
+        email = value.lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise ValidationError('Bu e-posta adresi zaten kayıtlı.')
+        return email
+
+
+class CreatedInvitation(InvitationSerializer):
+    token = serializers.CharField(read_only=True)
+
+    class Meta(InvitationSerializer.Meta):
+        fields = [*InvitationSerializer.Meta.fields, 'token']
+
+
+def token_digest(token):
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+class InvitationList(generics.ListAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = InvitationSerializer
+    queryset = Invitation.objects.all()
+
+    @extend_schema(request=InviteRequest, responses={201: CreatedInvitation})
+    def post(self, request):
+        serializer = InviteRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        require_role_access(request.user, values['role'])
+        token = secrets.token_urlsafe(32)
+        now = timezone.now()
+        try:
+            with transaction.atomic():
+                Invitation.objects.filter(
+                    email=values['email'], accepted_at=None, revoked_at=None, expires_at__lte=now,
+                ).update(revoked_at=now)
+                invitation = Invitation.objects.create(
+                    **values, token_hash=token_digest(token), created_by=request.user,
+                    expires_at=now + timedelta(hours=48),
+                )
+        except IntegrityError:
+            if not Invitation.objects.filter(email=values['email'], accepted_at=None, revoked_at=None).exists():
+                raise
+            raise ValidationError('Bu adres için bekleyen bir davet var.') from None
+        data = {**InvitationSerializer(invitation).data, 'token': token}
+        return Response({'success': True, 'data': data}, status=201, headers={'Cache-Control': 'no-store'})
+
+
+class RevokeInvitation(APIView):
+    permission_classes = [IsAdminUser]
+
+    @extend_schema(request=None, responses=AuthSuccessSerializer)
+    def post(self, request, pk):
+        invitation = get_object_or_404(Invitation, pk=pk)
+        require_role_access(request.user, invitation.role)
+        updated = Invitation.objects.filter(
+            pk=pk, accepted_at=None, revoked_at=None, expires_at__gt=timezone.now(),
+        ).update(revoked_at=timezone.now())
+        if not updated:
+            raise ValidationError('Davet artık beklemede değil.')
+        return Response({'success': True})
+
+
+class RegistrationSerializer(serializers.Serializer):
+    token = serializers.CharField(write_only=True, max_length=100)
+    username = serializers.CharField(max_length=150)
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=1024)
+
+    def validate_username(self, value):
+        return User._meta.get_field('username').clean(User.normalize_username(value), None)
+
+
+class RegistrationThrottle(AnonRateThrottle):
+    scope = 'register'
+
+
+class Register(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [RegistrationThrottle]
+
+    @extend_schema(request=RegistrationSerializer, responses={201: AuthSuccessSerializer})
+    def post(self, request):
+        enforce_csrf(request)
+        serializer = RegistrationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        invitation = Invitation.objects.filter(
+            token_hash=token_digest(values.pop('token')), accepted_at=None,
+            revoked_at=None, expires_at__gt=timezone.now(),
+        ).first()
+        if not invitation:
+            raise ValidationError(INVALID_INVITATION)
+        password = values.pop('password')
+        account = User(**values, email=invitation.email, is_staff=invitation.role == Role.ADMIN)
+        try:
+            validate_password(password, user=account)
+        except PasswordError as error:
+            raise ValidationError({'password': error.messages}) from error
+        account.set_password(password)
+        try:
+            self.accept(invitation, account)
+        except IntegrityError:
+            if not User.objects.filter(username=account.username).exists():
+                raise
+            raise ValidationError('Bu kullanıcı adı zaten kayıtlı.') from None
+        return Response({'success': True}, status=201, headers={'Cache-Control': 'no-store'})
+
+    @staticmethod
+    @transaction.atomic
+    def accept(invitation, account):
+        # Claim with a single conditional write even on SQLite, where row locks are unavailable.
+        now = timezone.now()
+        claimed = Invitation.objects.filter(
+            pk=invitation.pk, revoked_at=None, accepted_at=None, expires_at__gt=now,
+        ).update(accepted_at=now)
+        if not claimed:
+            raise ValidationError(INVALID_INVITATION)
+        issuer = invitation.created_by
+        if not issuer or not issuer.is_active or not issuer.is_staff:
+            raise ValidationError(INVALID_INVITATION)
+        require_role_access(issuer, invitation.role)
+        if User.objects.filter(email__iexact=account.email).exists():
+            raise ValidationError('Bu e-posta adresi zaten kayıtlı.')
+        account.save(force_insert=True)
+        if not account.is_staff:
+            UserRole.objects.create(user=account, role=invitation.role)

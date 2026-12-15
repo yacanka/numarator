@@ -17,6 +17,6 @@ def frontend(request):
 
 # Explicitly mirror the browser router. Unknown/API/media paths keep real 404s.
 urlpatterns = [*api_patterns, re_path(
-    r'^(?:login|formats(?:/new|/[0-9a-fA-F-]{36}/edit)?|documents|settings(?:/api-keys)?)?/?$',
+    r'^(?:login|register|formats(?:/new|/[0-9a-fA-F-]{36}/edit)?|documents|settings(?:/(?:api-keys|users))?)?/?$',
     frontend,
 )]

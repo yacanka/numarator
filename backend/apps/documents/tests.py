@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from apps.core.models import Role, UserRole
 from django.test import TestCase
 from django.utils import timezone
 from django.core.management import call_command
@@ -55,6 +56,7 @@ class GeneratedDocumentApiTests(TestCase):
         from rest_framework.test import APIClient
 
         self.user = get_user_model().objects.create_user('apiuser', password='secret')
+        UserRole.objects.create(user=self.user, role=Role.OPERATOR)
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.document_format = DocumentFormat.objects.create(

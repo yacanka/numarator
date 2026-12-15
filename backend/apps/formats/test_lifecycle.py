@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
+from apps.core.models import Role, UserRole
 from django.db import connection, connections
 from django.test import TransactionTestCase, override_settings
 from rest_framework.test import APIClient
@@ -21,6 +22,7 @@ from .models import DocumentFormat
 class FormatLifecycleTests(TransactionTestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user('operator')
+        UserRole.objects.create(user=self.user, role=Role.FORMAT_MANAGER)
         self.web = APIClient()
         self.web.force_authenticate(self.user)
         self.fmt = DocumentFormat.objects.create(

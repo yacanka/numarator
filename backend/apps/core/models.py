@@ -1,5 +1,6 @@
 # apps/core/models.py
 import uuid
+from django.conf import settings
 from django.db import models
 
 
@@ -34,3 +35,36 @@ class SoftDeleteModel(TimeStampedModel):
 
     class Meta:
         abstract = True
+
+
+class Role(models.TextChoices):
+    VIEWER = 'viewer', 'İzleyici'
+    OPERATOR = 'operator', 'Operatör'
+    FORMAT_MANAGER = 'format_manager', 'Format yöneticisi'
+    ADMIN = 'admin', 'Yönetici'
+
+
+class UserRole(models.Model):
+    """Only non-staff privileges are stored here. Django owns staff access."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='app_role')
+    role = models.CharField(max_length=20, choices=Role.choices[:-1], default=Role.VIEWER)
+
+
+class Invitation(TimeStampedModel):
+    email = models.EmailField()
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.VIEWER)
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['email'], condition=models.Q(accepted_at=None, revoked_at=None),
+                name='one_pending_invitation_per_email',
+            ),
+        ]

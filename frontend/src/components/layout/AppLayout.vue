@@ -10,7 +10,7 @@ import {
 import {
   GridOutline, DocumentTextOutline, SettingsOutline,
   BarChartOutline, LogOutOutline, PersonOutline,
-  ChevronDownOutline, KeyOutline,
+  ChevronDownOutline, KeyOutline, PeopleOutline,
 } from '@vicons/ionicons5'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useAuthStore } from '@/stores/auth'
@@ -45,6 +45,10 @@ const menuOptions = computed(() => [
     icon: () => h(NIcon, null, { default: () => h(DocumentTextOutline) }),
   },
   ...(authStore.isAdmin ? [{
+    label: 'Kullanıcılar',
+    key: '/settings/users',
+    icon: () => h(NIcon, null, { default: () => h(PeopleOutline) }),
+  }, {
     label: 'API Anahtarları',
     key: '/settings/api-keys',
     icon: () => h(NIcon, null, { default: () => h(KeyOutline) }),

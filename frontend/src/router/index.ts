@@ -6,6 +6,12 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: '/register',
+      name: 'Register',
+      component: () => import('@/views/RegisterView.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/login',
       name: 'Login',
       component: () => import('@/views/LoginView.vue'),
@@ -32,19 +38,25 @@ const router = createRouter({
           path: 'formats/new',
           name: 'FormatNew',
           component: () => import('@/views/FormatBuilderView.vue'),
-          meta: { title: 'Yeni Format' },
+          meta: { title: 'Yeni Format', requiresFormatManager: true },
         },
         {
           path: 'formats/:id/edit',
           name: 'FormatEdit',
           component: () => import('@/views/FormatBuilderView.vue'),
-          meta: { title: 'Format Düzenle' },
+          meta: { title: 'Format Düzenle', requiresFormatManager: true },
         },
         {
           path: 'documents',
           name: 'Documents',
           component: () => import('@/views/DocumentsView.vue'),
           meta: { title: 'Belgeler' },
+        },
+        {
+          path: 'settings/users',
+          name: 'Users',
+          component: () => import('@/views/UsersView.vue'),
+          meta: { title: 'Kullanıcılar', requiresAdmin: true },
         },
         {
           path: 'settings/api-keys',
@@ -64,6 +76,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
+  if (to.name === 'Register') return
   const authStore = useAuthStore()
 
   if (!authStore.user) {
@@ -81,6 +94,7 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     return { name: 'Dashboard' }
   }
+  if (to.meta.requiresFormatManager && !authStore.canManageFormats) return { name: 'Formats' }
 })
 
 export default router

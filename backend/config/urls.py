@@ -2,6 +2,7 @@
 from django.contrib import admin
 from django.urls import path, include
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+from apps.core import accounts
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -10,6 +11,11 @@ urlpatterns = [
     path('api/v1/', include('apps.formats.urls')),
     path('api/v1/', include('apps.documents.urls')),
     path('api/v1/auth/', include('apps.core.auth_urls')),
+    path('api/v1/auth/register/', accounts.Register.as_view(), name='register'),
+    path('api/v1/users/', accounts.AccountList.as_view(), name='users'),
+    path('api/v1/users/<int:pk>/', accounts.AccountDetail.as_view(), name='user_detail'),
+    path('api/v1/invitations/', accounts.InvitationList.as_view(), name='invitations'),
+    path('api/v1/invitations/<uuid:pk>/revoke/', accounts.RevokeInvitation.as_view(), name='revoke_invitation'),
     path('api/v1/integrations/', include('apps.integrations.urls')),
     path('api/private/v1/', include('apps.integrations.private_urls')),
 ]

@@ -3,7 +3,8 @@ from contextlib import contextmanager
 from itertools import count
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import viewsets, status, permissions
+from rest_framework import viewsets, status
+from apps.core.permissions import FormatAccess
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db.models import Count, Q
@@ -28,7 +29,7 @@ from apps.core.throttles import GenerateRateThrottle
 class FormatCategoryViewSet(viewsets.ModelViewSet):
     queryset = FormatCategory.objects.all()
     serializer_class = FormatCategorySerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [FormatAccess]
 
     def list(self, request, *args, **kwargs):
         """Return categories with the standard API response envelope."""
@@ -60,7 +61,7 @@ class FormatCategoryViewSet(viewsets.ModelViewSet):
 
 
 class DocumentFormatViewSet(viewsets.ModelViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [FormatAccess]
     filter_backends = [DjangoFilterBackend]
     filterset_class = DocumentFormatFilter
 

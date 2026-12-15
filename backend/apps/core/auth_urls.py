@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.middleware.csrf import CsrfViewMiddleware, get_token
 from django.urls import path
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import serializers, status
@@ -13,17 +14,22 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, Toke
 from drf_spectacular.utils import extend_schema, extend_schema_field
 
 from apps.core.throttles import TokenObtainRateThrottle, TokenRefreshRateThrottle
+from .permissions import user_role
 
 
 class CurrentUserSerializer(serializers.ModelSerializer):
     """Serialize authenticated user profile fields exposed to the frontend."""
 
     username = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
+
+    def get_role(self, user) -> str:
+        return user_role(user)
 
     class Meta:
         model = get_user_model()
-        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_staff']
-        read_only_fields = ['id', 'username', 'is_staff']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_staff', 'is_superuser', 'role']
+        read_only_fields = ['id', 'username', 'is_staff', 'is_superuser', 'role']
         extra_kwargs = {
             'email': {'required': True, 'allow_blank': False},
             'first_name': {'required': False, 'allow_blank': True},
@@ -115,6 +121,7 @@ class CookieTokenObtainPairView(APIView):
         enforce_csrf(request)
         serializer = TokenObtainPairSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
+        get_user_model().objects.filter(pk=serializer.user.pk).update(last_login=timezone.now())
         response = Response({'success': True}, status=status.HTTP_200_OK)
         set_auth_cookies(response, serializer.validated_data['access'], serializer.validated_data['refresh'])
         return response
@@ -174,7 +181,11 @@ class CurrentUserView(APIView):
         """Update editable profile fields without allowing username changes."""
         serializer = CurrentUserSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        # Only write profile fields, preserving concurrent staff and account-status changes.
+        for field, value in serializer.validated_data.items():
+            setattr(request.user, field, value)
+        if serializer.validated_data:
+            request.user.save(update_fields=list(serializer.validated_data))
         return Response({'success': True, 'data': serializer.data})
 
 

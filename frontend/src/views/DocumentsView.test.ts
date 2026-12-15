@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
 import { document } from '../../test-support/fixtures.ts'
 
-function setup(context: any, count = 1) {
+function setup(context: any, count = 1, canWriteNumbers = true) {
   const records = Array.from({ length: count }, (_, index) => document(`document-${index + 1}`, `DOC-${index + 1}`))
   const documentsApi = {
     async getDocuments(filters: any) {
@@ -20,6 +20,7 @@ function setup(context: any, count = 1) {
     },
   }
   const harness = createVueHarness({
+    '@/stores/auth': { useAuthStore: () => ({ canWriteNumbers }) },
     'vue-router': { useRoute: () => ({ query: {} }) },
     '@/api/formats': { formatsApi: { getFormats: async () => ({
       data: { data: [], pagination: { count: 0, total_pages: 1 } },

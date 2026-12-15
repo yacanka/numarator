@@ -15,12 +15,14 @@ import {
 } from '@vicons/ionicons5'
 import { batchSize, useFormatPages } from '@/composables/useFormatPages'
 import { useFormatsStore } from '@/stores/formats'
+import { useAuthStore } from '@/stores/auth'
 import type { DocumentFormat } from '@/types'
 import GenerateModal from '@/components/document/GenerateModal.vue'
 
 const router = useRouter()
 const message = useMessage()
 const store = useFormatsStore()
+const auth = useAuthStore()
 
 const searchQuery = ref('')
 const allFilterValue = 'all'
@@ -210,6 +212,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
         </n-text>
       </div>
       <n-button
+        v-if="auth.canManageFormats"
         type="primary"
         @click="router.push('/formats/new')"
       >
@@ -280,6 +283,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
                   </n-space>
 
                   <n-dropdown
+                    v-if="auth.canManageFormats"
                     :options="getFormatActions(format)"
                     @select="(key: string) => handleFormatAction(key, format)"
                     trigger="click"
@@ -320,6 +324,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
               <!-- Actions -->
               <n-space style="margin-top: 12px">
                 <n-button
+                  v-if="auth.canWriteNumbers"
                   size="small"
                   type="primary"
                   :disabled="format.status !== 'active' || generateModalLoading"
@@ -330,6 +335,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
                   Oluştur
                 </n-button>
                 <n-button
+                  v-if="auth.canManageFormats"
                   size="small"
                   @click="router.push(`/formats/${format.id}/edit`)"
                 >
@@ -351,6 +357,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
       >
         <template #extra>
           <n-button
+            v-if="auth.canManageFormats"
             type="primary"
             @click="router.push('/formats/new')"
           >

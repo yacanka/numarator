@@ -1,3 +1,5 @@
+export type Role = 'viewer' | 'operator' | 'format_manager' | 'admin'
+
 export interface User {
   id: number
   username: string
@@ -5,6 +7,8 @@ export interface User {
   first_name: string
   last_name: string
   is_staff: boolean
+  is_superuser: boolean
+  role: Role
 }
 
 export interface UserProfileUpdate {

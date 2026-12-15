@@ -10,6 +10,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => sessionReady.value)
   const isAdmin = computed(() => user.value?.is_staff === true)
+  const canManageFormats = computed(() => isAdmin.value || user.value?.role === 'format_manager')
+  const canWriteNumbers = computed(() => canManageFormats.value || user.value?.role === 'operator')
   const fullName = computed(() => {
     if (!user.value) return ''
     return `${user.value.first_name} ${user.value.last_name}`.trim() || user.value.username
@@ -43,5 +45,6 @@ export const useAuthStore = defineStore('auth', () => {
     sessionReady.value = false
   }
 
-  return { user, isAuthenticated, isAdmin, fullName, login, logout, clearSession, fetchUser, updateProfile }
+  return { user, isAuthenticated, isAdmin, canManageFormats, canWriteNumbers,
+    fullName, login, logout, clearSession, fetchUser, updateProfile }
 })

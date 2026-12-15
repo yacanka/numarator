@@ -156,6 +156,7 @@ REST_FRAMEWORK = {
         'private_generate': '1000/minute',
         'token_obtain': '20/minute',
         'token_refresh': '30/minute',
+        'register': '20/minute',
     },
     'EXCEPTION_HANDLER': 'apps.core.exceptions.custom_exception_handler',
 }

@@ -1,6 +1,7 @@
 # apps/documents/views.py
 import logging
-from rest_framework import viewsets, status, permissions
+from rest_framework import viewsets, status
+from apps.core.permissions import NumberAccess
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db.models import Count
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [NumberAccess]
     serializer_class = GeneratedDocumentSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_class = GeneratedDocumentFilter

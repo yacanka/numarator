@@ -20,6 +20,31 @@ Django 5.2 LTS geçişi, mevcut kurulumlar ve offline paketlerin yenilenmesi iç
 
 [13 Aralık 2026 sürüm notları ve yükseltme adımları](docs/release-2026-12-13.md)
 
+## Kullanıcılar ve belge işlemleri
+
+Güncellemede `core.0001_initial` migration’ını uygulayın ve arayüzü yeniden derleyin.
+Native Windows kurulumunda önce yedek alın, servisi durdurun ve `start-prod.bat --prepare`
+çalıştırın. Geliştirmede `python launcher.py dev --migrate` kullanılabilir.
+
+| Rol | Yetkiler |
+|---|---|
+| İzleyici | Dashboard, formatlar, belgeler, numara doğrulama ve kopyalama |
+| Operatör | İzleyici yetkileri, numara üretme ve durum değiştirme |
+| Format yöneticisi | Operatör yetkileri, format ve kategori yönetimi |
+| Yönetici | Format yöneticisi yetkileri, kullanıcılar, davetler ve kendi API anahtarları |
+
+Rolü olmayan standart hesaplar **izleyici** olarak başlar. Mevcut standart hesapların
+yazma yetkisini güncelleme sonrasında kontrol edin. Yönetici erişimi Django
+`is_staff` alanını kullanır. Yalnızca süper yönetici yönetici rolünü verebilir veya
+geri alabilir. Rol düşürmek aktif hesapların API anahtarlarını iptal etmez.
+Hesabı pasifleştirmek bu hesabın anahtarlarıyla erişimi de durdurur.
+
+**Kullanıcılar → Kullanıcı davet et** ile e-posta ve rol seçin. Tek kullanımlık
+bağlantı 48 saat geçerlidir ve yalnızca oluşturulurken gösterilir. Bağlantıyı
+güvenli bir kanaldan paylaşın. Alıcı bağlantıya sahip olduğu için kayıt olabilir,
+ayrıca e-posta doğrulaması yapılmaz. Alıcının erişebildiği HTTPS adresinden davet
+oluşturun. `localhost` bağlantıları başka bir bilgisayarda sunucunuza ulaşmaz.
+
 ## Windows'ta hızlı başlangıç
 
 **Numarator Manager**, Local ve native SQLite + HTTPS Prod profillerini

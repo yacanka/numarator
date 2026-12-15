@@ -5,6 +5,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from apps.core.models import Role, UserRole
 from django.db import IntegrityError, OperationalError, close_old_connections, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from redis.exceptions import ConnectionError as RedisConnectionError, LockNotOwnedError
@@ -168,6 +169,7 @@ class DocumentFormatApiTests(TestCase):
         from rest_framework.test import APIClient
 
         self.user = get_user_model().objects.create_user('apiuser', password='secret')
+        UserRole.objects.create(user=self.user, role=Role.FORMAT_MANAGER)
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.format = DocumentFormat.objects.create(

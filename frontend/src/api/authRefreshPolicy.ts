@@ -1,6 +1,6 @@
 // src/api/authRefreshPolicy.ts
 
-const AUTHENTICATION_ENDPOINTS = ['/auth/token/', '/auth/token/refresh/', '/auth/logout/']
+const AUTHENTICATION_ENDPOINTS = ['/auth/token/', '/auth/token/refresh/', '/auth/logout/', '/auth/register/']
 
 export type RetriableRequest = {
   url?: string
