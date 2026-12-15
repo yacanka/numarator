@@ -25,6 +25,20 @@ async function run() {
     await p.getByRole('button', { name: 'Login' }).click()
     await p.getByText('Toplam Format', { exact: true }).waitFor()
 
+    await p.goto(app + '/settings/api-keys')
+    await p.getByRole('button', { name: 'Yeni API Anahtarı' }).click()
+    const modal = p.locator('.n-modal.n-card')
+    await modal.getByPlaceholder('Örn. AW Center Local').waitFor()
+    for (const width of [1366, 375]) {
+      await p.setViewportSize({ width, height: 650 })
+      const size = await modal.evaluate(el => [el.offsetWidth, el.scrollWidth])
+      assert.ok(size[0] <= Math.min(520, width - 32) && size[1] <= size[0], 'Modal width ' + size)
+    }
+    await modal.getByRole('button', { name: 'Vazgeç' }).click()
+    await p.setViewportSize({ width: 1366, height: 830 })
+    await p.goto(app + '/')
+    await p.getByText('Toplam Format', { exact: true }).waitFor()
+
     await p.route('**/api/v1/documents/stats/', r => r.fulfill({
       status: 503, json: { success: false, error: { message: 'Service unavailable' } },
     }))

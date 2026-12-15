@@ -417,7 +417,7 @@ class HTTPSIntegrationTests(unittest.TestCase):
                 [sys.executable, 'manage.py', 'shell', '-c',
                  "import os, json; from django.contrib.auth import get_user_model; "
                  "from apps.formats.models import DocumentFormat; "
-                 "user = get_user_model().objects.create_user('native-regression', password=os.environ['TEST_PASSWORD']); "
+                 "user = get_user_model().objects.create_user('native-regression', is_staff=True, password=os.environ['TEST_PASSWORD']); "
                  "print(json.dumps([str(DocumentFormat.objects.create(code=code, name=code, status='active', "
                  "created_by=user, segments_config=[{'type':'static','order':1,'config':{'value':code}}, "
                  "{'type':'sequence','order':2,'config':{'padding':4}}]).id) for code in ('FIRST','SECOND')]))"],

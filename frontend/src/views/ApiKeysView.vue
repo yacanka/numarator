@@ -223,7 +223,8 @@ onMounted(() => {
       </n-space>
     </n-spin>
 
-    <n-modal v-model:show="showCreate" preset="card" title="Yeni API Anahtarı" class="key-modal"
+    <n-modal v-model:show="showCreate" preset="card" title="Yeni API Anahtarı"
+      style="width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto"
       :closable="!creating" :mask-closable="false" :close-on-esc="!creating">
       <n-form ref="formRef" :model="form" :rules="rules" :disabled="creating" @submit.prevent="createKey">
         <n-form-item label="Anahtar adı" path="name">
@@ -267,7 +268,8 @@ onMounted(() => {
       </n-form>
     </n-modal>
 
-    <n-modal :show="!!newKey" preset="card" title="API anahtarı oluşturuldu" class="key-modal"
+    <n-modal :show="!!newKey" preset="card" title="API anahtarı oluşturuldu"
+      style="width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto"
       :closable="false" :mask-closable="false" :close-on-esc="false">
       <n-space vertical size="large">
         <n-alert type="warning" title="Bu anahtar yalnızca bir kez gösterilir">
@@ -295,7 +297,6 @@ onMounted(() => {
 .key-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 12px 0 0; }
 .key-dates dt { opacity: 0.65; font-size: 12px; }
 .key-dates dd { margin: 4px 0 0; }
-.key-modal { width: min(640px, calc(100vw - 32px)); }
 .modal-actions { margin-top: 24px; }
 .form-alert { margin-top: 16px; }
 </style>
