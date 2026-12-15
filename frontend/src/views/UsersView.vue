@@ -4,19 +4,23 @@ import {
   NAlert, NButton, NCard, NEmpty, NForm, NFormItem, NInput, NModal, NPagination,
   NPopconfirm, NSelect, NSpace, NSpin, NTab, NTabs, NTag, NText, useMessage,
 } from 'naive-ui'
-import { accountsApi, type Account, type Invitation } from '@/api/accounts'
+import { accountsApi, type Account, type Invitation, type RoleCatalog } from '@/api/accounts'
+import RoleManager from '@/components/RoleManager.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { Role } from '@/types'
 
 const auth = useAuthStore()
 const message = useMessage()
-const labels: Record<Role, string> = {
-  viewer: 'İzleyici', operator: 'Operatör', format_manager: 'Format yöneticisi', admin: 'Yönetici',
+const catalog = ref<RoleCatalog>({ roles: [], grants: {}, requires: {} })
+const roleOptions = computed(() => [
+  ...catalog.value.roles.map(role => ({ value: role.code, label: role.name })),
+  ...(auth.user?.is_superuser ? [{ value: 'admin', label: 'Yönetici' }] : []),
+])
+function roleLabel(code: Role) {
+  if (code === 'admin') return 'Yönetici'
+  return catalog.value.roles.find(role => role.code === code)?.name ?? 'Kaldırılmış rol'
 }
-const roleOptions = computed(() => (Object.keys(labels) as Role[])
-  .filter(role => role !== 'admin' || auth.user?.is_superuser)
-  .map(value => ({ value, label: labels[value] })))
-const tab = ref<'users' | 'invites'>('users')
+const tab = ref<'users' | 'invites' | 'roles'>('users')
 const query = ref('')
 const users = ref<Account[]>([])
 const invites = ref<Invitation[]>([])
@@ -54,16 +58,21 @@ async function load(target = 1) {
   failure.value = ''
   loading.value = true
   try {
+    const roles = await accountsApi.roles()
+    if (id !== requestId) return
+    catalog.value = roles.data.data
     if (tab.value === 'users') {
       const { data } = await accountsApi.users(target, query.value.trim())
       if (id !== requestId) return
       users.value = data.data
       pages.value = data.pagination.total_pages
-    } else {
+    } else if (tab.value === 'invites') {
       const { data } = await accountsApi.invitations(target)
       if (id !== requestId) return
       invites.value = data.data
       pages.value = data.pagination.total_pages
+    } else {
+      pages.value = 1
     }
     page.value = target
   } catch (err: any) {
@@ -77,7 +86,7 @@ onMounted(() => load())
 
 function openInvite() {
   email.value = ''
-  role.value = 'viewer'
+  role.value = catalog.value.roles.find(item => item.is_default)!.code
   link.value = ''
   inviteOpen.value = true
 }
@@ -153,12 +162,13 @@ function revoke(id: string) {
         <h1>Kullanıcılar</h1>
         <n-text depth="3">Hesapları, erişim yetkilerini ve davetleri yönetin.</n-text>
       </div>
-      <n-button type="primary" @click="openInvite">Kullanıcı davet et</n-button>
+      <n-button type="primary" :disabled="saving || loading || !catalog.roles.length" @click="openInvite">Kullanıcı davet et</n-button>
     </n-space>
     <n-card>
       <n-tabs :value="tab" @update:value="value => { tab = value; load() }">
         <n-tab name="users">Kullanıcılar</n-tab>
         <n-tab name="invites">Davetler</n-tab>
+        <n-tab name="roles">Roller ve Yetkiler</n-tab>
       </n-tabs>
       <form class="filter-row" @submit.prevent="load()">
         <template v-if="tab === 'users'">
@@ -178,17 +188,17 @@ function revoke(id: string) {
               <div>{{ user.first_name }} {{ user.last_name }}</div>
               <n-text depth="3">{{ user.email }}</n-text>
             </div>
-            <div>{{ user.is_superuser ? 'Süper yönetici' : labels[user.role] }}</div>
+            <div>{{ user.is_superuser ? 'Süper yönetici' : roleLabel(user.role) }}</div>
             <div><n-tag size="small" :type="user.is_active ? 'success' : 'default'">{{ user.is_active ? 'Aktif' : 'Pasif' }}</n-tag></div>
             <div><n-text depth="3">Son giriş</n-text><br />{{ formatDate(user.last_login) }}</div>
             <div><n-button v-if="canEdit(user)" size="small" @click="edit(user)">Düzenle</n-button></div>
           </div>
         </template>
-        <template v-else>
+        <template v-else-if="tab === 'invites'">
           <n-empty v-if="!invites.length && !loading" description="Henüz davet yok" />
           <div v-for="item in invites" :key="item.id" class="entry">
             <strong>{{ item.email }}</strong>
-            <div>{{ labels[item.role] }}</div>
+            <div>{{ roleLabel(item.role) }}</div>
             <div><n-tag size="small">{{ inviteState(item) }}</n-tag></div>
             <div><n-text depth="3">Son geçerlilik</n-text><br />{{ formatDate(item.expires_at) }}</div>
             <div>
@@ -200,6 +210,7 @@ function revoke(id: string) {
             </div>
           </div>
         </template>
+        <role-manager v-else :catalog="catalog" @changed="load()" />
         <n-pagination v-if="pages > 1" :page="page" :page-count="pages" :page-slot="5" @update:page="load" />
       </n-spin>
     </n-card>

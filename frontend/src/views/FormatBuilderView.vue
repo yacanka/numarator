@@ -8,6 +8,7 @@ import {
   NIcon, NSpin, NAlert, NInputNumber, useMessage,
 } from 'naive-ui'
 import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
+import { useAuthStore } from '@/stores/auth'
 import { useFormatsStore } from '@/stores/formats'
 import GenerateModal from '@/components/document/GenerateModal.vue'
 import SegmentPalette from '@/components/format/SegmentPalette.vue'
@@ -19,6 +20,7 @@ const router = useRouter()
 const route = useRoute()
 const message = useMessage()
 const store = useFormatsStore()
+const auth = useAuthStore()
 
 const isEdit = computed(() => Boolean(route.params.id))
 const loading = ref(false)
@@ -241,6 +243,7 @@ async function handleSave() {
   try {
     if (!(await validateBeforeSave()) || loadId !== latestFormatLoad) return
     const data = { ...form.value, segments_config: segments.value }
+    if (!auth.can('formats.activate')) delete data.status
     await saveFormat(data, loadId)
   } catch (err: any) {
     if (loadId === latestFormatLoad) message.error(err.response?.data?.error?.message || 'Kaydetme hatası')
@@ -280,7 +283,7 @@ async function saveFormat(data: Partial<DocumentFormat>, loadId: number) {
   const created = await store.createFormat(data)
   if (loadId !== latestFormatLoad) return
   message.success('Format oluşturuldu')
-  router.replace(`/formats/${created.id}/edit`)
+  router.replace(auth.can('formats.edit') ? `/formats/${created.id}/edit` : '/formats')
 }
 
 async function handleGenerate() {
@@ -337,7 +340,7 @@ function handleBack() {
         </n-space>
 
         <n-space>
-          <n-button :loading="generating" :disabled="!savedFormat" secondary @click="handleGenerate">
+          <n-button v-if="auth.can('numbers.generate')" :loading="generating" :disabled="!savedFormat" secondary @click="handleGenerate">
             <template #icon><n-icon :component="PlayOutline" /></template>
             Test Et
           </n-button>
@@ -398,7 +401,7 @@ function handleBack() {
                     clearable
                     placeholder="Kategori seçin"
                   />
-                  <n-space :wrap="false">
+                  <n-space v-if="auth.can('categories.manage')" :wrap="false">
                     <n-input
                       v-model:value="newCategoryName"
                       placeholder="Yeni kategori adı"
@@ -416,7 +419,7 @@ function handleBack() {
               </n-form-item>
 
               <n-form-item label="Durum">
-                <n-select v-model:value="form.status" :options="statusOptions" />
+                <n-select v-model:value="form.status" :disabled="!auth.can('formats.activate')" :options="statusOptions" />
               </n-form-item>
 
               <n-divider>Sıra Numarası Ayarları</n-divider>
@@ -509,7 +512,7 @@ function handleBack() {
         @cancel="closeSegmentEditor"
       />
     </n-modal>
-    <generate-modal v-if="savedFormat && showGenerateModal" v-model:show="showGenerateModal" :format="savedFormat" />
+    <generate-modal :can-view-documents="auth.can('documents.view')" v-if="savedFormat && showGenerateModal" v-model:show="showGenerateModal" :format="savedFormat" />
   </div>
 </template>
 

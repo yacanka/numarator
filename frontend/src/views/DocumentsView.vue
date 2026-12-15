@@ -24,7 +24,7 @@ const documents = ref<GeneratedDocument[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
 const statusFilter = ref('all')
-const formatFilter = ref<string | null>(normalizeFormatId(route.query.format_id))
+const formatFilter = ref<string | null>(auth.can('formats.view') ? normalizeFormatId(route.query.format_id) : null)
 const categoryFilter = ref<number | null>(null)
 const updatingStatusIds = ref<string[]>([])
 const selectedIds = ref<Array<string | number>>([])
@@ -36,7 +36,7 @@ const reason = ref('')
 const busy = computed(() => saving.value || loading.value || updatingStatusIds.value.length > 0)
 const actions = computed(() => [
   { label: 'Numaraları kopyala', key: 'copy' },
-  ...(auth.canWriteNumbers ? [{ label: 'Durumu değiştir', key: 'status' }] : []),
+  ...(allowedStatuses.value.length ? [{ label: 'Durumu değiştir', key: 'status' }] : []),
 ])
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0 })
 let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined
@@ -53,6 +53,16 @@ const statusOptions = [
   { label: 'Tümü', value: 'all' },
   ...documentStatusOptions,
 ]
+
+function maySetStatus(status: string) {
+  return auth.can(status === 'cancelled' ? 'numbers.cancel' : 'numbers.status')
+}
+
+const allowedStatuses = computed(() => documentStatusOptions.filter(item => maySetStatus(item.value)))
+
+function rowStatusOptions(row: GeneratedDocument) {
+  return documentStatusOptions.filter(item => item.value === row.status || maySetStatus(item.value))
+}
 
 const { items: choices, remote, load, batch, loading: choicesLoading, search, openFormatMenu, scrollFormats } =
   useFormatPages(true, () => message.error('Format listesi alınamadı'))
@@ -75,8 +85,10 @@ const columns: DataTableColumns<GeneratedDocument> = [
 ]
 
 onMounted(async () => {
-  formatsStore.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
-  load()
+  if (auth.can('categories.view')) {
+    formatsStore.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
+  }
+  if (auth.can('formats.view')) load()
   await fetchDocuments()
 })
 
@@ -95,7 +107,7 @@ watch([statusFilter, formatFilter, categoryFilter], () => {
 })
 
 watch(() => route.query.format_id, (formatId) => {
-  formatFilter.value = normalizeFormatId(formatId)
+  formatFilter.value = auth.can('formats.view') ? normalizeFormatId(formatId) : null
 })
 
 onBeforeUnmount(() => {
@@ -173,10 +185,10 @@ function renderFormat(row: GeneratedDocument) {
 }
 
 function renderStatus(row: GeneratedDocument) {
-  if (!auth.canWriteNumbers) return statusLabel(row.status)
+  if (!allowedStatuses.value.length) return statusLabel(row.status)
   return h(NSelect, {
     value: row.status,
-    options: documentStatusOptions,
+    options: rowStatusOptions(row),
     size: 'small',
     disabled: saving.value || loading.value || isStatusUpdating(row.id),
     loading: isStatusUpdating(row.id),
@@ -194,7 +206,7 @@ function isStatusUpdating(id: string) {
 }
 
 async function handleStatusChange(row: GeneratedDocument, nextStatus: GeneratedDocument['status']) {
-  if (!auth.canWriteNumbers || saving.value || row.status === nextStatus || isStatusUpdating(row.id)) return
+  if (!maySetStatus(nextStatus) || saving.value || row.status === nextStatus || isStatusUpdating(row.id)) return
   updatingStatusIds.value = [...updatingStatusIds.value, row.id]
   try {
     const response = await documentsApi.updateStatus(row.id, nextStatus, '', row.status)
@@ -249,14 +261,14 @@ async function bulkAction(key: string) {
     }
     return
   }
-  if (!auth.canWriteNumbers) return
+  if (!allowedStatuses.value.length) return
   reason.value = ''
-  bulkStatus.value = 'used'
+  bulkStatus.value = maySetStatus('used') ? 'used' : 'cancelled'
   bulkOpen.value = true
 }
 
 async function submitBulk() {
-  if (busy.value || !auth.canWriteNumbers || !selected.value.length) return
+  if (busy.value || !maySetStatus(bulkStatus.value) || !selected.value.length) return
   saving.value = true
   try {
     const result = await documentsApi.bulkStatus(selected.value, bulkStatus.value,
@@ -290,6 +302,7 @@ async function submitBulk() {
         <n-input v-model:value="searchQuery" clearable placeholder="Numara ara..." style="width: 240px" />
         <n-select v-model:value="statusFilter" :options="statusOptions" style="width: 160px" />
         <n-select
+          v-if="auth.can('categories.view')"
           v-model:value="categoryFilter"
           :options="categoryOptions"
           clearable
@@ -298,6 +311,7 @@ async function submitBulk() {
           style="width: 240px"
         />
         <n-select
+          v-if="auth.can('formats.view')"
           v-model:value="formatFilter"
           :options="formatOptions"
           :remote="remote"
@@ -336,9 +350,9 @@ async function submitBulk() {
           <div>Sıra {{ row.sequence_value }} · {{ row.generated_by_username }}</div>
           <div>{{ renderDate(row) }}</div>
           <n-select
-            v-if="auth.canWriteNumbers"
+            v-if="allowedStatuses.length"
             :aria-label="row.document_number + ' durumu'" :value="row.status"
-            :options="documentStatusOptions" :disabled="saving || loading || isStatusUpdating(row.id)"
+            :options="rowStatusOptions(row)" :disabled="saving || loading || isStatusUpdating(row.id)"
             :loading="isStatusUpdating(row.id)" style="margin-top: 12px"
             @update:value="handleStatusChange(row, $event)"
           />
@@ -371,7 +385,7 @@ async function submitBulk() {
     <n-modal v-model:show="bulkOpen" preset="card" title="Toplu durum değişikliği"
       style="width: min(440px, calc(100vw - 32px))" :closable="!saving" :mask-closable="!saving" :close-on-esc="!saving">
       <n-space vertical>
-        <n-select v-model:value="bulkStatus" :options="documentStatusOptions" :disabled="saving" aria-label="Yeni durum" />
+        <n-select v-model:value="bulkStatus" :options="allowedStatuses" :disabled="saving" aria-label="Yeni durum" />
         <n-input v-if="bulkStatus === 'cancelled'" v-model:value="reason" type="textarea" :maxlength="500"
           placeholder="İptal gerekçesi (isteğe bağlı)" :disabled="saving" />
         <div>{{ selected.length }} belgenin durumu “{{ statusLabel(bulkStatus) }}” olacak.</div>

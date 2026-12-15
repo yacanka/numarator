@@ -15,6 +15,7 @@ import { useMessage } from 'naive-ui'
 const props = defineProps<{
   format: DocumentFormat
   show: boolean
+  canViewDocuments?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -207,7 +208,7 @@ function handleVisibilityChange(show: boolean) {
           <template #icon><n-icon :component="DownloadOutline" /></template>
           CSV İndir
         </n-button>
-        <n-button size="small" @click="openDocumentsPage">
+        <n-button v-if="canViewDocuments" size="small" @click="openDocumentsPage">
           <template #icon><n-icon :component="ListOutline" /></template>
           Belgelerde Göster
         </n-button>

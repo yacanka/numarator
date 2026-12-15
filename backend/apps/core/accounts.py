@@ -19,7 +19,8 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from .auth_urls import AuthSuccessSerializer, CurrentUserSerializer, enforce_csrf
-from .models import Invitation, Role, UserRole
+from .models import AccessRole, Invitation, Role, UserRole
+from .permissions import default_role
 
 User = get_user_model()
 INVALID_INVITATION = 'Davet bağlantısı geçersiz veya süresi dolmuş.'
@@ -31,7 +32,7 @@ class AccountSerializer(CurrentUserSerializer):
 
 
 class AccountUpdateSerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=Role.choices, required=False)
+    role = serializers.SlugField(max_length=36, required=False)
     is_active = serializers.BooleanField(required=False)
 
     def validate(self, attrs):
@@ -43,6 +44,12 @@ class AccountUpdateSerializer(serializers.Serializer):
 def require_role_access(actor, role):
     if role == Role.ADMIN and not actor.is_superuser:
         raise PermissionDenied('Yönetici rolünü yalnızca süper yönetici yönetebilir.')
+
+
+def lock_role(actor, role):
+    require_role_access(actor, role)
+    if role != Role.ADMIN and not AccessRole.objects.select_for_update().filter(pk=role).exists():
+        raise ValidationError('Rol bulunamadı. Listeyi yenileyin.')
 
 
 @extend_schema_view(get=extend_schema(parameters=[OpenApiParameter('search', str)]))
@@ -80,11 +87,12 @@ class AccountDetail(APIView):
         was_staff = account.is_staff
         if 'role' in values:
             role = values['role']
-            require_role_access(request.user, role)
+            lock_role(request.user, role)
             account.is_staff = role == Role.ADMIN
-            UserRole.objects.update_or_create(
-                user=account, defaults={'role': Role.VIEWER if account.is_staff else role},
-            )
+            if account.is_staff:
+                UserRole.objects.filter(user=account).delete()
+            else:
+                UserRole.objects.update_or_create(user=account, defaults={'role': role})
         account.is_active = values.get('is_active', account.is_active)
         account.save(update_fields=['is_active', 'is_staff'])
         if was_staff and (not account.is_staff or not account.is_active):
@@ -103,7 +111,7 @@ class InvitationSerializer(serializers.ModelSerializer):
 
 class InviteRequest(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
-    role = serializers.ChoiceField(choices=Role.choices, default=Role.VIEWER)
+    role = serializers.SlugField(max_length=36, default=default_role)
 
     def validate_email(self, value):
         email = value.lower()
@@ -133,11 +141,11 @@ class InvitationList(generics.ListAPIView):
         serializer = InviteRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        require_role_access(request.user, values['role'])
         token = secrets.token_urlsafe(32)
         now = timezone.now()
         try:
             with transaction.atomic():
+                lock_role(request.user, values['role'])
                 Invitation.objects.filter(
                     email=values['email'], accepted_at=None, revoked_at=None, expires_at__lte=now,
                 ).update(revoked_at=now)
@@ -221,7 +229,7 @@ class Register(APIView):
         # Claim with a single conditional write even on SQLite, where row locks are unavailable.
         now = timezone.now()
         claimed = Invitation.objects.filter(
-            pk=invitation.pk, revoked_at=None, accepted_at=None, expires_at__gt=now,
+            pk=invitation.pk, role=invitation.role, revoked_at=None, accepted_at=None, expires_at__gt=now,
         ).update(accepted_at=now)
         if not claimed:
             raise ValidationError(INVALID_INVITATION)

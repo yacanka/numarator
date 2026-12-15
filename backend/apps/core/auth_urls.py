@@ -4,6 +4,7 @@ from django.middleware.csrf import CsrfViewMiddleware, get_token
 from django.urls import path
 from django.utils import timezone
 from django.utils.decorators import method_decorator
+from django.utils.functional import cached_property
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -14,7 +15,8 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, Toke
 from drf_spectacular.utils import extend_schema, extend_schema_field
 
 from apps.core.throttles import TokenObtainRateThrottle, TokenRefreshRateThrottle
-from .permissions import user_role
+from .codes import GRANTS
+from .models import AccessRole, Role
 
 
 class CurrentUserSerializer(serializers.ModelSerializer):
@@ -22,13 +24,38 @@ class CurrentUserSerializer(serializers.ModelSerializer):
 
     username = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
+    role_name = serializers.SerializerMethodField()
+
+    @cached_property
+    def roles(self):
+        return AccessRole.objects.in_bulk()
+
+    @cached_property
+    def default_role(self):
+        return next(r.code for r in self.roles.values() if r.is_default)
 
     def get_role(self, user) -> str:
-        return user_role(user)
+        if user.is_staff:
+            return Role.ADMIN
+        return getattr(getattr(user, 'app_role', None), 'role', None) or self.default_role
+
+    def get_role_name(self, user) -> str:
+        if user.is_staff:
+            return Role.ADMIN.label
+        role = self.roles.get(self.get_role(user))
+        return role.name if role else 'Atanmamış'
+
+    def get_permissions(self, user) -> list[str]:
+        if user.is_staff:
+            return list(GRANTS)
+        role = self.roles.get(self.get_role(user))
+        return role.permissions if role else []
 
     class Meta:
         model = get_user_model()
-        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_staff', 'is_superuser', 'role']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_staff', 'is_superuser',
+                  'role', 'permissions', 'role_name']
         read_only_fields = ['id', 'username', 'is_staff', 'is_superuser', 'role']
         extra_kwargs = {
             'email': {'required': True, 'allow_blank': False},

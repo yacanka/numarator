@@ -38,22 +38,38 @@ class SoftDeleteModel(TimeStampedModel):
 
 
 class Role(models.TextChoices):
+    """Initial role keys. Staff access remains independent of editable roles."""
     VIEWER = 'viewer', 'İzleyici'
     OPERATOR = 'operator', 'Operatör'
     FORMAT_MANAGER = 'format_manager', 'Format yöneticisi'
     ADMIN = 'admin', 'Yönetici'
 
 
+class AccessRole(models.Model):
+    code = models.SlugField(max_length=36, primary_key=True)
+    name = models.CharField(max_length=80, unique=True)
+    permissions = models.JSONField(default=list)
+    is_default = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-is_default', 'name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['is_default'], condition=models.Q(is_default=True), name='one_default_access_role',
+            ),
+        ]
+
+
 class UserRole(models.Model):
     """Only non-staff privileges are stored here. Django owns staff access."""
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='app_role')
-    role = models.CharField(max_length=20, choices=Role.choices[:-1], default=Role.VIEWER)
+    role = models.SlugField(max_length=36, default=Role.VIEWER)
 
 
 class Invitation(TimeStampedModel):
     email = models.EmailField()
-    role = models.CharField(max_length=20, choices=Role.choices, default=Role.VIEWER)
+    role = models.SlugField(max_length=36, default=Role.VIEWER)
     token_hash = models.CharField(max_length=64, unique=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     expires_at = models.DateTimeField()

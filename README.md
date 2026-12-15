@@ -26,15 +26,22 @@ Güncellemede `core.0001_initial` migration’ını uygulayın ve arayüzü yeni
 Native Windows kurulumunda önce yedek alın, servisi durdurun ve `start-prod.bat --prepare`
 çalıştırın. Geliştirmede `python launcher.py dev --migrate` kullanılabilir.
 
-| Rol | Yetkiler |
+**Kullanıcılar → Roller ve Yetkiler** ekranında bir rol oluşturabilir, kopyalayabilir,
+izinlerini değiştirebilir veya kaldırabilirsiniz. Kullanıcı başına tek rol atanır.
+Kullanıcısı veya bekleyen daveti olan bir rolü kaldırırken hedef rol seçin.
+Varsayılan rol kaldırılırsa hedef rol aynı zamanda yeni varsayılan olur.
+Son standart rol, Yönetici ve Süper Yönetici kaldırılamaz.
+Sunucu değişiklikleri sonraki istekte denetler. Açık bir oturumda menüleri
+yenilemek için sayfayı yeniden yükleyin.
+
+| Başlangıç rolü | İlk kurulumdaki yetkiler |
 |---|---|
 | İzleyici | Dashboard, formatlar, belgeler, numara doğrulama ve kopyalama |
-| Operatör | İzleyici yetkileri, numara üretme ve durum değiştirme |
+| Operatör | İzleyici yetkileri, numara üretme, durum değiştirme, iptal, Excel raporları ve dosya ekleri |
 | Format yöneticisi | Operatör yetkileri, format ve kategori yönetimi |
 | Yönetici | Format yöneticisi yetkileri, kullanıcılar, davetler ve kendi API anahtarları |
 
-Rolü olmayan standart hesaplar **izleyici** olarak başlar. Mevcut standart hesapların
-yazma yetkisini güncelleme sonrasında kontrol edin. Yönetici erişimi Django
+Rol atanmamış hesaplar varsayılan rolü kullanır. İlk kurulumda bu rol **İzleyici** olur. Yönetici erişimi Django
 `is_staff` alanını kullanır. Yalnızca süper yönetici yönetici rolünü verebilir veya
 geri alabilir. Rol düşürmek aktif hesapların API anahtarlarını iptal etmez.
 Hesabı pasifleştirmek bu hesabın anahtarlarıyla erişimi de durdurur.

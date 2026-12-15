@@ -5,6 +5,7 @@ import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
 test('a failed document count does not replace the format count with zero and can be retried', async context => {
   let offline = true
   const harness = createVueHarness({
+    '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     'vue-router': { useRouter: () => ({}) },
     '@/api/formats': { formatsApi: { getStats: async () => ({ data: { data: { total_formats: 3 } } }) } },
     '@/api/documents': { documentsApi: { async getStats() {

@@ -10,8 +10,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => sessionReady.value)
   const isAdmin = computed(() => user.value?.is_staff === true)
-  const canManageFormats = computed(() => isAdmin.value || user.value?.role === 'format_manager')
-  const canWriteNumbers = computed(() => canManageFormats.value || user.value?.role === 'operator')
+  function can(code: string) {
+    return isAdmin.value || user.value?.permissions?.includes(code) === true
+  }
+  const canManageFormats = computed(() => can('formats.edit'))
+  const canWriteNumbers = computed(() => can('numbers.generate'))
   const fullName = computed(() => {
     if (!user.value) return ''
     return `${user.value.first_name} ${user.value.last_name}`.trim() || user.value.username
@@ -45,6 +48,6 @@ export const useAuthStore = defineStore('auth', () => {
     sessionReady.value = false
   }
 
-  return { user, isAuthenticated, isAdmin, canManageFormats, canWriteNumbers,
+  return { user, isAuthenticated, isAdmin, can, canManageFormats, canWriteNumbers,
     fullName, login, logout, clearSession, fetchUser, updateProfile }
 })

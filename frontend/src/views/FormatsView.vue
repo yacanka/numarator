@@ -48,7 +48,7 @@ const { items, remote, batch, total, loading, load, search } =
   useFormatPages(false, () => message.error('Format listesi alınamadı'))
 
 onMounted(async () => {
-  store.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
+  if (auth.can('categories.view')) store.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
   await handleGenerated()
 })
 
@@ -146,17 +146,18 @@ function getFormatActions(format: DocumentFormat) {
       key: 'duplicate',
       icon: () => h(NIcon, null, { default: () => h(CopyOutline) }),
     },
-    { type: 'divider', key: 'd1' },
     format.status === 'active'
       ? { label: 'Devre Dışı Bırak', key: 'deactivate' }
       : { label: 'Aktifleştir', key: 'activate' },
-    { type: 'divider', key: 'd2' },
     {
       label: 'Sil',
       key: 'delete',
       props: { style: { color: 'red' } },
     },
-  ]
+  ].filter(action => {
+    const grant = { edit: 'edit', duplicate: 'create', delete: 'delete' }[action.key] || 'activate'
+    return auth.can('formats.' + grant)
+  })
 }
 
 async function handleFormatAction(key: string, format: DocumentFormat) {
@@ -212,7 +213,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
         </n-text>
       </div>
       <n-button
-        v-if="auth.canManageFormats"
+        v-if="auth.can('formats.create')"
         type="primary"
         @click="router.push('/formats/new')"
       >
@@ -243,6 +244,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
         />
 
         <n-select
+          v-if="auth.can('categories.view')"
           v-model:value="categoryFilter"
           :options="categoryOptions"
           style="width: 200px"
@@ -283,7 +285,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
                   </n-space>
 
                   <n-dropdown
-                    v-if="auth.canManageFormats"
+                    v-if="getFormatActions(format).length"
                     :options="getFormatActions(format)"
                     @select="(key: string) => handleFormatAction(key, format)"
                     trigger="click"
@@ -324,7 +326,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
               <!-- Actions -->
               <n-space style="margin-top: 12px">
                 <n-button
-                  v-if="auth.canWriteNumbers"
+                  v-if="auth.can('numbers.generate')"
                   size="small"
                   type="primary"
                   :disabled="format.status !== 'active' || generateModalLoading"
@@ -335,7 +337,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
                   Oluştur
                 </n-button>
                 <n-button
-                  v-if="auth.canManageFormats"
+                  v-if="auth.can('formats.edit')"
                   size="small"
                   @click="router.push(`/formats/${format.id}/edit`)"
                 >
@@ -357,7 +359,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
       >
         <template #extra>
           <n-button
-            v-if="auth.canManageFormats"
+            v-if="auth.can('formats.create')"
             type="primary"
             @click="router.push('/formats/new')"
           >
@@ -368,7 +370,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
     </n-spin>
 
     <!-- Generate Modal -->
-    <generate-modal
+    <generate-modal :can-view-documents="auth.can('documents.view')"
       v-if="selectedFormat"
       :format="selectedFormat"
       :show="showGenerateModal"

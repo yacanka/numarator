@@ -54,6 +54,7 @@ test('the format editor opts into draft previews for saved formats', async conte
       default: { name: 'PreviewProbe', setup: (_props: any, { attrs }: any) => () => h('PreviewProbe', attrs) },
     },
     'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }) },
+    '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},
       fetchFormat: async () => ({ ...format(), segments_config: [] }),
@@ -93,6 +94,7 @@ test('the format editor supplies its start value to the preview', async context 
       default: { props: ['sequenceStart'], setup: (props: any) => () => h('PreviewProbe', { sequenceStart: props.sequenceStart }) },
     },
     'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }) },
+    '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},
       fetchFormat: async () => ({ ...format(), sequence_start: 100, segments_config: [] }),

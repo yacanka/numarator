@@ -10,12 +10,14 @@ import {
   DocumentTextOutline, CheckmarkCircleOutline,
   TodayOutline, CalendarOutline, GridOutline,
 } from '@vicons/ionicons5'
+import { useAuthStore } from '@/stores/auth'
 import { formatsApi } from '@/api/formats'
 import { documentsApi } from '@/api/documents'
 import type { DashboardStats, DocumentStats } from '@/types'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
+const auth = useAuthStore()
 const loading = ref(false)
 const formatStats = ref<DashboardStats | null>(null)
 const docStats = ref<DocumentStats | null>(null)
@@ -122,7 +124,7 @@ onMounted(loadStats)
           <n-gi span="2 l:1">
             <n-card title="En Çok Kullanılan Formatlar">
               <template #header-extra>
-                <n-button text type="primary"
+                <n-button v-if="auth.can('formats.view')" text type="primary"
                   @click="router.push('/formats')"
                 >
                   Tümünü Gör

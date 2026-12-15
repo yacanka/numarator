@@ -14,6 +14,7 @@ from .models import Invitation, Role, UserRole
 User = get_user_model()
 INVITES = '/api/v1/invitations/'
 REGISTER = '/api/v1/auth/register/'
+ROLES = '/api/v1/roles/'
 
 
 def registration(token):
@@ -72,6 +73,64 @@ class AccountTests(TestCase):
                 self.assertEqual(response.status_code, 400 if role in (Role.FORMAT_MANAGER, Role.ADMIN) else 403)
             for url in (INVITES, '/api/v1/users/'):
                 self.assertEqual(self.client.get(url).status_code, 200 if role == Role.ADMIN else 403)
+
+    def test_custom_role_applies_permissions_and_cannot_grant_staff(self):
+        response = self.client.post(ROLES, {
+            'code': 'admin', 'name': 'Arşiv', 'permissions': ['documents.view', 'numbers.status'],
+        }, format='json')
+        self.assertEqual(response.status_code, 201)
+        code = response.data['data']['code']
+        self.assertNotEqual(code, 'admin')
+        self.assertEqual(self.client.patch(self.url, {'role': code}).status_code, 200)
+        member = APIClient()
+        member.force_authenticate(self.member)
+        self.assertEqual(member.get(ROLES).status_code, 403)
+        self.assertEqual(member.get('/api/v1/documents/').status_code, 200)
+        self.assertEqual(member.get('/api/v1/documents/stats/').status_code, 403)
+        self.assertEqual(member.get('/api/v1/formats/').status_code, 403)
+        self.assertEqual(member.patch('/api/v1/documents/1/status/', {'status': 'cancelled'}).status_code, 403)
+        self.assertEqual(member.patch('/api/v1/documents/bulk-status/', {'status': 'cancelled'}).status_code, 403)
+        self.assertEqual(member.patch('/api/v1/documents/1/status/', {'status': 'used'}).status_code, 404)
+        self.assertEqual(member.post('/api/v1/documents/1/cancel/').status_code, 403)
+
+        url = f'{ROLES}{code}/'
+        grants = ['formats.view', 'formats.create', 'formats.edit', 'categories.view']
+        self.assertEqual(self.client.patch(url, {'permissions': grants}, format='json').status_code, 200)
+        self.assertEqual(member.get('/api/v1/documents/').status_code, 403)
+        self.assertEqual(member.get('/api/v1/formats/').status_code, 200)
+        self.assertEqual(member.post('/api/v1/formats/', {'status': 'active'}).status_code, 403)
+        self.assertEqual(member.patch('/api/v1/formats/1/', {'status': 'active'}).status_code, 403)
+        self.assertEqual(member.post('/api/v1/formats/', {'status': 'draft'}).status_code, 400)
+        self.assertCountEqual(member.get('/api/v1/auth/me/').data['data']['permissions'], grants)
+
+    def test_role_removal_moves_assignments_pending_invites_and_default(self):
+        self.assertEqual(self.client.patch(self.url, {'role': Role.OPERATOR}).status_code, 200)
+        issued = self.invite()
+        roles = self.client.get(ROLES).data['data']['roles']
+        operator = next(row for row in roles if row['code'] == 'operator')
+        self.assertEqual((operator['user_count'], operator['invite_count']), (1, 1))
+        url = ROLES + 'operator/'
+        for suffix in ('', '?replacement=admin', '?replacement=operator', '?replacement=unknown'):
+            self.assertEqual(self.client.delete(url + suffix).status_code, 400)
+        self.assertEqual(self.client.delete(url + '?replacement=viewer').status_code, 204)
+        self.assertEqual(self.member.app_role.role, 'viewer')
+        self.assertEqual(Invitation.objects.get().role, 'viewer')
+        self.assertEqual(self.client.patch(self.url, {'role': 'operator'}).status_code, 400)
+        self.assertEqual(APIClient().post(REGISTER, registration(issued['token']), format='json').status_code, 201)
+        self.assertEqual(User.objects.get(username='member').app_role.role, 'viewer')
+        self.assertEqual(self.client.delete(ROLES + 'viewer/?replacement=format_manager').status_code, 204)
+        member = APIClient()
+        member.force_authenticate(User.objects.create_user('unassigned'))
+        self.assertEqual(member.get('/api/v1/auth/me/').data['data']['role'], 'format_manager')
+        self.assertEqual(self.client.delete(ROLES + 'format_manager/').status_code, 400)
+
+    def test_reserved_roles_and_invalid_grants_are_rejected(self):
+        for name, grants in (('Yönetici', []), ('Yeni', ['users.manage']), ('Rol', ['files.download'])):
+            response = self.client.post(ROLES, {'name': name, 'permissions': grants}, format='json')
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.patch(ROLES + 'admin/', {'name': 'Başka'}).status_code, 404)
+        self.assertEqual(self.client.delete(ROLES + 'admin/').status_code, 400)
+        self.assertEqual(self.client.post(INVITES, {'role': 'unknown', 'email': 'a@example.org'}).status_code, 400)
 
     def test_registration_is_single_use_and_email_and_role_are_server_owned(self):
         issued = self.invite()

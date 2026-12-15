@@ -29,21 +29,21 @@ watch(() => route.fullPath, () => {
 })
 
 const menuOptions = computed(() => [
-  {
+  ...(authStore.can('dashboard.view') ? [{
     label: 'Dashboard',
     key: '/',
     icon: () => h(NIcon, null, { default: () => h(BarChartOutline) }),
-  },
-  {
+  }] : []),
+  ...(authStore.can('formats.view') ? [{
     label: 'Format Yönetimi',
     key: '/formats',
     icon: () => h(NIcon, null, { default: () => h(GridOutline) }),
-  },
-  {
+  }] : []),
+  ...(authStore.can('documents.view') ? [{
     label: 'Belgeler',
     key: '/documents',
     icon: () => h(NIcon, null, { default: () => h(DocumentTextOutline) }),
-  },
+  }] : []),
   ...(authStore.isAdmin ? [{
     label: 'Kullanıcılar',
     key: '/settings/users',

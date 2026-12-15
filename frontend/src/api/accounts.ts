@@ -24,7 +24,30 @@ interface Registration {
   password: string
 }
 
+export interface RoleValues {
+  name: string
+  permissions: string[]
+}
+
+export interface AccessRole extends RoleValues {
+  code: string
+  is_default: boolean
+  user_count: number
+  invite_count: number
+}
+
+export interface RoleCatalog {
+  roles: AccessRole[]
+  grants: Record<string, string>
+  requires: Record<string, string[]>
+}
+
 export const accountsApi = {
+  roles: () => apiClient.get<ApiResponse<RoleCatalog>>('/roles/'),
+  createRole: (values: RoleValues) => apiClient.post('/roles/', values),
+  updateRole: (code: string, values: RoleValues) => apiClient.patch(`/roles/${code}/`, values),
+  removeRole: (code: string, replacement?: string) =>
+    apiClient.delete(`/roles/${code}/`, { params: { replacement } }),
   users: (page: number, search: string) =>
     apiClient.get<PaginatedResponse<Account>>('/users/', { params: { page, search } }),
   update: (id: number, values: Partial<Pick<Account, 'is_active' | 'role'>>) =>

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
 import { document } from '../../test-support/fixtures.ts'
 
-function setup(context: any, count = 1, canWriteNumbers = true) {
+function setup(context: any, count = 1, permissions: string[] = ['numbers.status', 'numbers.cancel']) {
   const records = Array.from({ length: count }, (_, index) => document(`document-${index + 1}`, `DOC-${index + 1}`))
   const documentsApi = {
     async bulkStatus(rows: typeof records, status: string) {
@@ -26,8 +26,8 @@ function setup(context: any, count = 1, canWriteNumbers = true) {
     },
   }
   const harness = createVueHarness({
-    '@/stores/auth': { useAuthStore: () => ({ canWriteNumbers }) },
-    'vue-router': { useRoute: () => ({ query: {} }) },
+    '@/stores/auth': { useAuthStore: () => ({ can: (code: string) => permissions.includes(code) }) },
+    'vue-router': { useRoute: () => ({ query: {} }), RouterLink: 'a' },
     '@/api/formats': { formatsApi: { getFormats: async () => ({
       data: { data: [], pagination: { count: 0, total_pages: 1 } },
     }) } },
@@ -43,7 +43,7 @@ function setup(context: any, count = 1, canWriteNumbers = true) {
 }
 
 test('viewer can copy in list order but cannot submit, and selection resets between pages', async context => {
-  const { state, copies, records } = setup(context, 21, false)
+  const { state, copies, records } = setup(context, 21, [])
   await flushPromises()
   state.selectedIds = [records[1].id, records[0].id]
   await state.bulkAction('copy')
@@ -52,6 +52,21 @@ test('viewer can copy in list order but cannot submit, and selection resets betw
   assert.equal(records[0].status, 'active')
   state.handlePageChange(2)
   assert.equal(state.selectedIds.length, 0)
+})
+
+test('cancellation and other status grants are independent for single and bulk updates', async context => {
+  const cancel = setup(context, 1, ['numbers.cancel'])
+  const edit = setup(context, 1, ['numbers.status'])
+  await flushPromises()
+  await cancel.state.handleStatusChange(cancel.records[0], 'used')
+  await edit.state.handleStatusChange(edit.records[0], 'cancelled')
+  assert.equal(cancel.records[0].status, 'active')
+  assert.equal(edit.records[0].status, 'active')
+  cancel.state.selectedIds = [cancel.records[0].id]
+  await cancel.state.bulkAction('status')
+  assert.equal(cancel.state.bulkStatus, 'cancelled')
+  await cancel.state.submitBulk()
+  assert.equal(cancel.records[0].status, 'cancelled')
 })
 
 test('bulk changes move the final filtered page back and refresh after conflicts', async context => {

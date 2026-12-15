@@ -9,6 +9,7 @@ function setup(context: any, actions = {}) {
   const first = deferred<any>()
   const second = deferred<any>()
   const harness = createVueHarness({
+    '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     'vue-router': { useRoute: () => route, useRouter: () => ({ push() {} }) },
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},

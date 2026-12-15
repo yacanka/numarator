@@ -26,31 +26,31 @@ const router = createRouter({
           path: '',
           name: 'Dashboard',
           component: () => import('@/views/DashboardView.vue'),
-          meta: { title: 'Dashboard' },
+          meta: { title: 'Dashboard', permission: 'dashboard.view' },
         },
         {
           path: 'formats',
           name: 'Formats',
           component: () => import('@/views/FormatsView.vue'),
-          meta: { title: 'Format Yönetimi' },
+          meta: { title: 'Format Yönetimi', permission: 'formats.view' },
         },
         {
           path: 'formats/new',
           name: 'FormatNew',
           component: () => import('@/views/FormatBuilderView.vue'),
-          meta: { title: 'Yeni Format', requiresFormatManager: true },
+          meta: { title: 'Yeni Format', permission: 'formats.create' },
         },
         {
           path: 'formats/:id/edit',
           name: 'FormatEdit',
           component: () => import('@/views/FormatBuilderView.vue'),
-          meta: { title: 'Format Düzenle', requiresFormatManager: true },
+          meta: { title: 'Format Düzenle', permission: 'formats.edit' },
         },
         {
           path: 'documents',
           name: 'Documents',
           component: () => import('@/views/DocumentsView.vue'),
-          meta: { title: 'Belgeler' },
+          meta: { title: 'Belgeler', permission: 'documents.view' },
         },
         {
           path: 'settings/users',
@@ -94,7 +94,13 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     return { name: 'Dashboard' }
   }
-  if (to.meta.requiresFormatManager && !authStore.canManageFormats) return { name: 'Formats' }
+  if (typeof to.meta.permission === 'string' && !authStore.can(to.meta.permission)) {
+    if (to.meta.permission.startsWith('formats.') && authStore.can('formats.view')) return { name: 'Formats' }
+    if (authStore.can('dashboard.view')) return { name: 'Dashboard' }
+    if (authStore.can('formats.view')) return { name: 'Formats' }
+    if (authStore.can('documents.view')) return { name: 'Documents' }
+    return { name: 'Settings' }
+  }
 })
 
 export default router

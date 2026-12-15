@@ -32,6 +32,9 @@ function setup(context: any, file: string, count = 101) {
     },
   }
   const harness = createVueHarness({
+    '@/stores/auth': { useAuthStore: () => ({
+      can: (grant: string) => ['formats.view', 'formats.activate', 'formats.delete', 'categories.view'].includes(grant),
+    }) },
     '@/api/client': { apiClient }, './client': { apiClient },
     'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ query: {} }) },
   })

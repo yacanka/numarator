@@ -1,28 +1,79 @@
-"""Roles for interactive users. Private integrations use their own API scopes."""
+"""Role grants for interactive users. Private integrations use separate scopes."""
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
-from .models import Role
+from .codes import GRANTS
+from .models import AccessRole, Role
+
+
+def seed_roles(sender, using, apps=None, **kwargs):
+    """Bootstrap an empty installation only. Never reinstate a removed role."""
+    try:
+        model = apps.get_model('core', 'AccessRole') if apps else AccessRole
+    except LookupError:  # Downgrading the schema to before role management.
+        return
+    roles = model.objects.using(using)
+    if roles.exists():
+        return
+    viewer = ['dashboard.view', 'documents.view', 'formats.view', 'categories.view']
+    operator = viewer + ['numbers.generate', 'numbers.status', 'numbers.cancel', 'documents.export',
+                         'files.view', 'files.download', 'files.upload']
+    roles.bulk_create([
+        model(code=key, name=key.label, is_default=key == Role.VIEWER, permissions=grants)
+        for key, grants in ((Role.VIEWER, viewer), (Role.OPERATOR, operator), (Role.FORMAT_MANAGER, list(GRANTS)))
+    ])
+
+
+def default_role():
+    return AccessRole.objects.get(is_default=True).code
 
 
 def user_role(user):
     if user.is_staff:
         return Role.ADMIN
-    return getattr(getattr(user, 'app_role', None), 'role', Role.VIEWER)
+    return getattr(getattr(user, 'app_role', None), 'role', None) or default_role()
+
+
+def has_permission(user, code):
+    if not user.is_authenticated or not user.is_active or code not in GRANTS:
+        return False
+    if user.is_staff:
+        return True
+    grants = AccessRole.objects.filter(pk=user_role(user)).values_list('permissions', flat=True).first()
+    return code in (grants or [])
 
 
 class NumberAccess(BasePermission):
     def has_permission(self, request, view):
-        if not request.user.is_authenticated:
-            return False
-        if request.method in SAFE_METHODS:
-            return True
-        return user_role(request.user) in (Role.OPERATOR, Role.FORMAT_MANAGER, Role.ADMIN)
+        action = view.action
+        if action == 'attachments':
+            grant = 'files.view' if request.method in SAFE_METHODS else 'files.upload'
+        elif action in ('bulk_status', 'update_status'):
+            target = request.data.get('status') if isinstance(request.data, dict) else None
+            grant = 'numbers.cancel' if target == 'cancelled' else 'numbers.status'
+        else:
+            grant = {
+                'stats': 'dashboard.view', 'export': 'documents.export',
+                'download_attachment': 'files.download', 'cancel': 'numbers.cancel',
+                'mark_used': 'numbers.status',
+            }.get(action, 'documents.view' if request.method in SAFE_METHODS else None)
+        return has_permission(request.user, grant)
 
 
-class FormatAccess(NumberAccess):
+class FormatAccess(BasePermission):
     def has_permission(self, request, view):
-        if not super().has_permission(request, view):
+        if view.basename == 'category':
+            grant = 'categories.view' if request.method in SAFE_METHODS else 'categories.manage'
+            return has_permission(request.user, grant)
+        grant = {
+            'stats': 'dashboard.view', 'generate': 'numbers.generate',
+            'create': 'formats.create', 'duplicate': 'formats.create',
+            'update': 'formats.edit', 'partial_update': 'formats.edit',
+            'activate': 'formats.activate', 'deactivate': 'formats.activate',
+            'destroy': 'formats.delete',
+        }.get(view.action, 'formats.view' if request.method in SAFE_METHODS else None)
+        if not has_permission(request.user, grant):
             return False
-        if request.method in SAFE_METHODS or view.action == 'generate':
-            return True
-        return user_role(request.user) in (Role.FORMAT_MANAGER, Role.ADMIN)
+        if view.action in ('create', 'update', 'partial_update') and isinstance(request.data, dict):
+            if 'status' in request.data and not (view.action == 'create' and request.data['status'] == 'draft'):
+                return has_permission(request.user, 'formats.activate')
+        return True
