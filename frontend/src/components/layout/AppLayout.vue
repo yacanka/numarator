@@ -91,6 +91,7 @@ async function handleUserAction(key: string) {
         <n-button v-if="narrow" @click="drawer?.close()">Kapat</n-button>
         <n-button v-else quaternary :aria-label="collapsed ? 'Menüyü genişlet' : 'Menüyü daralt'"
           :aria-expanded="!collapsed" @click="collapsed = !collapsed">☰</n-button>
+        <img v-if="!collapsed || narrow" src="../../assets/numarator.svg" width="28" height="28" alt="" />
         <n-text v-if="!collapsed || narrow" strong>Numarator</n-text>
       </div>
       <nav aria-label="Ana menü">

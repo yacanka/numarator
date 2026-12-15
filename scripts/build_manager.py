@@ -29,7 +29,7 @@ def source_files(root: Path) -> set[Path]:
     sources.update(Path(name) for name in (
         "NumaratorManager.pyw", "backend/config/manager_data.py", "backend/config/manager_setup.py",
         "scripts/build_manager.py", "scripts/test_manager.py", "packaging/manager-requirements.txt",
-        "docs/windows-manager.md",
+        "docs/windows-manager.md", "packaging/numarator.ico", "frontend/src/assets/numarator.svg",
     ))
     sources.update(path.relative_to(root) for path in (root / "scripts" / "manager").glob("*.py"))
     return sources
@@ -49,6 +49,7 @@ def build(output: Path) -> None:
         work = Path(temporary)
         subprocess.run(
             [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed",
+             "--icon", str(ROOT / "packaging/numarator.ico"),
              "--name", NAME, "--paths", str(ROOT), "--distpath", str(work / "dist"),
              "--workpath", str(work / "work"), "--specpath", str(work), str(ROOT / f"{NAME}.pyw")],
             cwd=ROOT, check=True,

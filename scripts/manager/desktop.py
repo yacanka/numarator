@@ -576,6 +576,8 @@ def main(argv=None):
             import ctypes
             ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         window = tk.Tk()
+        if os.name == "nt":
+            window.iconbitmap(default=str(source / "packaging/numarator.ico"))
         if os.name == "nt" and getattr(sys, "frozen", False):
             # Keep the bundle available to this process without changing the
             # DLL search path inherited by the operator's Python installation.

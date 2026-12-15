@@ -30,7 +30,13 @@ async function submitLogin() {
 
 <template>
   <main class="login-page">
-    <n-card class="login-card" title="Numarator Login">
+    <n-card class="login-card">
+      <template #header>
+        <n-space align="center">
+          <img src="../assets/numarator.svg" width="32" height="32" alt="" style="display: block" />
+          Numarator Login
+        </n-space>
+      </template>
       <n-space vertical size="large">
         <n-alert v-if="errorMessage" type="error">{{ errorMessage }}</n-alert>
         <n-form @submit.prevent="submitLogin">

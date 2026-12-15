@@ -17,6 +17,9 @@ async function run() {
     p.on('pageerror', error => errors.push(error.message))
     const path = () => new URL(p.url()).pathname
     await p.goto(app + '/login')
+    const icon = await p.locator('link[rel=icon]').getAttribute('href')
+    assert.match(icon, /numarator-.*\.svg$/)
+    assert.ok((await context.request.get(new URL(icon, app).href)).ok())
     await p.locator('input').first().fill('native-regression')
     await p.locator('input').nth(1).fill(process.env.TEST_PASSWORD)
     await p.getByRole('button', { name: 'Login' }).click()
