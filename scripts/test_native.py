@@ -445,7 +445,7 @@ class HTTPSIntegrationTests(unittest.TestCase):
                     else:
                         self.fail('HTTPS did not become ready: ' + log.read_text())
                     for path in ('/', '/formats/00000000-0000-0000-0000-000000000001/edit',
-                                 '/login', '/assets/app.js', '/static/admin/css/base.css'):
+                                 '/login', '/documents/123', '/assets/app.js', '/static/admin/css/base.css'):
                         with opener.open(url + path, timeout=5) as response:
                             self.assertEqual(response.status, 200)
                             self.assertIn('max-age=', response.headers['Strict-Transport-Security'])

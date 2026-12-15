@@ -1,6 +1,8 @@
 # apps/documents/serializers.py
 from rest_framework import serializers
-from .models import GeneratedDocument
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
+from .models import DocumentAttachment, GeneratedDocument
 
 
 class GeneratedDocumentSerializer(serializers.ModelSerializer):
@@ -22,6 +24,49 @@ class GeneratedDocumentSerializer(serializers.ModelSerializer):
             'generated_at', 'used_at', 'cancelled_at', 'cancellation_reason',
         ]
         read_only_fields = ['id', 'document_number', 'sequence_value', 'generated_at']
+
+
+class DocumentDetailSerializer(GeneratedDocumentSerializer):
+    category_name = serializers.CharField(source='format.category.name', allow_null=True, read_only=True)
+    format_description = serializers.CharField(source='format.description', read_only=True)
+    format_total = serializers.IntegerField(source='format.total_generated', read_only=True)
+
+    class Meta(GeneratedDocumentSerializer.Meta):
+        fields = [*GeneratedDocumentSerializer.Meta.fields, 'category_name', 'format_description', 'format_total']
+
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by_username = serializers.CharField(source='uploaded_by.username', allow_null=True, read_only=True)
+
+    class Meta:
+        model = DocumentAttachment
+        fields = ['id', 'original_name', 'size', 'uploaded_at', 'uploaded_by_username']
+        read_only_fields = fields
+
+
+@extend_schema_field(OpenApiTypes.BINARY)
+class AttachmentFileField(serializers.FileField):
+    """The multipart body contains file bytes, not a public URL."""
+
+
+class AttachmentUploadSerializer(serializers.Serializer):
+    file = AttachmentFileField(max_length=255)
+
+
+class AttachmentResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = AttachmentSerializer()
+
+
+class AttachmentListResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = AttachmentSerializer(many=True)
+    pagination = serializers.DictField()
+
+
+class DocumentDetailResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = DocumentDetailSerializer()
 
 
 class CancelDocumentSerializer(serializers.Serializer):

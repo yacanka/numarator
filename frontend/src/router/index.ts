@@ -53,6 +53,12 @@ const router = createRouter({
           meta: { title: 'Belgeler', permission: 'documents.view' },
         },
         {
+          path: 'documents/:id',
+          name: 'DocumentDetail',
+          component: () => import('@/views/DocumentDetailView.vue'),
+          meta: { title: 'Belge Detayı', permission: 'documents.view' },
+        },
+        {
           path: 'settings/users',
           name: 'Users',
           component: () => import('@/views/UsersView.vue'),

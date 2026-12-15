@@ -109,6 +109,21 @@ async function run() {
     await p.getByText(/^(FIRST|SECOND)0005$/, { exact: true }).last().waitFor()
     await p.goto(app + '/documents')
     await p.getByText(/^(FIRST|SECOND)0005$/).first().waitFor()
+    await p.locator('tbody a').first().click()
+    await p.waitForURL(/[/]documents[/][0-9]+$/)
+    await p.reload()
+    await p.getByText('Belge bilgileri', { exact: true }).waitFor()
+    await p.locator('input[type=file]').setInputFiles(['one.pdf', 'two.pdf'].map(name => ({
+      name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF'),
+    })))
+    await p.getByText('two.pdf', { exact: true }).waitFor()
+    const [attachment] = await Promise.all([
+      p.waitForEvent('download'),
+      p.getByRole('button', { name: 'one.pdf dosyasını indir' }).click(),
+    ])
+    assert.equal(attachment.suggestedFilename(), 'one.pdf')
+    await p.goto(app + '/documents')
+    await p.locator('tbody tr').first().waitFor()
     // Keep the user's clipboard untouched during the integration test.
     await p.evaluate(() => { navigator.clipboard.writeText = async text => { window.copiedNumbers = text } })
     const rows = p.locator('tbody tr')

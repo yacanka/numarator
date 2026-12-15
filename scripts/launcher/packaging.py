@@ -31,6 +31,7 @@ EXCLUDED_PARTS = {
     "dist",
     "logs",
     "media",
+    "private_documents",
     "staticfiles",
     ".manager-build",
     ".aws",

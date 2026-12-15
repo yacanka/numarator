@@ -189,6 +189,8 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+# Uploaded documents are served by authenticated views only.
+DOCUMENT_STORAGE_ROOT = config('DOCUMENT_STORAGE_ROOT', default='') or BASE_DIR / 'private_documents'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

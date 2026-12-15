@@ -7,6 +7,12 @@ import type {
   DocumentStats,
 } from '@/types'
 
+export interface DocumentDetail extends GeneratedDocument {
+  category_name: string | null
+  format_description: string
+  format_total: number
+}
+
 export interface DocumentFilters {
   format_id?: string
   category?: number
@@ -24,8 +30,8 @@ export const documentsApi = {
       params: filters,
     }),
 
-  getDocument: (id: string) =>
-    apiClient.get<ApiResponse<GeneratedDocument>>(`/documents/${id}/`),
+  getDocument: (id: string, signal?: AbortSignal) =>
+    apiClient.get<ApiResponse<DocumentDetail>>(`/documents/${id}/`, { signal }),
 
   cancelDocument: (id: string, reason?: string) =>
     apiClient.post(`/documents/${id}/cancel/`, { reason }),

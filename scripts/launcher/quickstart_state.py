@@ -100,6 +100,7 @@ def ensure_production_environment(project: Project, paths: Paths) -> bool:
     contents = (
         f"SECRET_KEY={secrets.token_urlsafe(64)}\n"
         f"NUMARATOR_DATA_DIR={paths.data_dir}\n"
+        f"DOCUMENT_STORAGE_ROOT={paths.data_dir / 'documents'}\n"
         "TIME_ZONE=Europe/Istanbul\nAPP_LOG_LEVEL=INFO\n"
     )
     # O_EXCL prevents a concurrent checkout from replacing an existing signing key.

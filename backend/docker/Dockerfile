@@ -24,7 +24,7 @@ COPY config/ ./config/
 COPY apps/ ./apps/
 
 # Create dirs
-RUN mkdir -p /app/logs /app/staticfiles /app/media
+RUN mkdir -p /app/logs /app/staticfiles /app/media /app/private_documents
 
 # Create non-root user
 RUN adduser --disabled-password --gecos '' appuser && \

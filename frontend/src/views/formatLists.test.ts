@@ -36,7 +36,7 @@ function setup(context: any, file: string, count = 101) {
       can: (grant: string) => ['formats.view', 'formats.activate', 'formats.delete', 'categories.view'].includes(grant),
     }) },
     '@/api/client': { apiClient }, './client': { apiClient },
-    'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ query: {} }) },
+    'vue-router': { RouterLink: 'a', useRouter: () => ({ push() {} }), useRoute: () => ({ query: {} }) },
   })
   const view = harness.mount(file, {}, [createPinia()])
   context.after(view.unmount)

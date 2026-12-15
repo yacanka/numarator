@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NAlert, NButton, NCard, NIcon, NSpin, NTag, NText, useMessage } from 'naive-ui'
+import { ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
+import { documentsApi, type DocumentDetail } from '@/api/documents'
+import DocumentAttachments from '@/components/document/DocumentAttachments.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const message = useMessage()
+const doc = ref<DocumentDetail | null>(null)
+const error = ref('')
+const status = {
+  active: ['Aktif', 'success'],
+  cancelled: ['İptal edildi', 'error'],
+  used: ['Kullanıldı', 'info'],
+  expired: ['Süresi doldu', 'warning'],
+} as const
+
+watch(() => route.params.id, async (id, _, onCleanup) => {
+  doc.value = null
+  error.value = ''
+  if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) {
+    error.value = 'Geçersiz belge kimliği.'
+    return
+  }
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const response = await documentsApi.getDocument(id, controller.signal)
+    if (!controller.signal.aborted) doc.value = response.data.data
+  } catch (err: any) {
+    if (controller.signal.aborted) return
+    error.value = err.response?.status === 404 ? 'Belge bulunamadı.' : 'Belge bilgileri alınamadı.'
+  }
+}, { immediate: true })
+
+function date(value: string) {
+  return new Date(value).toLocaleString('tr-TR')
+}
+
+async function copyNumber() {
+  if (!doc.value) return
+  try {
+    await navigator.clipboard.writeText(doc.value.document_number)
+    message.success('Belge numarası kopyalandı.')
+  } catch {
+    message.error('Panoya erişilemedi.')
+  }
+}
+</script>
+
+<template>
+  <main class="detail">
+    <n-button text @click="router.push({ name: 'Documents' })">
+      <template #icon><n-icon><ArrowBackOutline /></n-icon></template>
+      Belgeler
+    </n-button>
+    <n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
+    <n-spin v-else-if="!doc" description="Belge yükleniyor" />
+    <template v-else>
+      <header>
+        <h1>{{ doc.document_number }}</h1>
+        <n-button quaternary circle aria-label="Belge numarasını kopyala" @click="copyNumber">
+          <template #icon><n-icon><CopyOutline /></n-icon></template>
+        </n-button>
+        <n-tag :type="status[doc.status][1]" round>{{ status[doc.status][0] }}</n-tag>
+      </header>
+      <div class="info">
+        <n-card title="Belge bilgileri">
+          <dl>
+            <dt>Sıra numarası</dt><dd>{{ doc.sequence_value }}</dd>
+            <dt>Oluşturan</dt><dd>{{ doc.generated_by_username || '—' }}</dd>
+            <dt>Oluşturulma</dt><dd>{{ date(doc.generated_at) }}</dd>
+            <template v-if="doc.used_at">
+              <dt>Kullanım</dt><dd>{{ date(doc.used_at) }}</dd>
+            </template>
+            <template v-if="doc.cancelled_at">
+              <dt>İptal</dt><dd>{{ date(doc.cancelled_at) }}</dd>
+            </template>
+            <template v-if="doc.cancellation_reason">
+              <dt>İptal gerekçesi</dt><dd>{{ doc.cancellation_reason }}</dd>
+            </template>
+            <template v-if="doc.external_reference">
+              <dt>Dış referans</dt><dd>{{ doc.external_reference }}</dd>
+            </template>
+          </dl>
+        </n-card>
+        <n-card title="Format bilgileri">
+          <dl>
+            <dt>Kategori</dt><dd>{{ doc.category_name || 'Kategorisiz' }}</dd>
+            <dt>Format</dt><dd>{{ doc.format_name }} <n-text depth="3">({{ doc.format_code }})</n-text></dd>
+            <dt>Toplam belge</dt>
+            <dd>
+              <n-button v-if="auth.can('formats.view')" text type="primary" @click="router.push({ name: 'Documents', query: { format_id: doc.format } })">
+                {{ doc.format_total.toLocaleString('tr-TR') }} belgeyi göster
+              </n-button>
+              <span v-else>{{ doc.format_total.toLocaleString('tr-TR') }}</span>
+            </dd>
+            <template v-if="doc.format_description">
+              <dt>Açıklama</dt><dd>{{ doc.format_description }}</dd>
+            </template>
+          </dl>
+        </n-card>
+      </div>
+      <document-attachments v-if="auth.can('files.view')" :key="doc.id" :document-id="String(doc.id)" />
+    </template>
+  </main>
+</template>
+
+<style scoped>
+.detail { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.detail > .n-button { justify-self: start; }
+header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+h1 { margin: 0; font-size: clamp(1.25rem, 3vw, 1.8rem); font-weight: 650; }
+.info { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 16px; }
+dl { display: grid; grid-template-columns: 36% 1fr; margin: 0; gap: 12px; }
+dt { opacity: .75; }
+dd { margin: 0; font-weight: 500; }
+@media (max-width: 480px) {
+  dl { display: block; }
+  dd:not(:last-child) { margin-bottom: 12px; }
+}
+</style>

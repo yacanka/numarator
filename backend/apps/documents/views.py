@@ -4,15 +4,26 @@ from rest_framework import viewsets, status
 from apps.core.permissions import NumberAccess
 from apps.core.exceptions import StatusConflict
 from django.db import transaction
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from django.db.models import Count, Q
 from django.utils import timezone
 from datetime import timedelta
 
 from .statistics import daily_activity, document_counts, midnight
+from .attachment_storage import open_attachment, store_attachment
 from .models import GeneratedDocument
 from .serializers import (
+    AttachmentListResponseSerializer,
+    AttachmentResponseSerializer,
+    AttachmentSerializer,
+    AttachmentUploadSerializer,
+    DocumentDetailResponseSerializer,
+    DocumentDetailSerializer,
     GeneratedDocumentSerializer,
     CancelDocumentSerializer,
     BulkStatusSerializer,
@@ -23,6 +34,7 @@ from .serializers import (
 from .filters import GeneratedDocumentFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.types import OpenApiTypes
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +46,8 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_class = GeneratedDocumentFilter
 
     def get_queryset(self):
-        return GeneratedDocument.objects.select_related(
-            'format', 'generated_by'
-        ).order_by('-generated_at')
+        fmt = 'format__category' if self.action == 'retrieve' else 'format'
+        return GeneratedDocument.objects.select_related(fmt, 'generated_by').order_by('-generated_at')
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -47,10 +58,43 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return Response({'success': True, 'data': serializer.data})
 
+    @extend_schema(responses=DocumentDetailResponseSerializer)
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
-        serializer = self.get_serializer(instance)
+        serializer = DocumentDetailSerializer(instance)
         return Response({'success': True, 'data': serializer.data})
+
+    @extend_schema(methods=['GET'], responses=AttachmentListResponseSerializer,
+                   parameters=[OpenApiParameter('page', int), OpenApiParameter('page_size', int)])
+    @extend_schema(methods=['POST'], request=AttachmentUploadSerializer, responses={201: AttachmentResponseSerializer})
+    @action(detail=True, methods=['get', 'post'], parser_classes=[MultiPartParser], filter_backends=[])
+    def attachments(self, request, pk=None):
+        """List private attachments or store one upload per request."""
+        document = self.get_object()
+        if request.method == 'POST':
+            if list(request.FILES) != ['file'] or len(request.FILES.getlist('file')) != 1:
+                raise ValidationError('Her istekte tek dosya gönderin.')
+            upload = AttachmentUploadSerializer(data=request.data)
+            upload.is_valid(raise_exception=True)
+            record = store_attachment(document, request.user, upload.validated_data['file'])
+            return Response({'success': True, 'data': AttachmentSerializer(record).data}, status=201)
+
+        page = self.paginate_queryset(document.attachments.select_related('uploaded_by'))
+        return self.get_paginated_response(AttachmentSerializer(page, many=True).data)
+
+    @extend_schema(
+        parameters=[OpenApiParameter('attachment_id', OpenApiTypes.UUID, OpenApiParameter.PATH)],
+        responses={(200, 'application/octet-stream'): OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=['get'], filter_backends=[],
+            url_path=r'attachments/(?P<attachment_id>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/download')
+    def download_attachment(self, request, pk=None, attachment_id=None):
+        record = get_object_or_404(self.get_object().attachments, pk=attachment_id)
+        response = FileResponse(open_attachment(record), as_attachment=True,
+                                filename=record.original_name, content_type='application/octet-stream')
+        response['Cache-Control'] = 'private, no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
 
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):

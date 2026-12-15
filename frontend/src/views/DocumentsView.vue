@@ -1,7 +1,7 @@
 <!-- src/views/DocumentsView.vue -->
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import {
   NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace,
   NStatistic, NText, NCheckbox, NModal, NDropdown, useMessage, type DataTableColumns,
@@ -171,7 +171,7 @@ function handlePageSizeChange(pageSize: number) {
 }
 
 function renderDocumentNumber(row: GeneratedDocument) {
-  return h(NText, { strong: true, style: 'font-family: monospace; letter-spacing: 1px' }, {
+  return h(RouterLink, { to: `/documents/${row.id}`, class: 'number' }, {
     default: () => row.document_number,
   })
 }
@@ -343,9 +343,11 @@ async function submitBulk() {
           Sayfadakileri seç
         </n-checkbox>
         <n-card v-for="row in documents" :key="row.id" size="small" class="document-card">
-          <n-checkbox :checked="selectedIds.includes(row.id)" :disabled="busy" @update:checked="toggleRow(row.id, $event)">
-            <strong class="number">{{ row.document_number }}</strong>
-          </n-checkbox>
+          <n-space align="center" :wrap="false">
+            <n-checkbox :aria-label="row.document_number + ' seç'" :checked="selectedIds.includes(row.id)"
+              :disabled="busy" @update:checked="toggleRow(row.id, $event)" />
+            <router-link class="number" :to="`/documents/${row.id}`">{{ row.document_number }}</router-link>
+          </n-space>
           <div>{{ row.format_code }} · {{ row.format_name }}</div>
           <div>Sıra {{ row.sequence_value }} · {{ row.generated_by_username }}</div>
           <div>{{ renderDate(row) }}</div>
@@ -401,5 +403,5 @@ async function submitBulk() {
 <style scoped>
 .actions { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .document-card { overflow-wrap: anywhere; }
-.number { font: 600 16px monospace; white-space: pre-wrap; }
+:deep(.number) { font: 600 14px monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; text-underline-offset: 3px; }
 </style>

@@ -45,6 +45,7 @@ services:
     volumes:
       - static_files:/app/staticfiles
       - media_files:/app/media
+      - document_files:/app/private_documents
       - logs:/app/logs
     command:
       - /bin/sh
@@ -120,4 +121,5 @@ volumes:
   redis_data:
   static_files:
   media_files:
+  document_files:
   logs:

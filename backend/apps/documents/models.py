@@ -1,4 +1,6 @@
 # apps/documents/models.py
+import uuid
+
 from django.db import models
 from django.contrib.auth import get_user_model
 
@@ -107,3 +109,18 @@ class GeneratedDocument(models.Model):
     @property
     def is_valid(self):
         return self.status == 'active'
+
+
+class DocumentAttachment(models.Model):
+    """Private storage paths are fixed at upload and never exposed via the API."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    document = models.ForeignKey(GeneratedDocument, related_name='attachments', on_delete=models.PROTECT)
+    original_name = models.CharField(max_length=255)
+    relative_path = models.CharField(max_length=512, unique=True)
+    size = models.PositiveIntegerField()
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-uploaded_at', '-pk']

@@ -50,6 +50,7 @@ test('viewer can copy in list order but cannot submit, and selection resets betw
   assert.deepEqual(copies, ['DOC-1\nDOC-2'])
   await state.submitBulk()
   assert.equal(records[0].status, 'active')
+  assert.equal(state.renderDocumentNumber(records[0]).props.to, '/documents/document-1')
   state.handlePageChange(2)
   assert.equal(state.selectedIds.length, 0)
 })

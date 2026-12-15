@@ -55,6 +55,7 @@ CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
 STATIC_ROOT = data_dir / 'staticfiles'
 MEDIA_ROOT = data_dir / 'media'
+DOCUMENT_STORAGE_ROOT = config('DOCUMENT_STORAGE_ROOT', default='') or data_dir / 'documents'  # noqa: F405
 FRONTEND_DIST = BASE_DIR.parent / 'frontend' / 'dist'  # noqa: F405
 WHITENOISE_ROOT = FRONTEND_DIST
 WHITENOISE_AUTOREFRESH = False
