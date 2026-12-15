@@ -10,7 +10,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 from datetime import timedelta
 
-from .statistics import document_counts, midnight
+from .statistics import daily_activity, document_counts, midnight
 from .models import GeneratedDocument
 from .serializers import (
     GeneratedDocumentSerializer,
@@ -18,7 +18,7 @@ from .serializers import (
     BulkStatusSerializer,
     DocumentStatusUpdateSerializer,
     DocumentNumberValidationSerializer,
-    DocumentStatsSerializer,
+    DocumentStatsResponseSerializer,
 )
 from .filters import GeneratedDocumentFilter
 from django_filters.rest_framework import DjangoFilterBackend
@@ -159,6 +159,7 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
                 'data': {'valid': False, 'exists': False}
             })
 
+    @extend_schema(responses=DocumentStatsResponseSerializer)
     @action(detail=False, methods=['get'], url_path='stats')
     def stats(self, request):
         today = timezone.localdate()
@@ -171,20 +172,12 @@ class GeneratedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
             .order_by('-count')[:10]
         )
 
-        # Daily trend (last 30 days)
-        from django.db.models.functions import TruncDate
-        daily_trend = list(
-            qs.filter(generated_at__gte=midnight(today - timedelta(days=29)))
-            .annotate(date=TruncDate('generated_at'))
-            .values('date')
-            .annotate(count=Count('id'))
-            .order_by('date')
-        )
-
+        activity = daily_activity(qs, today)
         data = {
             **document_counts(qs, today),
             'by_format': by_format,
-            'daily_trend': daily_trend,
+            'daily_trend': [day for day in activity[-30:] if day['count']],
+            'activity': activity,
         }
 
         return Response({'success': True, 'data': data})

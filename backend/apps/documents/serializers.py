@@ -54,6 +54,11 @@ class BulkStatusSerializer(serializers.Serializer):
         return documents
 
 
+class DailyCountSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    count = serializers.IntegerField()
+
+
 class DocumentStatsSerializer(serializers.Serializer):
     total_generated = serializers.IntegerField()
     active_count = serializers.IntegerField()
@@ -62,4 +67,11 @@ class DocumentStatsSerializer(serializers.Serializer):
     today_count = serializers.IntegerField()
     this_month_count = serializers.IntegerField()
     by_format = serializers.ListField()
-    recent_activity = serializers.ListField()
+    this_week_count = serializers.IntegerField()
+    daily_trend = DailyCountSerializer(many=True)
+    activity = DailyCountSerializer(many=True)
+
+
+class DocumentStatsResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = DocumentStatsSerializer()

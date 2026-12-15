@@ -242,3 +242,6 @@ class FormatLifecycleTests(TransactionTestCase):
                     formats = self.web.get('/api/v1/formats/stats/').data['data']
         self.assertEqual([docs[k] for k in ('today_count', 'this_week_count', 'this_month_count')], [2, 2, 2])
         self.assertEqual([formats[k] for k in ('today_documents', 'month_documents')], [2, 2])
+        self.assertEqual(len(docs['activity']), 365)
+        self.assertEqual([day['count'] for day in docs['activity'][-3:]], [0, 1, 2])
+        self.assertEqual(str(docs['activity'][-1]['date']), '2026-06-01')

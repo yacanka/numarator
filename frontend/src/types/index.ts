@@ -138,5 +138,6 @@ export interface DocumentStats {
   this_week_count: number
   this_month_count: number
   by_format: Array<{ format__code: string; format__name: string; count: number }>
+  activity: Array<{ date: string; count: number }>
   daily_trend: Array<{ date: string; count: number }>
 }

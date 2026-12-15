@@ -132,7 +132,7 @@ CI ayrıca Chromium, Docker, PostgreSQL ve Redis ile doğrulama yapar.
   formatların kodları saklı kalır. Varsayılan değeri olmayan bağlam
   alanları üretim sırasında zorunludur.
 - İstatistikler yapılandırılmış saat dilimini kullanır. Hafta pazartesi
-  başlar ve son 30 günlük grafiğe bugün dahildir.
+  başlar. Aktivite takvimi bugün dahil son 12 ayı gösterir.
 
 ### Geliştirme portları
 

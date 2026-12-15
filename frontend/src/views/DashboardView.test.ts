@@ -25,3 +25,16 @@ test('a failed document count does not replace the format count with zero and ca
   assert.equal(view.state.docStats.total_generated, 12)
   assert.equal(view.find('NAlert'), undefined)
 })
+
+test('calendar starts in the correct weekday, includes empty days and supports keyboard navigation', async context => {
+  const days = [0, 1, 2, 3, 4].map((count, i) => ({ date: '2026-01-0' + (i + 1), count }))
+  const view = createVueHarness().mount('@/components/ActivityCalendar.vue', { days })
+  context.after(view.unmount)
+  assert.equal(view.state.cells[0].row, 5)
+  assert.equal(view.state.cells[4].column, 3)
+  assert.equal(view.state.total, 10)
+  assert.deepEqual(Array.from(view.state.cells, (cell: any) => cell.level), [0, 1, 2, 3, 4])
+  view.state.navigate({ key: 'ArrowUp', preventDefault() {} })
+  await flushPromises()
+  assert.equal(view.state.cursor, 3)
+})

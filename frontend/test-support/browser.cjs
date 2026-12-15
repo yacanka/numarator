@@ -25,6 +25,13 @@ async function run() {
     await p.getByRole('button', { name: 'Login' }).click()
     await p.getByText('Toplam Format', { exact: true }).waitFor()
 
+    const calendar = p.getByRole('group', { name: 'Günlük belge sayıları' })
+    await calendar.waitFor()
+    assert.ok([365, 366].includes(await calendar.getByRole('button').count()))
+    await calendar.locator('[tabindex="0"]').focus()
+    await p.keyboard.press('ArrowLeft')
+    assert.equal(await calendar.locator('button:focus').count(), 1)
+
     await p.goto(app + '/settings/api-keys')
     await p.getByRole('button', { name: 'Yeni API Anahtarı' }).click()
     const modal = p.locator('.n-modal.n-card')

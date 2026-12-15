@@ -10,6 +10,7 @@ import {
   DocumentTextOutline, CheckmarkCircleOutline,
   TodayOutline, CalendarOutline, GridOutline,
 } from '@vicons/ionicons5'
+import ActivityCalendar from '@/components/ActivityCalendar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatsApi } from '@/api/formats'
 import { documentsApi } from '@/api/documents'
@@ -120,8 +121,13 @@ onMounted(loadStats)
 
         <!-- Bottom Row -->
         <n-grid v-if="docStats" :cols="2" :x-gap="16" :y-gap="16" style="margin-top: 16px" responsive="screen" :item-responsive="true">
+          <n-gi v-if="docStats.activity?.length" span="2" style="min-width: 0">
+            <n-card title="Günlük aktivite">
+              <activity-calendar :days="docStats.activity" />
+            </n-card>
+          </n-gi>
           <!-- Top Formats -->
-          <n-gi span="2 l:1">
+          <n-gi span="2">
             <n-card title="En Çok Kullanılan Formatlar">
               <template #header-extra>
                 <n-button v-if="auth.can('formats.view')" text type="primary"
@@ -156,69 +162,8 @@ onMounted(loadStats)
             </n-card>
           </n-gi>
 
-          <!-- Recent Activity -->
-          <n-gi span="2 l:1">
-            <n-card title="Günlük Aktivite (Son 30 Gün)">
-              <template v-if="docStats?.daily_trend?.length">
-                <div style="overflow-x: auto">
-                  <div class="activity-chart">
-                    <div
-                      v-for="item in docStats.daily_trend"
-                      :key="item.date"
-                      class="activity-bar"
-                    >
-                      <div
-                        class="bar"
-                        :style="{
-                          height: `${Math.min(100, (item.count / Math.max(...docStats!.daily_trend.map(d => d.count))) * 100)}px`,
-                          background: '#1890ff'
-                        }"
-                        :title="`${item.date}: ${item.count}`"
-                      />
-                      <span class="date-label">{{ item.date.slice(5) }}</span>
-                    </div>
-                  </div>
-                </div>
-              </template>
-              <n-empty v-else description="Henüz aktivite yok" />
-            </n-card>
-          </n-gi>
         </n-grid>
       </n-spin>
     </n-space>
   </div>
 </template>
-
-<style scoped>
-.activity-chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  height: 120px;
-  padding: 0 4px;
-}
-
-.activity-bar {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 1;
-  gap: 4px;
-}
-
-.bar {
-  width: 100%;
-  min-height: 4px;
-  border-radius: 2px 2px 0 0;
-  transition: height 0.3s ease;
-}
-
-.date-label {
-  font-size: 10px;
-  color: #8c8c8c;
-  white-space: nowrap;
-  transform: rotate(-45deg);
-  display: block;
-  width: 20px;
-}
-</style>
