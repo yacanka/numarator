@@ -132,6 +132,20 @@ class AccountTests(TestCase):
         self.assertEqual(self.client.delete(ROLES + 'admin/').status_code, 400)
         self.assertEqual(self.client.post(INVITES, {'role': 'unknown', 'email': 'a@example.org'}).status_code, 400)
 
+    def test_invitation_reveal_only_returns_valid_token_to_authorized_admins(self):
+        issued = self.invite()
+        url = f"{INVITES}{issued['id']}/reveal/"
+        self.assertRegex(issued['token'], r'^[\w-]{43}$')
+        client = APIClient()
+        client.force_authenticate(self.member)
+        self.assertEqual(client.post(url).status_code, 403)
+        revealed = self.client.post(url)
+        self.assertEqual(revealed.status_code, 200)
+        self.assertEqual(revealed.data['data']['token'], issued['token'])
+        self.assertEqual(revealed['Cache-Control'], 'no-store')
+        self.assertEqual(APIClient().post(REGISTER, registration(issued['token']), format='json').status_code, 201)
+        self.assertEqual(self.client.post(url).status_code, 400)
+
     def test_registration_is_single_use_and_email_and_role_are_server_owned(self):
         issued = self.invite()
         self.assertNotEqual(Invitation.objects.get().token_hash, issued['token'])
@@ -157,6 +171,7 @@ class AccountTests(TestCase):
         self.client.force_authenticate(User.objects.create_superuser('root'))
         invite = self.invite(Role.ADMIN)
         self.client.force_authenticate(self.staff)
+        self.assertEqual(self.client.post(f"{INVITES}{invite['id']}/reveal/").status_code, 403)
         self.assertEqual(self.client.post(f"{INVITES}{invite['id']}/revoke/").status_code, 403)
         response = APIClient().post(REGISTER, registration(invite['token']), format='json')
         self.assertEqual(response.status_code, 201)
@@ -179,6 +194,7 @@ class AccountTests(TestCase):
         second = self.invite()
         self.assertEqual(self.client.post(f"{INVITES}{second['id']}/revoke/").status_code, 200)
         for invite in (first, second):
+            self.assertEqual(self.client.post(f"{INVITES}{invite['id']}/reveal/").status_code, 400)
             self.assertEqual(APIClient().post(REGISTER, registration(invite['token']), format='json').status_code, 400)
         self.assertFalse(User.objects.filter(username='member').exists())
 

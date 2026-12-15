@@ -47,7 +47,10 @@ geri alabilir. Rol düşürmek aktif hesapların API anahtarlarını iptal etmez
 Hesabı pasifleştirmek bu hesabın anahtarlarıyla erişimi de durdurur.
 
 **Kullanıcılar → Kullanıcı davet et** ile e-posta ve rol seçin. Tek kullanımlık
-bağlantı 48 saat geçerlidir ve yalnızca oluşturulurken gösterilir. Bağlantıyı
+bağlantı 48 saat geçerlidir. Bekleyen davetlerde **Göster** ile bağlantıyı tekrar
+açıp kopyalayabilirsiniz. Yönetici davetini yalnızca süper yönetici açabilir.
+Eski sürümde veya farklı bir imzalama anahtarıyla oluşturulan bağlantı yeniden
+gösterilemez. Gerekirse daveti iptal edin ve yeni davet oluşturun. Bağlantıyı
 güvenli bir kanaldan paylaşın. Alıcı bağlantıya sahip olduğu için kayıt olabilir,
 ayrıca e-posta doğrulaması yapılmaz. Alıcının erişebildiği HTTPS adresinden davet
 oluşturun. `localhost` bağlantıları başka bir bilgisayarda sunucunuza ulaşmaz.

@@ -33,6 +33,7 @@ const inviteOpen = ref(false)
 const email = ref('')
 const role = ref<Role>('viewer')
 const link = ref('')
+const expiresAt = ref('')
 const editing = ref<Account | null>(null)
 const active = ref(false)
 const modalStyle = { width: 'min(430px, calc(100vw - 32px))' }
@@ -94,6 +95,7 @@ function openInvite() {
 function closeInvite() {
   inviteOpen.value = false
   link.value = ''
+  expiresAt.value = ''
 }
 
 function edit(user: Account) {
@@ -117,9 +119,23 @@ async function save(action: () => Promise<void>) {
 function invite() {
   return save(async () => {
     const { data } = await accountsApi.invite(email.value.trim(), role.value)
-    link.value = new URL('/register#' + data.data.token, window.location.origin).href
+    showLink(data.data)
     tab.value = 'invites'
     await load()
+  })
+}
+
+function showLink(item: Invitation & { token: string }) {
+  email.value = item.email
+  expiresAt.value = item.expires_at
+  link.value = new URL('/register#' + item.token, window.location.origin).href
+  inviteOpen.value = true
+}
+
+function reveal(id: string) {
+  return save(async () => {
+    const { data } = await accountsApi.reveal(id)
+    showLink(data.data)
   })
 }
 
@@ -201,13 +217,14 @@ function revoke(id: string) {
             <div>{{ roleLabel(item.role) }}</div>
             <div><n-tag size="small">{{ inviteState(item) }}</n-tag></div>
             <div><n-text depth="3">Son geçerlilik</n-text><br />{{ formatDate(item.expires_at) }}</div>
-            <div>
-              <n-popconfirm v-if="inviteState(item) === 'Bekliyor' && (item.role !== 'admin' || auth.user?.is_superuser)"
+            <n-space v-if="inviteState(item) === 'Bekliyor' && (item.role !== 'admin' || auth.user?.is_superuser)" justify="end">
+              <n-button size="small" :disabled="saving" @click="reveal(item.id)">Göster</n-button>
+              <n-popconfirm
                 positive-text="İptal et" negative-text="Vazgeç" @positive-click="revoke(item.id)">
                 <template #trigger><n-button size="small" :disabled="saving">İptal et</n-button></template>
                 Bu davet bağlantısı iptal edilsin mi?
               </n-popconfirm>
-            </div>
+            </n-space>
           </div>
         </template>
         <role-manager v-else :catalog="catalog" @changed="load()" />
@@ -220,7 +237,7 @@ function revoke(id: string) {
     :closable="!saving" :close-on-esc="!saving && !link" @update:show="closeInvite"
     :title="link ? 'Davet bağlantısı hazır' : 'Kullanıcı davet et'">
     <n-space v-if="link" vertical>
-      <n-alert type="warning">Bu bağlantı yalnızca burada gösterilir. 48 saat içinde bir kez kullanılabilir.</n-alert>
+      <n-alert type="warning">Bu bağlantı {{ formatDate(expiresAt) }} tarihine kadar bir kez kullanılabilir.</n-alert>
       <div>Bağlantıyı yalnızca <strong>{{ email }}</strong> ile paylaşın.</div>
       <n-input type="textarea" :value="link" readonly :autosize="{ minRows: 3 }"
         :input-props="{ 'aria-label': 'Davet bağlantısı', spellcheck: false }" />
@@ -265,7 +282,7 @@ function revoke(id: string) {
 <style scoped>
 h1 { font-size: 24px; margin: 0 0 6px; }
 .filter-row { margin-block: 16px; }
-.entry { display: grid; grid-template-columns: 2fr 1.3fr 1fr 1.4fr 90px; align-items: center; gap: 12px;
+.entry { display: grid; grid-template-columns: 2fr 1.3fr 1fr 1.4fr 160px; align-items: center; gap: 12px;
   padding: 16px 0; border-top: 1px solid var(--n-border-color); overflow-wrap: anywhere; }
 .entry > :last-child { text-align: right; }
 @media (max-width: 1040px) {

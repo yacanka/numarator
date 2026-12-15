@@ -10,6 +10,35 @@ const catalog = {
   requires: { 'files.view': ['documents.view'], 'files.download': ['documents.view', 'files.view'] },
 }
 
+test('the user page uses server roles and reveals a pending link without issuing a new one', async context => {
+  const api = {
+    roles: async () => ({ data: { data: catalog } }),
+    users: async () => ({ data: { data: [], pagination: { total_pages: 1 } } }),
+    reveal: async (id: string) => {
+      assert.equal(id, 'test')
+      return { data: { data: { email: 'member@example.org', token: 'example', expires_at: '2030-01-01' } } }
+    },
+  }
+  const harness = createVueHarness({
+    '@/api/accounts': { accountsApi: api },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 3, is_superuser: false } }) },
+  }, { window: { location: { origin: 'https://example.org' } } })
+  const page = harness.mount('@/views/UsersView.vue')
+  context.after(page.unmount)
+  await flushPromises()
+  const state = page.state
+  state.openInvite()
+  assert.equal(state.role, 'reader')
+  assert.deepEqual(Array.from(state.roleOptions, (r: any) => r.value), ['reader', 'author'])
+  state.closeInvite()
+  await state.reveal('test')
+  assert.equal(state.link, 'https://example.org/register#example')
+  assert.equal(state.inviteOpen, true)
+  assert.equal(state.email, 'member@example.org')
+  state.closeInvite()
+  assert.equal(state.link, '')
+})
+
 test('copy edits a new role and required grants follow the selected permissions', async context => {
   const calls: any[] = []
   const harness = createVueHarness({ '@/api/accounts': { accountsApi: {

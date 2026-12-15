@@ -57,5 +57,6 @@ export const accountsApi = {
   invite: (email: string, role: Role) =>
     apiClient.post<ApiResponse<Invitation & { token: string }>>('/invitations/', { email, role }),
   revoke: (id: string) => apiClient.post(`/invitations/${id}/revoke/`),
+  reveal: (id: string) => apiClient.post<ApiResponse<Invitation & { token: string }>>(`/invitations/${id}/reveal/`),
   register: (values: Registration) => apiClient.post('/auth/register/', values),
 }

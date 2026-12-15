@@ -18,6 +18,7 @@ urlpatterns = [
     path('api/v1/roles/<slug:code>/', roles.RoleDetail.as_view(), name='role_detail'),
     path('api/v1/invitations/', accounts.InvitationList.as_view(), name='invitations'),
     path('api/v1/invitations/<uuid:pk>/revoke/', accounts.RevokeInvitation.as_view(), name='revoke_invitation'),
+    path('api/v1/invitations/<uuid:pk>/reveal/', accounts.RevealInvitation.as_view(), name='reveal_invitation'),
     path('api/v1/integrations/', include('apps.integrations.urls')),
     path('api/private/v1/', include('apps.integrations.private_urls')),
 ]
