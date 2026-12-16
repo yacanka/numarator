@@ -1,0 +1,96 @@
+import type { ListSpec, FieldSpec } from '../sharepoint/provision.ts'
+import { odataString, SpError, type Store, type Row } from '../sharepoint/store.ts'
+import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
+
+export const prefix = 'NUM_Test_'
+export const groups = {
+  reader: prefix + 'Readers', writer: prefix + 'Operators', designer: prefix + 'Designers',
+  uploader: prefix + 'Uploaders', downloader: prefix + 'Downloaders', admin: prefix + 'Admins',
+}
+export const names = [
+  'Categories','Formats','FormatVersions','Sequences','Documents','Operations',
+  'Attachments','Users','Roles','Integrations','AuditLogs','Settings','Profiles',
+] as const
+export type Table = typeof names[number]
+export const lists = Object.fromEntries(names.map(t => [t, prefix + t])) as Record<Table,string>
+const indexed = (name: string, unique = false): FieldSpec => ({ name, type: 'Text', indexed: true, unique })
+const note = (name: string): FieldSpec => ({ name, type: 'Note' })
+const acl: Record<Table, string[]> = {
+  Categories:[groups.designer], Formats:[groups.designer], FormatVersions:[groups.designer],
+  Documents:[groups.writer], Operations:[groups.writer,groups.designer],
+  Sequences:[groups.writer,groups.designer], AuditLogs:[groups.writer,groups.designer,groups.uploader],
+  Attachments:[groups.uploader], Users:[], Roles:[], Integrations:[], Settings:[], Profiles:[groups.reader],
+}
+export const schema: ListSpec[] = names.map(table => {
+  const fields: FieldSpec[] = [{...indexed('NumKey',true),required:true},note('NumData')]
+  if (['Categories','Formats','FormatVersions','Sequences','Documents','Operations'].includes(table)) {
+    fields.push(note('NumNext'),indexed('NumPending'))
+  }
+  if (table === 'Documents') fields.push(indexed('NumNumber',true),indexed('NumFormat'),
+    {name:'NumDate',type:'DateTime',indexed:true})
+  if (table === 'FormatVersions') fields.push(indexed('NumFormat'))
+  if (table === 'Attachments') fields.push(indexed('NumDocument'))
+  if (table === 'Operations') fields.push(indexed('NumState'))
+  const read = table === 'Attachments' ? [groups.downloader] :
+    table === 'AuditLogs' ? [] : [groups.reader]
+  return {title:lists[table],fields,read,write:[...acl[table],groups.admin],attachments:table === 'Attachments',ownItems:table==='Profiles'}
+})
+
+export function fail(message: string, status = 400): never { throw new SpError(message, status) }
+export function requireGrant(user: {is_staff:boolean;permissions?:string[]}, grant:string) {
+  if (!user.is_staff && !user.permissions?.includes(grant)) fail('Bu işlem için yetkiniz yok.',403)
+}
+export async function byKey(db:Store,table:Table,key:string):Promise<Row | undefined> {
+  return (await db.rows(lists[table],{filter:'NumKey eq ' + odataString(key),top:1}))[0]
+}
+
+export function encode(value: unknown): string {
+  const json = JSON.stringify(value)
+  if (json.length < 30000) return json
+  // Repeated context across a large batch compresses particularly well.
+  const bytes = zlibSync(strToU8(json))
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return '~' + btoa(binary)
+}
+export function decode<T = any>(text:string): T {
+  const json = text.startsWith('~')
+    ? strFromU8(unzlibSync(Uint8Array.from(atob(text.slice(1)), c => c.charCodeAt(0))))
+    : text
+  return JSON.parse(json)
+}
+export async function hash(text:string):Promise<string> {
+  const result = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(result), b => b.toString(16).padStart(2,'0')).join('')
+}
+export function canonical(value:unknown):string {
+  return JSON.stringify(value, (_,obj) => obj && typeof obj === 'object' && !Array.isArray(obj)
+    ? Object.fromEntries(Object.keys(obj).sort().map(key => [key,obj[key]])) : obj)
+}
+export function create(db:Store,table:Table,key:string,data:unknown,extra:Record<string,unknown>={}) {
+  return db.create(lists[table], {Title:key,NumKey:key,NumData:encode(data),...extra})
+}
+export const gateKey = 'publication'
+export async function initializeGate(db:Store) {
+  if (!await byKey(db,'Sequences',gateKey)) await create(db,'Sequences',gateKey,{revision:0})
+}
+
+export type Session = {
+  user:import('../types/index.ts').User
+  db:Store
+}
+type PageOptions = {page?:number;page_size?:number}
+export function pageBounds(filters:PageOptions) {
+  const size = Math.max(1,Math.min(100,filters.page_size || 20))
+  const current = Math.max(1,filters.page || 1)
+  if (!Number.isSafeInteger(current) || !Number.isSafeInteger(size)) fail('Geçersiz sayfa boyutu veya numarası.')
+  return {size,current,start:(current-1)*size}
+}
+export function page<T>(rows:T[],filters:PageOptions={},count=rows.length,alreadyPaged=false) {
+  const {size,current,start} = pageBounds(filters)
+  const totalPages = Math.max(1,Math.ceil(count/size))
+  if (current>totalPages) fail('Sayfa bulunamadı.',404)
+  return {success:true, data:alreadyPaged ? rows : rows.slice(start,start+size),
+    pagination:{count, page_size:size,total_pages:totalPages,current_page:current,
+      next:current*size<count?'?page='+(current+1):null,previous:current>1?'?page='+(current-1):null}}
+}

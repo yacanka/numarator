@@ -1,0 +1,525 @@
+<!-- src/views/DocumentsView.vue -->
+<script setup lang="ts">
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import {
+  NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace, NDatePicker,
+  NStatistic, NText, NCheckbox, NModal, NDropdown, useMessage, type DataTableColumns,
+} from 'naive-ui'
+import { documentsApi, type DocumentFilters } from '@/api/documents'
+import { useFormatPages } from '@/composables/useFormatPages'
+import { useNarrowScreen } from '@/composables/useNarrowScreen'
+import { useFormatsStore } from '@/stores/formats'
+import { useAuthStore } from '@/stores/auth'
+import type { GeneratedDocument } from '@/types'
+
+const narrow = useNarrowScreen()
+const route = useRoute()
+const message = useMessage()
+const formatsStore = useFormatsStore()
+const auth = useAuthStore()
+const SEARCH_DEBOUNCE_MS = 300
+
+const documents = ref<GeneratedDocument[]>([])
+const loading = ref(false)
+const searchQuery = ref('')
+const dateFrom = ref<string | null>(null)
+const dateTo = ref<string | null>(null)
+const checking = ref(false)
+const verification = ref('')
+async function verifyExact() {
+  if (checking.value || !searchQuery.value) return
+  const number = searchQuery.value
+  checking.value = true
+  try {
+    const { data } = await documentsApi.validateNumber(number)
+    const found = data.data
+    if (searchQuery.value !== number) return
+    const label = documentStatusOptions.find(o => o.value === found.status)?.label
+    verification.value = !found.exists ? 'Numara bulunamadı' : found.valid ? 'Numara geçerli' : 'Geçersiz numara · ' + label
+  } catch { message.error('Numara doğrulanamadı.') }
+  finally { checking.value = false }
+}
+const statusFilter = ref('all')
+const formatFilter = ref<string | null>(auth.can('formats.view') ? normalizeFormatId(route.query.format_id) : null)
+const categoryFilter = ref<string | null>(null)
+const exportOpen = ref(false)
+const exporting = ref(false)
+const exportScope = ref<'filtered' | 'all' | 'format' | 'category'>('filtered')
+const exportFormat = ref<string | null>(null)
+const exportCategory = ref<string | null>(null)
+let exportRequest: AbortController | undefined
+let historyRequest: AbortController | undefined
+const exportOptions = computed(() => [
+  { label: `Mevcut filtreler • ${pagination.value.itemCount} belge`, value: 'filtered' },
+  { label: 'Tüm belgeler', value: 'all' },
+  ...(auth.can('formats.view') ? [{ label: 'Tek format', value: 'format' }] : []),
+  ...(auth.can('categories.view') ? [{ label: 'Tek kategori', value: 'category' }] : []),
+])
+const updatingStatusIds = ref<string[]>([])
+const selectedIds = ref<Array<string | number>>([])
+const selected = computed(() => documents.value.filter(row => selectedIds.value.includes(row.id)))
+const bulkOpen = ref(false)
+const saving = ref(false)
+const bulkStatus = ref<GeneratedDocument['status']>('used')
+const reason = ref('')
+const busy = computed(() => saving.value || loading.value || updatingStatusIds.value.length > 0)
+const actions = computed(() => [
+  { label: 'Numaraları kopyala', key: 'copy' },
+  ...(allowedStatuses.value.length ? [{ label: 'Durumu değiştir', key: 'status' }] : []),
+])
+const pagination = ref({ page: 1, pageSize: 20, itemCount: 0 })
+let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined
+let latestFetchId = 0
+
+const documentStatusOptions = [
+  { label: 'Aktif', value: 'active' },
+  { label: 'Kullanıldı', value: 'used' },
+  { label: 'İptal', value: 'cancelled' },
+  { label: 'Süresi Doldu', value: 'expired' },
+]
+
+const statusOptions = [
+  { label: 'Tümü', value: 'all' },
+  ...documentStatusOptions,
+]
+
+function maySetStatus(status: string) {
+  return auth.can(status === 'cancelled' ? 'numbers.cancel' : 'numbers.status')
+}
+
+const allowedStatuses = computed(() => documentStatusOptions.filter(item => maySetStatus(item.value)))
+
+function rowStatusOptions(row: GeneratedDocument) {
+  return documentStatusOptions.filter(item => item.value === row.status || maySetStatus(item.value))
+}
+
+const { items: choices, remote, load, batch, loading: choicesLoading, search, openFormatMenu, scrollFormats } =
+  useFormatPages(true, () => message.error('Format listesi alınamadı'))
+const formatOptions = computed(() =>
+  choices.value.map((format) => ({ label: `${format.code} - ${format.name}`, value: format.id }))
+)
+
+const categoryOptions = computed(() =>
+  formatsStore.categories.map((category) => ({ label: category.name, value: category.id }))
+)
+
+const columns: DataTableColumns<GeneratedDocument> = [
+  { type: 'selection', disabled: () => busy.value },
+  { title: 'Numara', key: 'document_number', render: renderDocumentNumber },
+  { title: 'Format', key: 'format_name', render: renderFormat },
+  { title: 'Durum', key: 'status', render: renderStatus },
+  { title: 'Sıra', key: 'sequence_value', width: 90 },
+  { title: 'Oluşturan', key: 'generated_by_username' },
+  { title: 'Oluşturulma', key: 'generated_at', render: renderDate },
+]
+
+onMounted(async () => {
+  if (auth.can('categories.view')) {
+    formatsStore.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
+  }
+  if (auth.can('formats.view')) load()
+  await fetchDocuments()
+})
+
+watch(searchQuery, () => {
+  verification.value = ''
+  historyRequest?.abort()
+  resetSelection()
+  latestFetchId++
+  loading.value = true
+  pagination.value.page = 1
+  clearSearchDebounce()
+  searchDebounceTimer = setTimeout(fetchDocuments, SEARCH_DEBOUNCE_MS)
+})
+
+watch([statusFilter, formatFilter, categoryFilter, dateFrom, dateTo], () => {
+  pagination.value.page = 1
+  fetchDocuments()
+})
+
+watch(() => route.query.format_id, (formatId) => {
+  formatFilter.value = auth.can('formats.view') ? normalizeFormatId(formatId) : null
+})
+
+onBeforeUnmount(() => {
+  historyRequest?.abort()
+  exportRequest?.abort()
+  clearSearchDebounce()
+  latestFetchId += 1
+})
+
+function normalizeFormatId(formatId: unknown) {
+  return typeof formatId === 'string' ? formatId : null
+}
+
+function clearSearchDebounce() {
+  if (searchDebounceTimer === undefined) return
+  clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = undefined
+}
+
+function currentFilters(): DocumentFilters {
+  return {
+    search: searchQuery.value || undefined,
+    format_id: formatFilter.value || undefined,
+    category: categoryFilter.value ?? undefined,
+    status: statusFilter.value === 'all' ? undefined : statusFilter.value,
+    ...(dateFrom.value ? { date_from: dateFrom.value } : {}),
+    ...(dateTo.value ? { date_to: dateTo.value } : {}),
+  }
+}
+
+function openExport() {
+  exportScope.value = 'filtered'
+  exportCategory.value = categoryFilter.value
+  exportFormat.value = formatFilter.value
+  exportOpen.value = true
+}
+
+const exportFilters = computed(() => {
+  switch (exportScope.value) {
+    case 'filtered': return currentFilters()
+    case 'all': return {}
+    case 'format': return exportFormat.value && auth.can('formats.view') ? { format_id: exportFormat.value } : null
+    case 'category': return exportCategory.value && auth.can('categories.view') ? { category: exportCategory.value } : null
+  }
+})
+
+async function downloadReport() {
+  if (!auth.can('documents.export') || exporting.value || !exportFilters.value) return
+  exporting.value = true
+  exportRequest = new AbortController()
+  try {
+    const { data } = await documentsApi.exportDocuments(exportFilters.value, exportRequest.signal)
+    if (exportRequest.signal.aborted) return
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(data)
+    link.download = `belgeler-${new Date().toISOString().slice(0, 10)}.xlsx`
+    try {
+      link.click()
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    }
+    exportOpen.value = false
+  } catch {
+    if (!exportRequest.signal.aborted) message.error('Excel raporu indirilemedi. Lütfen tekrar deneyin.')
+  } finally {
+    exporting.value = false
+    exportRequest = undefined
+  }
+}
+
+async function fetchDocuments(): Promise<void> {
+  historyRequest?.abort()
+  const request = new AbortController()
+  historyRequest = request
+  resetSelection()
+  clearSearchDebounce()
+  const fetchId = ++latestFetchId
+  loading.value = true
+  try {
+    const response = await documentsApi.getDocuments({
+      ...currentFilters(),
+      page: pagination.value.page,
+      page_size: pagination.value.pageSize,
+    }, request.signal)
+    if (fetchId !== latestFetchId) return
+    documents.value = response.data.data
+    pagination.value.itemCount = response.data.pagination.count
+  } catch (err: any) {
+    if (fetchId !== latestFetchId) return
+    // A concurrent update can remove the filtered page entirely.
+    if (err.response?.status === 404 && pagination.value.page > 1) {
+      pagination.value.page = 1
+      return fetchDocuments()
+    }
+    message.error(err.response?.data?.error?.message || 'Belge numaraları alınamadı')
+  } finally {
+    if (historyRequest === request) historyRequest = undefined
+    if (fetchId === latestFetchId) loading.value = false
+  }
+}
+
+function handlePageChange(page: number) {
+  pagination.value.page = page
+  fetchDocuments()
+}
+
+function handlePageSizeChange(pageSize: number) {
+  pagination.value.page = 1
+  pagination.value.pageSize = pageSize
+  fetchDocuments()
+}
+
+function renderDocumentNumber(row: GeneratedDocument) {
+  return h(RouterLink, { to: `/documents/${row.id}`, class: 'number' }, {
+    default: () => row.document_number,
+  })
+}
+
+function renderFormat(row: GeneratedDocument) {
+  return h('div', [
+    h(NText, { strong: true }, { default: () => row.format_code }),
+    h('br'),
+    h(NText, { depth: 3, style: 'font-size: 12px' }, { default: () => row.format_name }),
+  ])
+}
+
+function renderStatus(row: GeneratedDocument) {
+  if (!allowedStatuses.value.length) return statusLabel(row.status)
+  return h(NSelect, {
+    value: row.status,
+    options: rowStatusOptions(row),
+    size: 'small',
+    disabled: saving.value || loading.value || isStatusUpdating(row.id),
+    loading: isStatusUpdating(row.id),
+    style: 'width: 140px',
+    onUpdateValue: (value) => handleStatusChange(row, value),
+  })
+}
+
+function renderDate(row: GeneratedDocument) {
+  return new Date(row.generated_at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })
+}
+
+function isStatusUpdating(id: string) {
+  return updatingStatusIds.value.includes(id)
+}
+
+async function handleStatusChange(row: GeneratedDocument, nextStatus: GeneratedDocument['status']) {
+  if (!maySetStatus(nextStatus) || saving.value || row.status === nextStatus || isStatusUpdating(row.id)) return
+  updatingStatusIds.value = [...updatingStatusIds.value, row.id]
+  try {
+    const response = await documentsApi.updateStatus(row.id, nextStatus, '', row.status)
+    applyDocumentUpdate(response.data.data)
+    await fetchDocuments()
+    message.success('Durum güncellendi')
+  } catch (err: any) {
+    message.error(err.response?.data?.error?.message || 'Durum güncellenemedi')
+    if (err.response?.status === 409) await fetchDocuments()
+  } finally {
+    updatingStatusIds.value = updatingStatusIds.value.filter((id) => id !== row.id)
+  }
+}
+
+function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
+  verification.value = ''
+  const index = documents.value.findIndex((item) => item.id === updatedDocument.id)
+  if (index === -1) return
+
+  if (statusFilter.value !== 'all' && updatedDocument.status !== statusFilter.value) {
+    documents.value.splice(index, 1)
+    pagination.value.itemCount = Math.max(0, pagination.value.itemCount - 1)
+    const lastPage = Math.max(1, Math.ceil(pagination.value.itemCount / pagination.value.pageSize))
+    pagination.value.page = Math.min(pagination.value.page, lastPage)
+    return
+  }
+
+  documents.value[index] = updatedDocument
+}
+
+function resetSelection() {
+  selectedIds.value = []
+  bulkOpen.value = false
+}
+
+function statusLabel(status: GeneratedDocument['status']) {
+  return documentStatusOptions.find(option => option.value === status)?.label
+}
+
+function toggleRow(id: string, checked: boolean) {
+  selectedIds.value = checked ? [...selectedIds.value, id] : selectedIds.value.filter(key => key !== id)
+}
+
+async function bulkAction(key: string) {
+  if (busy.value || !selected.value.length) return
+  if (key === 'copy') {
+    const numbers = selected.value.map(row => row.document_number)
+    try {
+      await navigator.clipboard.writeText(numbers.join('\n'))
+      message.success(`${numbers.length} numara kopyalandı.`)
+    } catch {
+      message.error('Panoya erişilemedi. Tarayıcı iznini kontrol edin.')
+    }
+    return
+  }
+  if (!allowedStatuses.value.length) return
+  reason.value = ''
+  bulkStatus.value = maySetStatus('used') ? 'used' : 'cancelled'
+  bulkOpen.value = true
+}
+
+async function submitBulk() {
+  if (busy.value || !maySetStatus(bulkStatus.value) || !selected.value.length) return
+  saving.value = true
+  try {
+    const result = await documentsApi.bulkStatus(selected.value, bulkStatus.value,
+      bulkStatus.value === 'cancelled' ? reason.value.trim() : '')
+    result.data.data.forEach(applyDocumentUpdate)
+    await fetchDocuments()
+    message.success('Seçilen belgelerin durumu güncellendi.')
+  } catch (err: any) {
+    message.error(err.response?.data?.error?.message || 'Durumlar güncellenemedi. Listeyi yenileyin.')
+    if (err.response?.status === 409) await fetchDocuments()
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <div>
+    <n-space align="center" justify="space-between" style="margin-bottom: 24px">
+      <div>
+        <n-text tag="h1" style="margin: 0; font-size: 24px; font-weight: 600">
+          Belgeler
+        </n-text>
+        <n-text depth="3">Oluşturulan belge numaralarını buradan takip edebilirsiniz.</n-text>
+      </div>
+      <n-space align="center" :size="20">
+        <n-statistic label="Toplam" :value="pagination.itemCount" />
+        <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy" @click="openExport">
+          Excel indir
+        </n-button>
+      </n-space>
+    </n-space>
+
+    <n-card size="small" style="margin-bottom: 16px">
+      <div class="filter-row">
+        <n-input v-model:value="searchQuery" clearable placeholder="Numara ara..." style="width: 240px" />
+        <n-button :disabled="!searchQuery" :loading="checking" @click="verifyExact">Numarayı doğrula</n-button>
+        <n-text v-if="verification" role="status">{{ verification }}</n-text>
+        <n-date-picker v-model:formatted-value="dateFrom" type="date" clearable value-format="yyyy-MM-dd"
+          format="dd.MM.yyyy" placeholder="Başlangıç" style="width:160px" />
+        <n-date-picker v-model:formatted-value="dateTo" type="date" clearable value-format="yyyy-MM-dd"
+          format="dd.MM.yyyy" placeholder="Bitiş" style="width:160px" />
+        <n-select v-model:value="statusFilter" :options="statusOptions" style="width: 160px" />
+        <n-select
+          v-if="auth.can('categories.view')"
+          v-model:value="categoryFilter"
+          :options="categoryOptions"
+          clearable
+          filterable
+          placeholder="Format kategorisi seçin"
+          style="width: 240px"
+        />
+        <n-select
+          v-if="auth.can('formats.view')"
+          v-model:value="formatFilter"
+          :options="formatOptions"
+          :remote="remote"
+          :loading="choicesLoading"
+          :reset-menu-on-options-change="batch === 1"
+          @update:show="openFormatMenu"
+          @search="remote && search({ search: $event })"
+          @scroll="scrollFormats"
+          clearable
+          filterable
+          placeholder="Format seçin"
+          style="width: 280px"
+        />
+        <div class="actions">
+          <n-button :disabled="saving" :loading="loading" @click="fetchDocuments">Yenile</n-button>
+          <n-dropdown trigger="click" :options="actions" :disabled="busy || !selected.length" @select="bulkAction">
+            <n-button type="primary" :disabled="busy || !selected.length">Toplu İşlemler ({{ selected.length }})</n-button>
+          </n-dropdown>
+        </div>
+      </div>
+    </n-card>
+
+    <n-spin v-if="narrow" :show="loading">
+      <n-empty v-if="!loading && !documents.length" description="Belge bulunamadı" />
+      <n-space vertical>
+        <n-checkbox v-if="documents.length" :checked="selected.length === documents.length"
+          :indeterminate="selected.length > 0 && selected.length < documents.length" :disabled="busy"
+          @update:checked="selectedIds = $event ? documents.map(row => row.id) : []">
+          Sayfadakileri seç
+        </n-checkbox>
+        <n-card v-for="row in documents" :key="row.id" size="small" class="document-card">
+          <n-space align="center" :wrap="false">
+            <n-checkbox :aria-label="row.document_number + ' seç'" :checked="selectedIds.includes(row.id)"
+              :disabled="busy" @update:checked="toggleRow(row.id, $event)" />
+            <router-link class="number" :to="`/documents/${row.id}`">{{ row.document_number }}</router-link>
+          </n-space>
+          <div>{{ row.format_code }} · {{ row.format_name }}</div>
+          <div>Sıra {{ row.sequence_value }} · {{ row.generated_by_username }}</div>
+          <div>{{ renderDate(row) }}</div>
+          <n-select
+            v-if="allowedStatuses.length"
+            :aria-label="row.document_number + ' durumu'" :value="row.status"
+            :options="rowStatusOptions(row)" :disabled="saving || loading || isStatusUpdating(row.id)"
+            :loading="isStatusUpdating(row.id)" style="margin-top: 12px"
+            @update:value="handleStatusChange(row, $event)"
+          />
+          <div v-else>{{ statusLabel(row.status) }}</div>
+        </n-card>
+        <n-pagination v-if="pagination.itemCount > pagination.pageSize"
+          :page="pagination.page" :page-size="pagination.pageSize" :item-count="pagination.itemCount"
+          :page-slot="5" @update:page="handlePageChange" />
+      </n-space>
+    </n-spin>
+    <n-card v-else>
+      <n-data-table
+        remote
+        v-model:checked-row-keys="selectedIds"
+        :row-key="row => row.id"
+        :columns="columns"
+        :data="documents"
+        :loading="loading"
+        :pagination="{
+          page: pagination.page,
+          pageSize: pagination.pageSize,
+          itemCount: pagination.itemCount,
+          showSizePicker: true,
+          pageSizes: [10, 20, 50, 100],
+          onChange: handlePageChange,
+          onUpdatePageSize: handlePageSizeChange,
+        }"
+      />
+    </n-card>
+    <n-modal v-if="auth.can('documents.export')" v-model:show="exportOpen" preset="card" title="Excel raporu"
+      style="width: min(440px, calc(100vw - 32px))" :closable="!exporting"
+      :mask-closable="!exporting" :close-on-esc="!exporting">
+      <n-space vertical :size="16">
+        <n-select v-model:value="exportScope" :options="exportOptions" :disabled="exporting" aria-label="Rapor kapsamı" />
+        <n-select v-if="exportScope === 'category'" v-model:value="exportCategory" :options="categoryOptions"
+          filterable placeholder="Kategori seçin" aria-label="Rapor kategorisi" :disabled="exporting" />
+        <n-select v-if="exportScope === 'format'" v-model:value="exportFormat" :options="formatOptions"
+          filterable placeholder="Format seçin" aria-label="Rapor formatı" :disabled="exporting"
+          :remote="remote" :loading="choicesLoading" :reset-menu-on-options-change="batch === 1"
+          @update:show="openFormatMenu" @search="remote && search({ search: $event })" @scroll="scrollFormats" />
+        <n-text depth="3">
+          {{ exportScope === 'filtered'
+            ? 'Filtrelere uyan tüm sayfalar rapora dahil edilir.'
+            : 'Rapor yalnızca burada seçtiğiniz kapsamı kullanır. Liste filtreleri uygulanmaz.' }}
+        </n-text>
+        <n-space justify="end">
+          <n-button :disabled="exporting" @click="exportOpen = false">Vazgeç</n-button>
+          <n-button type="primary" :loading="exporting" :disabled="!exportFilters" @click="downloadReport">
+            Raporu indir (.xlsx)
+          </n-button>
+        </n-space>
+      </n-space>
+    </n-modal>
+    <n-modal v-model:show="bulkOpen" preset="card" title="Toplu durum değişikliği"
+      style="width: min(440px, calc(100vw - 32px))" :closable="!saving" :mask-closable="!saving" :close-on-esc="!saving">
+      <n-space vertical>
+        <n-select v-model:value="bulkStatus" :options="allowedStatuses" :disabled="saving" aria-label="Yeni durum" />
+        <n-input v-if="bulkStatus === 'cancelled'" v-model:value="reason" type="textarea" :maxlength="500"
+          placeholder="İptal gerekçesi (isteğe bağlı)" :disabled="saving" />
+        <div>{{ selected.length }} belgenin durumu “{{ statusLabel(bulkStatus) }}” olacak.</div>
+        <n-space justify="end">
+          <n-button :disabled="saving" @click="bulkOpen = false">Vazgeç</n-button>
+          <n-button type="primary" :loading="saving" @click="submitBulk">Onayla</n-button>
+        </n-space>
+      </n-space>
+    </n-modal>
+  </div>
+</template>
+
+<style scoped>
+.actions { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.document-card { overflow-wrap: anywhere; }
+:deep(.number) { font: 600 14px monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; text-underline-offset: 3px; }
+</style>

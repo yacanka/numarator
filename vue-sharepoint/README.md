@@ -1,0 +1,71 @@
+# Numaratör · Vue ve SharePoint Server 2019
+
+Ayrı bir Vue 3 uygulamasıdır. Tarayıcı, klasik sayfanın açık Windows/SharePoint oturumuyla aynı HTTPS sitesinin REST uçlarına bağlanır. Veriler yalnızca bu sürümün `NUM_Test_` listelerinde tutulur. Django veritabanından otomatik aktarım yapılmaz. İlk kurulumda üretim formatı, kategori veya belge oluşturulmaz.
+
+**Kurulum ve geri dönüş** için kaynak ağaçta [dağıtım rehberini](deployment/KURULUM.md), hazır pakette kökteki `KURULUM.md` dosyasını izleyin. Kurulumu site izinlerini yönetebilen bir hesapla ayrı bir test sitesinde yapın. Microsoft'un [SharePoint Server 2019 yaşam döngüsüne](https://learn.microsoft.com/en-us/lifecycle/products/sharepoint-server-2019) göre genişletilmiş destek Temmuz 2026'da sona erdi. Üretime geçmeden önce kurumun destek ve güvenlik kararını alın.
+
+## Geliştirme
+
+Node.js 22.18+ veya güncel 24/26 ve npm ile bu klasörde çalışın. Node.js yalnızca geliştirme, sınama ve derlemede kullanılır.
+
+```sh
+npm ci
+npm run dev
+npm test
+npm run test:browser
+npm run build
+npm run test:release
+npm audit
+```
+
+Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
+
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.0.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+
+## İşlev ve uyumluluk
+
+| Alan | Vue + SharePoint davranışı |
+| --- | --- |
+| Panel | Toplam, aktif, kullanılan ve iptal edilen sayılar, bugün, pazartesiyle başlayan hafta, ay, son 12 ayın etkinliği ve ilk 10 format |
+| Formatlar | Arama, filtre, ekleme, düzenleme, kopyalama, etkinleştirme, devre dışı bırakma, arşiv, sürüm geçmişi, kategori yönetimi ve önizleme |
+| Üretim | Sabit metin, tarih, sayaç, seçim, kullanıcı kodu, rastgele değer, kontrol basamağı, dinamik alan ve ayraç. Her istekte 1–100 numara |
+| Belgeler | Detay, tam numara doğrulama, arama, durum, tarih, kategori ve format filtreleri, kopyalama, CSV, Excel ve 100 belgeye kadar toplu durum değişikliği |
+| Ekler | Belge başına birden çok ek, aynı isimle ayrı dosyalar, özgün adla indirme, dosya başına 25 MiB, PDF, DOCX, XLSX, PPTX, PNG ve JPEG. Site sınırı daha düşük olabilir |
+| Kullanıcılar | Windows hesabına rol atama, rol düzenleme, devretme, pasifleştirme, profil ve görünüm tercihleri. Parola ve davet işlemlerini kurum yönetir. Uygulamadan çıkış Windows oturumunu kapatmaz |
+| Entegrasyon | Aynı sitede kullanıcının yetkileriyle çalışan ES modülü, TypeScript kaynağı ve bildirimleri. Django anahtarları, sunucusuz çalışan bu sürüme taşınmaz |
+
+Tarih hesapları İstanbul saatini ve REST yanıtındaki sunucu saatini kullanır. Haftalar ISO takvimine göre hesaplanır. Sayaçlar kayıpsız ondalık metinle saklanır. Dönem değişikliklerinde ilgili dönemin en yüksek değerinden devam edilir. Belge numarası 200 karakterle sınırlıdır. Kullanıcı kodu, SharePoint'in döndürdüğü kullanıcı adıdır ve etki alanı içerebilir. Tarayıcı, doğrulama desenlerinde bazı karmaşık tekrarları, ileri/geri bakışları ve geri başvuruları reddeder. Mevcut özel desenleri yeniden kullanmadan önce sınayın.
+
+## Veri ve yetki sınırları
+
+- İlk site sahibi **Sistem ve kurtarma** sayfasında önce salt okunur denetimi görür. `KUR` ile yalnızca uygulamanın işaretli ad alanında listeler, alanlar, dizinler, izin düzeyi, gruplar, başlangıç rolleri ve yayımlama kaydı hazırlanır. Aynı adlı yabancı nesne devralınmaz. Kurulum mevcut kayıtları temizlemez.
+- 13 liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings` ve `Profiles` adlarının tamamı `NUM_Test_` öneki alır. Profil alanlarında SharePoint'in yazar bilgisi ve kendi öğelerine erişim ayarı denetlenir.
+- Rol tanımları 16 uygulama izni içerir. SharePoint grupları Readers, Operators, Designers, Uploaders, Downloaders ve Admins liste düzeyinde yetki verir. Üyelik değişikliklerini site sahibi yapar. Kesintide atama beklemede kalır. Kullanıcılar ekranındaki **Eşitle** eylemini kullanın. Site sahipleri ve izin mirasını kesen kurulum hesabı tam denetimi korur.
+- **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
+- Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
+
+## Tutarlılık ve işletim
+
+Üretim, durum ve katalog yazmaları tek bir `Sequences/publication` satırının ETag'i ile sıraya girer. Uygulama önce planı saklar, değişecek kayıtları hazırlar ve doğrular. Tek bir sürüm değişikliğiyle grubu görünür kılar. Ardından kayıtları son hâline getirip işlem makbuzunu ve günlüğü tamamlar. Liste düzeyinde fiziksel geri alma yoktur. Üretilmiş belgesi bulunan format silinemez. Silinen formatların kodları korunur. Bağlı kategoriler kaldırılmadan önce formatları başka kategoriye taşıyın.
+
+Kesintide otomatik kilit devralınmaz. Başlatan kişi veya site sahibi, diğer sekmelerin durduğunu doğruladıktan sonra **Sistem ve kurtarma → KURTAR** ile henüz kaydedilmemiş planı iptal eder veya hazırlanmış işlemi tamamlar. Manuel liste değişikliği ve sürüm uyuşmazlığında önce yetkili incelemesi gerekir. Aynı sekmede aynı istek tekrarlandığında belirsiz üretim yanıtı için tutulan işlem anahtarı yeniden kullanılır. Yeni bir sekmede tekrar üretmeden önce geçmişi denetleyin.
+
+Filtreli geçmiş ve Excel, son kayıt kimliğini sabitleyip en fazla 2.000 kimliklik aralıkları tarar. REST sayfaları en fazla 500 satırdır. Filtreli tam sayımın süresi ve ağ trafiği geçmişle birlikte artar. Excel işlemi tarayıcıdaki bir Worker üzerinde yürür. Tarama sırasında yayımlama sürümü değişirse tutarsız rapor indirilmez. Büyük aktarımları sakin saatlerde yapın.
+
+## AW Center ve diğer uygulamalar
+
+**Entegrasyonlar** ekranında işlem kapsamlarını, izinli aktif formatları ve gerekiyorsa son kullanım tarihini seçin. Kimlik herkese açık bir yapılandırma değeridir. Her çağrıda oturum, rol ve entegrasyon izni denetlenir. İptal bir sonraki çağrıyı engeller.
+
+```js
+const web = window._spPageContextInfo.webAbsoluteUrl.replace(/\/$/, '')
+const { createNumarator } = await import(web + '/SiteAssets/Numarator/1.0.0/client/numarator.js')
+const client = createNumarator(web, integrationId)
+const formats = await client.formats()
+const preview = await client.preview('EVRAK')
+```
+
+`formats()`, `format(code)` ve `preview(code, context)` keşif ve önizleme sağlar. `generate(code, requestKey, input)` tek numara üretir. İş anahtarını ilgili kaynak kayıtta saklayın ve aynı çağrıyı tekrarlarken koruyun. Aktör, entegrasyon ve anahtar aynıysa ikinci üretim yapılmaz. Farklı içerik reddedilir. `context_data` en fazla 8 KiB, `metadata` 16 KiB ve `external_reference` 200 karakter olabilir. `history(filters)`, `document(id)`, `validate(number)` ve `status(id, 'used' | 'cancelled', reason)` sorgu ve durum işlemlerini sağlar. Örnekler `examples/` klasöründedir. Kaynak ağaçtaki `src/sdk.ts` ile derlenmiş `client/numarator.js` aynı sözleşmeyi kullanır.
+
+## Kabul
+
+Yerel sınamalar gerçek çiftlik izinlerini, kurum politikalarını veya ağ hızını kanıtlamaz. Kurulumdan sonra `TEST` onayıyla çalışan sınama kalıcı, ayrı deneme kayıtları oluşturur. Eski ETag, benzersiz anahtar, ek yükleme ve indirme sonuçlarını JSON olarak kaydedin. Ardından farklı Windows hesaplarıyla rol değişimi, aynı formatta eşzamanlı üretim, durum çakışması, ekler ve Excel'i sınayın. Örnek yük hedefi 50 kullanıcı ve 10 eşzamanlı üreticidir. 50 bin ve 500 bin kayıt senaryolarında gerçek süreyi, kaynak kullanımını ve liste eşiğini kurum ortamında ölçün.

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+package/
+coverage/
+test-results/
+*.local
+.env*

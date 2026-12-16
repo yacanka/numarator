@@ -1,0 +1,70 @@
+// src/api/documents.ts
+import { apiClient } from './client'
+import type {
+  GeneratedDocument,
+  ApiResponse,
+  PaginatedResponse,
+  DocumentStats,
+} from '@/types'
+
+export interface DocumentDetail extends GeneratedDocument {
+  category_name: string | null
+  format_description: string
+  format_total: number
+}
+
+export interface DocumentFilters {
+  format_id?: string
+  category?: string | number
+  status?: string
+  search?: string
+  date_from?: string
+  date_to?: string
+  page?: number
+  page_size?: number
+}
+
+export const documentsApi = {
+  getDocuments: (filters?: DocumentFilters, signal?: AbortSignal) =>
+    apiClient.get<PaginatedResponse<GeneratedDocument>>('/documents/', {
+      params: filters,
+      signal,
+    }),
+
+  getDocument: (id: string, signal?: AbortSignal) =>
+    apiClient.get<ApiResponse<DocumentDetail>>(`/documents/${id}/`, { signal }),
+
+  exportDocuments: (filters: Omit<DocumentFilters, 'page' | 'page_size'>, signal: AbortSignal) =>
+    apiClient.get<Blob>('/documents/export/', {
+      params: filters,
+      responseType: 'blob',
+      timeout: 120000,
+      signal,
+    }),
+
+  cancelDocument: (id: string, reason?: string) =>
+    apiClient.post(`/documents/${id}/cancel/`, { reason }),
+
+  markUsed: (id: string) =>
+    apiClient.post(`/documents/${id}/mark-used/`),
+
+  updateStatus: (id: string, status: GeneratedDocument['status'], reason = '', expectedStatus?: GeneratedDocument['status']) =>
+    apiClient.patch<ApiResponse<GeneratedDocument>>(`/documents/${id}/status/`, {
+      status,
+      reason,
+      expected_status: expectedStatus,
+    }),
+
+  bulkStatus: (rows: GeneratedDocument[], status: GeneratedDocument['status'], reason = '') =>
+    apiClient.patch<ApiResponse<GeneratedDocument[]>>('/documents/bulk-status/', {
+      documents: rows.map(row => ({ id: row.id, expected_status: row.status })),
+      status,
+      reason,
+    }),
+
+  validateNumber: (number: string) =>
+    apiClient.get<ApiResponse<any>>('/documents/validate/', { params: { number } }),
+
+  getStats: () =>
+    apiClient.get<ApiResponse<DocumentStats>>('/documents/stats/'),
+}

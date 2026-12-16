@@ -3,7 +3,7 @@
 | Klasör | İçerik |
 | --- | --- |
 | [django-vue/](django-vue/README.md) | Mevcut Django REST ve Vue uygulaması, Windows Manager, kurulum betikleri ve belgeler |
-| [vue-sharepoint/](vue-sharepoint/) | Vue ve SharePoint sürümü için ayrıldı. Henüz uygulama kodu yok. |
+| [vue-sharepoint/](vue-sharepoint/README.md) | Bağımsız Vue uygulaması, SharePoint Server 2019 liste kurulumu, tarayıcı istemcisi ve dağıtım paketi |
 | [releases/](releases/) | Daha önce yayımlanan Windows paketleri ve sağlama toplamları |
 
 ## Mevcut uygulamayı çalıştırma

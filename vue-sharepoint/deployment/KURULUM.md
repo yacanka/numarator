@@ -1,0 +1,60 @@
+# Numaratör 1.0.0 · SharePoint Server 2019
+
+Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
+
+## Dağıtımdan önce
+
+- Hedef sitede HTTPS, klasik sayfa, Betik Düzenleyicisi ve `SiteAssets` kitaplığının kullanılabildiğini doğrulayın. Güncel bir Edge veya Chrome sürümüyle çalışın. Sayfanın JavaScript modüllerini, CSS dosyalarını ve aynı kaynaktaki Web Worker dosyalarını yükleyebildiğini kontrol edin.
+- Sayfa ve uygulama dosyaları için kullanıcılara okuma izni verin. Bu dosyaları değiştirebilen kişiler kullanıcıların oturumuyla kod çalıştırabileceği için yazma erişimini dağıtım sorumlularıyla sınırlayın.
+- Önce bir deneme sitesinde kurun. Mevcut bir dağıtımı değiştiriyorsanız sayfanın önceki sürümünü, çalışan betik parçasını ve sürüm klasörünü saklayın. Liste verileri, dosya ekleri ve izinler için geri yüklenebilir yedek bulunduğunu doğrulayın.
+- Kurulumu yapacak hesap sayfayı düzenleyebilmeli, dosyaları yükleyebilmeli, liste oluşturabilmeli ve izinleri yönetebilmelidir. Kurum ilkesi betik çalıştırmayı engelliyorsa site yöneticisinden onaylı dağıtım yolunu öğrenin.
+
+## Paketi doğrulama
+
+Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` komutlarıyla ZIP ve özet dosyası oluşturulur. Hazır ZIP ile dağıtım yapan kişinin Node.js kurması gerekmez.
+
+PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
+
+```powershell
+$zip = 'Numarator_SP2019_v1.0.0.zip'
+$expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
+  throw 'Paket özeti uyuşmuyor.'
+}
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.0.0'
+```
+
+ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
+
+## Klasik sayfaya ekleme
+
+1. Arşivdeki `SiteAssets/Numarator/1.0.0/` klasörünü alt klasörleriyle birlikte hedef sitenin `SiteAssets` kitaplığında aynı yola yükleyin. Örneğin hedef sitenin yolu `/sites/arsiv` ise dosyalar `/sites/arsiv/SiteAssets/Numarator/1.0.0/` altında olmalıdır. Uygulama, alt modülleri ve Excel raporunu oluşturan Web Worker dosyasını göreli yollardan yükler. Dosya adlarını, içeriklerini ve klasör yapısını koruyun.
+2. Kitaplıkta teslim veya onay süreci varsa tamamlayın. Okuma yetkili bir hesapla `assets/` altındaki CSS ve JavaScript dosyalarının erişilebilir olduğunu doğrulayın. `client/numarator.js` diğer uygulamalara yönelik ayrı istemcidir. Sayfa yükleyicisi bu dosyayı otomatik çalıştırmaz.
+3. Aynı sitede Numaratör için bir klasik sayfa açın veya oluşturun. Sayfayı düzenleyin, **Betik Düzenleyicisi** web bölümünü bir kez ekleyin ve **Kod parçasını düzenle** seçeneğini açın.
+4. ZIP kökündeki `ScriptEditor.html` dosyasını UTF-8 metin olarak açın. İçeriğinin tamamını yapıştırıp kaydedin. Sayfanın teslim veya yayımlama işlemlerini tamamlayın. Kullanıcıları bu sayfaya yönlendirin. `index.html` dosyasını doğrudan açmak SharePoint sayfa bağlamını sağlamaz.
+5. Sayfayı yenileyin. Yükleyici adresi `window._spPageContextInfo.webAbsoluteUrl` değerinden alır ve sayfayla aynı protokol, sunucu adı ve bağlantı noktasını gerektirir. Hedef adres HTTPS olmalıdır. Sayfanın URL'sine `#/system` ekleyerek **Sistem durumu** ekranını açın.
+
+## İlk kurulum ve kabul
+
+1. Site yöneticisi hesabıyla **Yeniden denetle** seçeneğini kullanın. Denetim sonuçlarını inceleyin. İlk kurulumda eksik `NUM_Test_` listeleri, grupları ve izin düzeyi görülebilir. İşaretleri veya izinleri uyuşmayan mevcut nesneler varsa çakışmayı yöneticiyle inceleyin.
+2. Kurulum için **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. Bu işlem eksik liste, alan, dizin, grup, izin düzeyi ve başlangıç kayıtlarını oluşturur. Yeni listelerin izin devralması kesilir. Kurulum hesabı ve site sahipleri tam denetimi korur. `NUM_Test_AddEdit` ekleme ve düzenleme izni verir, silme izni vermez.
+3. **Hazır** durumunu doğrulayın. Kurulum kesildiyse aynı hesapla yeniden denetleyin. Gerekirse **Başlangıç kayıtlarını tamamla** seçeneğini kullanın. Beklenmeyen yetkileri veya dolu listelerin yapısını otomatik olarak değiştirmeye çalışmayın.
+4. Kabul sınaması için **TEST** yazıp **Sınamayı başlat** seçeneğini kullanın. Bu işlem `NUM_Test_Settings` ve `NUM_Test_Attachments` listelerine kalıcı deneme kayıtları ve küçük bir metin dosyası ekler. Belge numarası üretmeden ETag çakışmasını, anahtar benzersizliğini ve yüklenen dosyanın içeriğini sınar. JSON raporunu indirip sürüm kaydına ekleyin.
+5. **Uygulamaya dön** seçeneğini kullanın. **Kullanıcılar** ekranında deneme hesaplarına gerekli rolleri atayın. İzleyici ve operatör hesaplarıyla ayrı oturumlarda sayfaya erişimi, belge işlemlerini ve ek izinlerini sınayın. Deneme sitesinde iki eşzamanlı oturumla numara üretimini, ardından Excel indirmeyi kontrol edin.
+
+## Sorun giderme
+
+| Belirti | Kontrol |
+| --- | --- |
+| Site bilgisi veya HTTPS hatası | Hedef siteye ait klasik sayfayı doğrudan HTTPS ile açın. Sayfa bağlamındaki web adresini kontrol edin. |
+| Uygulama yüklenemedi | Tarayıcı ağ panelinde CSS ve JS isteklerinin doğru sürüme gittiğini, dosya yerine oturum açma HTML'i dönmediğini, MIME türlerini ve okuma izinlerini kontrol edin. Giriş modülünün ve CSS dosyalarının bütünlük özetleri betik parçasıyla eşleşmelidir. |
+| Excel indirilemiyor | `assets/` altındaki Web Worker dosyasının erişimini ve sayfa ilkesinin bu dosyayı yüklemeye izin verdiğini doğrulayın. |
+| Yazma yanıtı alınamadı | Yeni bir numara istemeden önce **Sistem durumu → İşlem kurtarma** bölümünü inceleyin. Başka sekmede süren işlem olmadığını doğrulayın. İşlemi başlatan kişi veya site sahibi **KURTAR** ile kaydedilmemiş planı iptal edebilir ya da hazırlanmış işlemi tamamlayabilir. |
+| Ek yükleme kesildi | Önce ek listesini yenileyin. Kayıt görünmüyorsa aynı hesapla aynı belgeye aynı dosyayı seçin. İstemci, bekleyen kaydın adını ve SHA-256 özetini doğrulayarak tamamlamayı dener. |
+
+## Önceki sürüme dönüş
+
+1. Yeni yazma işlemlerini durdurun ve açık sekmeleri kapatmadan önce bekleyen işlemleri denetleyin. Etkin işlemler tamamlanana kadar sürüm değiştirmeyin.
+2. Önceki uygulama sürümünün mevcut liste şeması ve verilerle uyumlu olduğunu doğrulayın. Uyumluluk bilinmiyorsa erişimi sınırlı tutup bir yedek üzerinde sınayın.
+3. Klasik sayfanın önceki sürümünü geri yükleyin veya önceki ZIP'in `ScriptEditor.html` içeriğini web bölümüne yeniden yapıştırın. Önceki sürümün `SiteAssets` klasörünü aynı konumda tutun. Sayfayı yayımlayıp yeni bir oturumda **Sistem durumu** denetimini tekrarlayın.
+4. İlk kurulumdan vazgeçiyorsanız uygulamayı içermeyen sayfa sürümünü geri yükleyin veya yeni sayfaya erişimi kapatın. Listeleri, ekleri, grupları ve izinleri envantere kaydedin. Bu adımlar veri ve sayaçları geri almaz. Veri kurtarma gerekirse belge kayıtlarını, ekleri ve sıra sayaçlarını birlikte değerlendirerek yetkili yedekleme sorumlusuyla ilerleyin.

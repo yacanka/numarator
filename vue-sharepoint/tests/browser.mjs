@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { build } from 'vite'
+import { chromium } from 'playwright'
+import { unzipSync, strFromU8 } from 'fflate'
+import { server } from '../test-support/sharepoint.ts'
+import { initializeGate } from '../src/domain/schema.ts'
+import { resolveUser, seedAccess } from '../src/domain/access.ts'
+import { saveFormat } from '../src/domain/catalog.ts'
+import { history } from '../src/domain/queries.ts'
+import { registerIntegration } from '../src/domain/integration.ts'
+
+const installed = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(p=>p && existsSync(p))
+const browser = await chromium.launch({executablePath:installed,headless:true})
+try {
+  const page = await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:960}})
+  page.setDefaultTimeout(15000)
+  const errors = []
+  page.on('pageerror',error=>{errors.push(error.message);console.error(error.message)})
+  page.on('requestfailed',r=>console.error('Request failed:',new URL(r.url()).origin,r.failure()?.errorText))
+  let expectingDenial = process.argv.includes('--release')
+  page.on('console',msg=>{
+    if(msg.type()!=='error' || (expectingDenial && msg.text().includes('403 (Forbidden)'))) return
+    errors.push(msg.text().slice(0,200))
+  })
+  const button = name=>page.getByRole('button',{name,exact:true})
+  const nav = name=>page.getByRole('link',{name,exact:true}).click()
+  const shown = name=>page.getByText(name,{exact:true}).first().waitFor()
+  const download = async name=>{
+    const [file] = await Promise.all([page.waitForEvent('download'),button(name).first().click()])
+    assert.equal(await file.failure(),null)
+    return {name:file.suggestedFilename(),bytes:await readFile(await file.path())}
+  }
+  if (process.argv.includes('--release')) {
+    const files = unzipSync(await readFile('package/Numarator_SP2019_v1.0.0.zip'))
+    const {db,web:site,fetcher} = server()
+    let denied = true
+    const remote = []
+    await page.route('**/*',async route=>{
+      const url = route.request().url()
+      if (url===site+'/SitePages/Test.aspx') return route.fulfill({contentType:'text/html',body:
+        '<!doctype html><meta charset="utf-8"><script>window._spPageContextInfo={webAbsoluteUrl:"'+site+'"}</script>'+
+        strFromU8(files['ScriptEditor.html'])})
+      if (url.startsWith(site+'/_api/')) {
+        remote.push(route.request().method())
+        if (denied) return route.fulfill({status:403,contentType:'application/json',body:'{}'})
+        const req = route.request()
+        const res = await fetcher(url,{method:req.method(),headers:req.headers(),body:req.postData()})
+        return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()})
+      }
+      const path = url.slice(site.length+1)
+      if (!url.startsWith(site+'/SiteAssets/') || !files[path]) {
+        errors.push('Unexpected URL '+url)
+        return route.abort()
+      }
+      return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:Buffer.from(files[path])})
+    })
+    await page.goto(site+'/SitePages/Test.aspx')
+    await shown('Sistem durumu')
+    await page.getByText(/HTTP 403 .*Erişim reddedildi/).waitFor()
+    assert.ok(remote.length>0)
+    assert.ok(remote.every(method=>method==='GET'))
+    assert.equal(await page.getByText('Giden Evrak').count(),0)
+    const sdk = await page.evaluate(async url=>Object.keys(await import(url)),site+'/SiteAssets/Numarator/1.0.0/client/numarator.js')
+    assert.deepEqual(sdk,['createNumarator'])
+    console.log('Production ZIP loaded on HTTPS subsite. Denied REST requests cause no writes or demo fallback.')
+    await seedAccess(db)
+    await initializeGate(db)
+    const s = {db,user:await resolveUser(db,await db.currentUser())}
+    const f = await saveFormat(s,'create',undefined,{
+      code:'KABUL',name:'Kabul formatı',status:'active',segments_config:[
+        {type:'static',order:0,config:{value:'K-'}},{type:'sequence',order:1,config:{padding:5}},
+      ],
+    })
+    const integration = await registerIntegration(s,{name:'Deneme',all_formats:false,allowed_formats:[f.id],
+      scopes:['numbers:read','numbers:generate'],expires_at:null})
+    denied=false
+    expectingDenial=false
+    await page.goto(site+'/SitePages/Test.aspx#/')
+    await nav('Format Yönetimi')
+    await shown('Kabul formatı')
+    await button('Oluştur').click()
+    await button('1 Numara Oluştur').click()
+    await page.locator('.generated-item').filter({hasText:'K-00001'}).waitFor()
+    const replay = await page.evaluate(async ({site,id})=>{
+      const {createNumarator} = await import(site+'/SiteAssets/Numarator/1.0.0/client/numarator.js')
+      const api = createNumarator(site,id)
+      const a = await api.generate('KABUL','work-1')
+      const b = await api.generate('KABUL','work-1')
+      return [a.document_number,b.document_number,(await api.validate(a.document_number)).valid]
+    },{site,id:integration.id})
+    assert.deepEqual(replay,['K-00002','K-00002',true])
+    assert.equal((await history(s)).pagination.count,2)
+    console.log('Production app and standalone client share one REST counter. Replay and validation passed.')
+  } else {
+    // An isolated in-memory bundle exercises relative imports and the worker.
+    // Demo code is enabled only here and in the local development server.
+    const bundle = await build({mode:'browser-test',build:{write:false},logLevel:'error'})
+    const assets = new Map(bundle.output.map(o=>[o.fileName,o.type==='asset'?o.source:o.code]))
+    const root = 'https://localhost/'
+    await page.route('**/*',async route=>{
+      const url = route.request().url()
+      const path = url.slice(root.length) || 'index.html'
+      if (!url.startsWith(root)||!assets.has(path)) {
+        errors.push('Unexpected request: '+new URL(url).origin)
+        return route.abort()
+      }
+      const contentType = path.endsWith('.html')?'text/html':path.endsWith('.css')?'text/css':'text/javascript'
+      await route.fulfill({contentType,body:Buffer.from(assets.get(path))})
+    })
+    await page.goto(root)
+    await nav('Format Yönetimi')
+    await shown('Giden Evrak')
+    await button('Oluştur').click()
+    await button('1 Numara Oluştur').click()
+    const number = (await page.locator('.generated-item').first().innerText()).trim()
+    assert.match(number,/^EVR-\d{4}-00004$/)
+    assert.match((await download('CSV İndir')).name,/\.csv$/)
+    await button('Belgelerde Göster').click()
+    await page.getByPlaceholder('Numara ara...').fill(number)
+    await button('Numarayı doğrula').click()
+    await shown('Numara geçerli')
+    await button('Excel indir').click()
+    const result = await download('Raporu indir (.xlsx)')
+    const workbook = unzipSync(result.bytes)
+    assert.ok(Object.keys(workbook).some(k=>k.startsWith('xl/worksheets/') && strFromU8(workbook[k]).includes(number)))
+    await page.getByRole('link',{name:number,exact:true}).click()
+    await shown('Bu belgeye henüz dosya eklenmedi.')
+    const png = Buffer.from(await page.evaluate(()=>{
+      const canvas = document.createElement('canvas')
+      canvas.width=canvas.height=2
+      return canvas.toDataURL().split(',')[1]
+    }),'base64')
+    const file = {name:'belge.png',mimeType:'image/png',buffer:png}
+    await page.locator('input[type=file]').setInputFiles([file,file])
+    await button('belge.png dosyasını indir').nth(1).waitFor()
+    assert.deepEqual((await download('belge.png dosyasını indir')).bytes,png)
+    await nav('Kategoriler')
+    await page.getByPlaceholder('Kategori adı').fill('Deneme')
+    await page.getByPlaceholder('Ör. EVRAK').fill('DENEME')
+    await button('Kaydet').click()
+    await shown('DENEME')
+    await nav('Format Yönetimi')
+    await button('Düzenle').first().click()
+    await page.getByPlaceholder('Fatura Numarası').fill('Güncel Evrak')
+    await button('Kaydet').click()
+    await shown('Format güncellendi')
+    await nav('Kullanıcılar')
+    await button('Kullanıcı ekle').waitFor()
+    await nav('Entegrasyonlar')
+    await page.getByPlaceholder('Ör. AW Center').fill('Örnek')
+    await page.getByText('Mevcut ve gelecekteki tüm formatlar').click()
+    await button('Entegrasyon oluştur').click()
+    await button('Erişimi iptal et').waitFor()
+    await nav('Ayarlar')
+    await shown('Profil Ayarları')
+    await nav('Sistem ve kurtarma')
+    await shown('Deneme ortamı')
+    await button('Uygulamaya dön').click()
+    await page.setViewportSize({width:390,height:844})
+    await button('Menüyü aç').click()
+    await nav('Belgeler')
+    await page.locator('.document-card').first().waitFor()
+    console.log('Passed generation, CSV, exact validation, XLSX, attachments, editing, accounts, integration, settings, recovery and mobile UI.')
+  }
+  assert.deepEqual(errors,[])
+} catch(error) {
+  console.error((await pageContent()).slice(0,340))
+  process.exitCode = 1
+  console.error(error)
+} finally {
+  await browser.close()
+}
+
+async function pageContent() {
+  const active = browser.contexts()[0]?.pages()[0]
+  return active ? active.locator('body').innerText({timeout:1500}) : ''
+}
