@@ -6,6 +6,7 @@ import { byKey, hash, fail, lists, requireGrant, type Session } from './schema.t
 import { change, consistent, gate, transact, visible, type Change } from './publication.ts'
 import { counts, addCount, counter } from './counters.ts'
 import { catalog, requireFormat } from './catalog.ts'
+import { relations } from './relations.ts'
 
 export type Issue = {
   count?:number
@@ -55,6 +56,7 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
     ])
     const f = visible<import('../types/index.ts').DocumentFormat & {deleted?:boolean}>(format,snap)
     if (!f || f.deleted || f.status!=='active') return fail('Yalnızca aktif formatlardan numara üretilebilir.',409)
+    await relations(db).verify('Formats',format!)
     const value = sequence.current(f.sequence_reset_period)
     const step = BigInt(f.sequence_step)
     let last = value===undefined ? BigInt(f.sequence_start)-step : BigInt(value)

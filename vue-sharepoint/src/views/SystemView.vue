@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NInput, NTag, NText } from 'naive-ui'
-import { bootstrap, database, isDemo, session } from '@/runtime'
+import { bootstrap, checkIntegrity, database, isDemo, session } from '@/runtime'
 import { acceptance, hasBootstrap, type AcceptanceReport } from '@/domain/acceptance'
 import { gate, pending, recover } from '@/domain/publication'
 import { schema } from '@/domain/schema'
@@ -102,6 +102,13 @@ function install() {
   })
 }
 
+function inspectRelations() {
+  return run('İlişkiler denetleniyor', async () => {
+    const {checked} = await checkIntegrity(database())
+    notice.value = checked+' kayıt ve rol bağlantıları doğrulandı.'
+  })
+}
+
 function testInstallation() {
   return run('Kabul sınaması sürüyor', async () => {
     const confirmation = testCode.value
@@ -185,7 +192,8 @@ onMounted(inspect)
     <n-card v-if="!demo && owner && !initialized" title="SharePoint kurulumu" :bordered="false">
       <p>Eksik NUM_Test_ listeleri, sütunları, dizinleri ve grupları oluşturulur.
         Yeni listelere ayrı izinler atanır. Kurulumu yapan hesap ve site sahipleri tam denetimi korur.</p>
-      <p>İşlem kesildiyse aynı hesapla tekrar çalıştırarak eksik başlangıç kayıtlarını tamamlayabilirsiniz.</p>
+      <p>Eski kurulumda önce yedek alın, yazmaları durdurun ve bekleyen işlemleri tamamlayın.
+        KUR eksik sütunları ve ilişkileri mevcut kayıtlara ekler. Kesintide aynı hesapla devam edin.</p>
       <label for="num-setup">Onaylamak için <strong>KUR</strong> yazın.</label>
       <div class="actions">
         <n-input v-model:value="setupCode" :input-props="{ id: 'num-setup' }" :disabled="!!busy" />
@@ -217,6 +225,11 @@ onMounted(inspect)
       <p v-else>Bekleyen işlem yok.</p>
     </n-card>
 
+    <n-card v-if="demo || (owner && initialized)" title="Veri bütünlüğü" :bordered="false">
+      <p>Lookup, kalıcı kimlik, belge alanları, rol bağlantıları ve toplamlar kontrol edilir.
+        Tam tarama büyük listelerde zaman alabilir. Bu denetim veri değiştirmez.</p>
+      <n-button :disabled="!!busy || !!intent" @click="inspectRelations">İlişkileri denetle</n-button>
+    </n-card>
     <n-card v-if="!demo && owner && initialized" title="Kabul sınaması" :bordered="false">
       <p>Settings ve Attachments listelerine kalıcı deneme kayıtları ve küçük bir metin dosyası eklenir.
         ETag çakışması, benzersiz anahtar ve dosya içeriği doğrulanır. Belge numarası üretilmez.</p>

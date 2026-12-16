@@ -4,6 +4,7 @@ import { resolveUser, seedAccess } from '../domain/access.ts'
 import { saveFormat, versions } from '../domain/catalog.ts'
 import { issue, setStatus, validateNumber } from '../domain/documents.ts'
 import { gate } from '../domain/publication.ts'
+import { checkIntegrity } from '../domain/integrity.ts'
 import { history, statistics } from '../domain/queries.ts'
 import { initializeGate, lists } from '../domain/schema.ts'
 import { server } from '../../test-support/sharepoint.ts'
@@ -41,6 +42,11 @@ test('SP2019 verbose REST • issue, replay, validate, change status and list th
   assert.equal((await validateNumber(s, docs[0].document_number)).valid, false)
   assert.equal((await history(s, { status: 'active' })).pagination.count, 1)
   assert.equal((await statistics(s)).documents.used_count, 1)
+  const projected = await db.get(lists.Documents,Number(used.id))
+  assert.equal(projected.GeneratedById,s.user.id)
+  assert.equal(projected.NumStatus,'used')
+  assert.equal((await db.get(lists.Formats,projected.FormatLookupId)).NumKey,format.id)
+  assert.equal((await checkIntegrity(db)).updated,0)
   assert.equal((await gate(db)).NumPending, null)
   assert.equal((await db.rows(lists.AuditLogs)).length, 3)
   assert.ok(seen.windows >= 2 && seen.merges > 3 && seen.inserts > 2)

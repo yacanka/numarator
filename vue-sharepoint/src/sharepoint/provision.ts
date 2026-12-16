@@ -1,13 +1,16 @@
-import { checkName, groupInfo, guid, listFields, listInfo, marker } from './catalog.ts'
+import { checkName, groupInfo, guid, listInfo, marker } from './catalog.ts'
 import type { SharePointClient } from './client.ts'
 import { createMissingAccess, grant, missingRoles, optional, roles, type Access } from './permissions.ts'
 import type { Entity, SharePointRest } from './rest.ts'
 import { SpError } from './store.ts'
 
-const types = ['Text', 'Note', 'Number', 'DateTime', 'Boolean'] as const
+const types = ['Text', 'Note', 'Number', 'DateTime', 'Boolean', 'Lookup', 'User'] as const
 export type FieldSpec = {
   name: string
   type: typeof types[number]
+  /** A physical list title and the internal display column for a single protected lookup. */
+  target?: string
+  display?: string
   indexed?: boolean
   unique?: boolean
   required?: boolean
@@ -22,6 +25,20 @@ export type ListSpec = {
 }
 export type Check = { name: string; ok: boolean; message: string }
 type Info = Awaited<ReturnType<typeof listInfo>>
+type ListMap = Map<string, Info>
+
+function validateTarget(field: FieldSpec, lists: ListSpec[]) {
+  if (field.type !== 'Lookup') {
+    if (field.target !== undefined || field.display !== undefined)
+      throw new SpError('Yalnızca Lookup sütunlarında hedef belirtilebilir.')
+    return
+  }
+  const target = lists.find(spec => spec.title === field.target)
+  const display = field.display ?? 'Title'
+  if (!target || (!['Title', 'ID'].includes(display) &&
+      !target.fields.some(column => column.name === display && column.type === 'Text')))
+    throw new SpError(`${field.name} için hedef liste veya gösterim sütunu geçersiz.`)
+}
 
 function validate(lists: ListSpec[]) {
   const names = new Set<string>()
@@ -36,47 +53,79 @@ function validate(lists: ListSpec[]) {
       if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field.name) || seen.has(field.name.toLowerCase())
           || !types.includes(field.type) || ((field.unique || field.indexed) && ['Note', 'Boolean'].includes(field.type)))
         throw new SpError('Geçersiz sütun adı, türü veya dizin tanımı.')
+      validateTarget(field, lists)
       seen.add(field.name.toLowerCase())
+      if (field.type === 'Lookup' || field.type === 'User') {
+        const property = field.name.toLowerCase() + 'id'
+        if (seen.has(property)) throw new SpError('İlişki kimliği başka bir sütunla çakışıyor.')
+        seen.add(property)
+      }
     }
   }
   if (!names.size) throw new SpError('Kurulum için liste tanımı gerekli.')
   return [...groups]
 }
 
-function fieldXml(field: FieldSpec) {
-  // Both interpolated identifiers are allow-listed in validate().
+function targetGuid(field: FieldSpec, lists: ListMap) {
+  const target = field.target && lists.get(field.target)
+  if (!target) throw new SpError(`${field.name} için hedef liste doğrulanamadı.`)
+  return guid(target.meta.Id).toLowerCase()
+}
+
+function fieldXml(field: FieldSpec, lists: ListMap) {
+  // All identifiers are allow-listed in validate(), and list GUIDs are checked separately.
   const { name, type, indexed, unique, required } = field
   const attributes = [`Type="${type}" Name="${name}" StaticName="${name}" DisplayName="${name}"`]
   if (required) attributes.push('Required="TRUE"')
-  if (unique || indexed) attributes.push('Indexed="TRUE"')
+  if (unique || indexed || type === 'Lookup') attributes.push('Indexed="TRUE"')
   if (unique) attributes.push('EnforceUniqueValues="TRUE"')
   if (type === 'Note') attributes.push('RichText="FALSE" AppendOnly="FALSE"')
   if (type === 'DateTime') attributes.push('Format="DateTime"')
+  if (type === 'Lookup') attributes.push(
+    `List="{${targetGuid(field, lists)}}" ShowField="${field.display ?? 'Title'}"`,
+    'Mult="FALSE" RelationshipDeleteBehavior="Restrict"',
+  )
+  if (type === 'User') attributes.push('List="UserInfo" ShowField="ImnName" UserSelectionMode="PeopleOnly" Mult="FALSE"')
   return `<Field ${attributes.join(' ')} />`
 }
 
-function missingFields(spec: ListSpec, fields: Entity[]) {
+function verifyRelation(field: FieldSpec, actual: Entity, lists: ListMap) {
+  // SharePoint verbose REST returns numeric enum values for Restrict (2) and PeopleOnly (0).
+  if (field.type === 'Lookup' && (actual.AllowMultipleValues !== false || actual.Indexed !== true
+      || guid(actual.LookupList).toLowerCase() !== targetGuid(field, lists)
+      || actual.LookupField !== (field.display ?? 'Title')
+      || ![2, 'Restrict'].includes(actual.RelationshipDeleteBehavior)))
+    throw new SpError(`${field.name} ilişkisinin hedefi, dizini veya silme kısıtı farklı.`)
+  if (field.type === 'User' && (actual.AllowMultipleValues !== false || ![0, 'PeopleOnly'].includes(actual.SelectionMode)))
+    throw new SpError(`${field.name} tek bir kullanıcıyla sınırlı olmalı.`)
+}
+
+async function missingFields(rest: SharePointRest, info: Info, spec: ListSpec, lists: ListMap) {
+  // Hidden fields also reserve internal names. Never create a second field in their place.
+  const fields = await rest.all(info.path + '/fields')
   const missing: FieldSpec[] = []
   for (const field of spec.fields) {
-    const actual = fields.find(item => item.InternalName === field.name)
+    const actual = fields.find(item => item.InternalName?.toLowerCase() === field.name.toLowerCase())
     if (!actual) {
       missing.push(field)
       continue
     }
-    if (actual.TypeAsString !== field.type || actual.ReadOnlyField || actual.RichText || actual.AppendOnly
+    if (actual.InternalName !== field.name || actual.Hidden || actual.TypeAsString !== field.type
+        || actual.ReadOnlyField || actual.RichText || actual.AppendOnly
         || !!actual.Required !== !!field.required || !!actual.EnforceUniqueValues !== !!field.unique
         || ((field.indexed || field.unique) && !actual.Indexed))
       throw new SpError(`${field.name} sütununun türü, zorunluluğu veya dizini farklı.`)
+    verifyRelation(field, actual, lists)
   }
   return missing
 }
 
-async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access: Access) {
-  if (!info.meta.HasUniqueRoleAssignments) throw new SpError('Liste siteden izin devralıyor.')
+async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access: Access, lists: ListMap) {
+  if (info.meta.HasUniqueRoleAssignments !== true) throw new SpError('Liste siteden izin devralıyor.')
   if (info.meta.EnableAttachments !== !!spec.attachments) throw new SpError('Ek dosya ayarı beklenenden farklı.')
   if (spec.ownItems && (info.meta.ReadSecurity !== 2 || info.meta.WriteSecurity !== 2))
     throw new SpError('Okuma ve yazma erişimi kayıt sahibi ile sınırlı değil.')
-  const fields = missingFields(spec, await listFields(rest, info.path))
+  const fields = await missingFields(rest, info, spec, lists)
   const grants = await missingRoles(rest, info.path, spec, access, info.installer)
   return { fields, grants }
 }
@@ -110,10 +159,19 @@ export async function audit(client: SharePointClient, lists: ListSpec[]): Promis
       checks.push(failure(name, error))
     }
   }
+  const existing: ListMap = new Map()
+  for (const { title } of lists) {
+    try {
+      existing.set(title, await listInfo(rest, title))
+    } catch (error) {
+      checks.push(failure(title, error))
+    }
+  }
   for (const spec of lists) {
     try {
-      const info = await listInfo(rest, spec.title)
-      const { fields, grants } = await inspect(rest, info, spec, access)
+      const info = existing.get(spec.title)
+      if (!info) continue
+      const { fields, grants } = await inspect(rest, info, spec, access, existing)
       const problems = []
       if (fields.length) problems.push('Eksik sütunlar ' + fields.map(field => field.name).join(', '))
       if (grants.size) problems.push(`${grants.size} izin ataması eksik.`)
@@ -138,28 +196,55 @@ async function createList(rest: SharePointRest, spec: ListSpec, installer: numbe
   return info
 }
 
-async function configure(rest: SharePointRest, info: Info, spec: ListSpec, access: Access, installer: number) {
-  // Only resume empty marked lists from the same installer. Populated lists are audit-only.
-  if (info.installer !== installer || info.meta.ItemCount !== 0) return
+type Plan = { info: Info; spec: ListSpec; fields: FieldSpec[]; grants: Map<number, number> }
+
+async function populatedPlans(rest: SharePointRest, specs: ListSpec[], access: Access, existing: ListMap, installer: number) {
+  const plans: Plan[] = []
+  for (const spec of specs) {
+    const info = existing.get(spec.title)
+    if (!info || info.meta.ItemCount === 0) continue
+    const { fields, grants } = await inspect(rest, info, spec, access, existing)
+    if (grants.size || fields.some(field => field.required))
+      throw new SpError(`${spec.title} verisi korunuyor. Eksik izin veya zorunlu sütun var.`)
+    if (!fields.length) continue
+    if (info.installer !== installer || !Number.isSafeInteger(info.meta.ItemCount) || info.meta.ItemCount < 1)
+      throw new SpError(`${spec.title} için ilk kurulum hesabı veya kayıt sayısı doğrulanamadı.`)
+    plans.push({ info, spec, fields, grants })
+  }
+  return plans
+}
+
+async function prepareEmpty(rest: SharePointRest, info: Info, spec: ListSpec, access: Access) {
   if (info.meta.HasUniqueRoleAssignments === false) {
     await rest.post(info.path + '/breakroleinheritance(copyRoleAssignments=false,clearSubscopes=false)')
     await grant(rest, info.path, access.levels.ownerGroup, access.levels.admin)
     const refreshed = await listInfo(rest, spec.title)
-    if (refreshed.path !== info.path) throw new SpError('Liste kimliği değişti.')
+    if (refreshed.path !== info.path || refreshed.installer !== info.installer || refreshed.meta.ItemCount !== 0)
+      throw new SpError('Kurulum sırasında liste değişti. İzinleri ve kayıtları denetleyin.')
     info = refreshed
   }
-  const { fields, grants } = await inspect(rest, info, spec, access)
-  for (const field of fields) {
+  return info
+}
+
+async function applyPlans(rest: SharePointRest, plans: Plan[], lists: ListMap) {
+  // Resolve every list GUID and create regular target columns before referring to them.
+  const pending = plans.flatMap(({ info, fields }) => fields.map(field => ({ info, field })))
+  pending.sort((a, b) => Number(a.field.type === 'Lookup') - Number(b.field.type === 'Lookup'))
+  for (const { info, field } of pending) {
     await rest.post(info.path + '/fields/createfieldasxml', {
       parameters: {
         __metadata: { type: 'SP.XmlSchemaFieldCreationInformation' },
-        SchemaXml: fieldXml(field), Options: 8, // AddFieldInternalNameHint
+        SchemaXml: fieldXml(field, lists), Options: 8, // AddFieldInternalNameHint
       },
     })
   }
-  if (fields.length && missingFields(spec, await listFields(rest, info.path)).length)
-    throw new SpError('Yeni sütunlar doğrulanamadı. Grup izinleri verilmedi.')
-  for (const [principal, role] of grants) await grant(rest, info.path, principal, role)
+  for (const { spec, info, fields } of plans) {
+    if (fields.length && (await missingFields(rest, info, spec, lists)).length)
+      throw new SpError('Yeni sütunlar doğrulanamadı. Grup izinleri verilmedi.')
+  }
+  for (const { info, grants } of plans) {
+    for (const [principal, role] of grants) await grant(rest, info.path, principal, role)
+  }
 }
 
 /** Explicit administrator action. No deletes, permissions replacement or automatic retries. */
@@ -182,11 +267,17 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
   }
   client.clearSchema()
   try {
+    // Preflight populated lists before making any changes, including creating groups.
+    const plans = await populatedPlans(rest, lists, access, existing, account.Id)
     await createMissingAccess(rest, access, names)
     for (const spec of lists) {
-      const info = existing.get(spec.title) ?? await createList(rest, spec, account.Id)
-      await configure(rest, info, spec, access, account.Id)
+      const current = existing.get(spec.title) ?? await createList(rest, spec, account.Id)
+      if (current.meta.ItemCount !== 0 || current.installer !== account.Id) continue
+      const info = await prepareEmpty(rest, current, spec, access)
+      existing.set(spec.title, info)
+      plans.push({ info, spec, ...await inspect(rest, info, spec, access, existing) })
     }
+    await applyPlans(rest, plans, existing)
   } catch (error) {
     return [failure('Kurulum durdu. Yeniden denemeden önce denetleyin.', error), ...await audit(client, lists)]
   }

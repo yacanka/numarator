@@ -1,15 +1,29 @@
 import { type Store, type Query, type Row, SpError } from '../sharepoint/store.ts'
 
-// Only the predicates emitted by the application's repository are supported.
-// Unrecognised filters fail so a missing test predicate cannot accidentally match every row.
-function predicate(expression:string) {
-  const match = /^(\w+) (eq|le|ge|gt|lt) (?:'((?:[^']|'')*)'|(\d+))$/.exec(expression)
-  if (!match) throw new Error('Desteklenmeyen deneme filtresi: '+expression)
-  const [,key,op,str,num] = match
-  const value = str === undefined ? Number(num) : str.replaceAll("''","'")
-  return (row:Row) => ({
-    eq:row[key]===value,le:row[key]<=value,ge:row[key]>=value,gt:row[key]>value,lt:row[key]<value,
-  })[op]
+// Match only the repository's OData subset. A quoted reference can itself
+// contain " and " or doubled apostrophes, so never split it on whitespace.
+type Fields = Record<string,unknown>
+export function compileFilter(expression:string) {
+  const clause = /(?:^| and )(\w+) (eq|le|ge|gt|lt) (?:(datetime)?'((?:[^']|'')*)'|(\d+))/y
+  const predicates:((row:Fields)=>boolean)[] = []
+  while (clause.lastIndex<expression.length) {
+    const match = clause.exec(expression)
+    if (!match) throw new Error('Desteklenmeyen deneme filtresi: '+expression)
+    const [,key,op,date,str,num] = match
+    const value = date ? Date.parse(str) : str===undefined ? Number(num) : str.replaceAll("''","'")
+    predicates.push(row=>{
+      const actual = date ? Date.parse(String(row[key])) : row[key]
+      if (op==='eq') return actual===value
+      if (typeof actual!=='number' && typeof actual!=='string') return false
+      if (op==='le') return actual<=value
+      if (op==='ge') return actual>=value
+      return op==='gt' ? actual>value : actual<value
+    })
+  }
+  return (row:Fields) => predicates.every(test=>test(row))
+}
+export function matchesFilter(row:Fields,expression:string) {
+  return compileFilter(expression)(row)
 }
 export class MemoryStore implements Store {
   private accounts = new Map<string,number>()
@@ -40,8 +54,8 @@ export class MemoryStore implements Store {
       const id = this.indexes.get([list,lookup[1],lookup[2]].join('/'))
       return id ? [{...table.get(id)!}] : []
     }
-    const predicates = query.filter?.split(' and ').map(predicate) || []
-    let rows = [...table.values()].filter(row=>predicates.every(f=>f(row)))
+    let rows = [...table.values()]
+    if (query.filter) rows = rows.filter(compileFilter(query.filter))
     if (query.orderBy) {
       const [key,dir] = query.orderBy.split(' ')
       rows.sort((a,b)=> (a[key]===b[key]?0:a[key]>b[key]?1:-1)*(dir==='desc'?-1:1))

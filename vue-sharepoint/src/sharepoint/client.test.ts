@@ -17,6 +17,13 @@ const fields = { results: [
   { InternalName: '_Ad', EntityPropertyName: 'OData__Ad' },
   { InternalName: 'NumData', TypeAsString: 'Note' },
   { InternalName: 'Created', ReadOnlyField: true },
+  { InternalName: '_Format', EntityPropertyName: 'OData__Format', TypeAsString: 'Lookup', AllowMultipleValues: false },
+  { InternalName: 'GeneratedBy', TypeAsString: 'User', AllowMultipleValues: false, SelectionMode: 0 },
+  { InternalName: 'RequiredOwner', TypeAsString: 'User', Required: true },
+  { InternalName: 'Author', TypeAsString: 'User' },
+  { InternalName: 'ReadOnlyLink', TypeAsString: 'Lookup', ReadOnlyField: true },
+  { InternalName: 'Members', TypeAsString: 'UserMulti', AllowMultipleValues: true },
+  { InternalName: 'Links', TypeAsString: 'Lookup', AllowMultipleValues: true },
 ] }
 const row = { Id: 5, Title: 'Yeni', __metadata: { etag: '"4"' }, OData__Ad: 'İş' }
 const response = (d: unknown, headers?: HeadersInit) => Response.json({ d }, { headers })
@@ -125,6 +132,41 @@ test('invalid IDs, wildcard tags, unsafe fields, query expressions and cancelled
   for (const query of [{ top: 0 }, { select: ['Title,Id'] }, { orderBy: 'Id&$expand=Author' }])
     await assert.rejects(client.rows(list, query), SpError)
   assert.ok(calls.every(request => request.method === 'GET'))
+})
+
+test('Lookup and User writes require scalar Id properties, preserve aliases, and allow clearing optional links', async () => {
+  const linked = { ...row, OData__FormatId: 7, GeneratedById: 12 }
+  const { client, calls } = fixture(response(linked), response({ results: [linked] }),
+    new Response(null, { status: 204 }), response({ ...row, OData__FormatId: null, GeneratedById: null }))
+  const record = await client.create(list, { Title: 'Yeni', _FormatId: 7, GeneratedById: 12 })
+  assert.equal(record._FormatId, 7)
+  assert.equal(record.GeneratedById, 12)
+  const created = await calls.at(-1)!.json()
+  assert.deepEqual(created, { __metadata: { type: info.ListItemEntityTypeFullName }, Title: 'Yeni', OData__FormatId: 7, GeneratedById: 12 })
+  await client.rows(list, { filter: '_FormatId eq 7', select: ['_FormatId'], orderBy: '_FormatId desc' })
+  const query = new URL(calls.at(-1)!.url).searchParams
+  assert.equal(query.get('$filter'), 'OData__FormatId eq 7')
+  assert.equal(query.get('$select'), 'Id,Title,OData__FormatId')
+  assert.equal(query.get('$orderby'), 'OData__FormatId desc,Id asc')
+  const cleared = await client.update(list, record, { _FormatId: null, GeneratedById: null })
+  assert.equal(cleared._FormatId, null)
+  assert.deepEqual(await calls.at(-2)!.json(), {
+    __metadata: { type: info.ListItemEntityTypeFullName }, OData__FormatId: null, GeneratedById: null,
+  })
+})
+
+test('bare references, invalid IDs, protected and multi-value references are rejected before POST', async () => {
+  const { client, calls } = fixture()
+  for (const key of ['GeneratedBy', '_Format', 'AuthorId', 'ReadOnlyLinkId', 'MembersId', 'Members',
+    'LinksId', 'NumDataId', 'OData__FormatId', 'GeneratedByIdId']) {
+    await assert.rejects(client.create(list, { [key]: 10 }), SpError)
+  }
+  for (const id of [0, -1, 2147483648, 1.5, '1', true, { Id: 1 }, [1], NaN]) {
+    await assert.rejects(client.create(list, { GeneratedById: id }), SpError)
+    await assert.rejects(client.create(list, { _FormatId: id }), SpError)
+  }
+  await assert.rejects(client.create(list, { RequiredOwnerId: null }), /Zorunlu/)
+  assert.ok(calls.every(call => call.method === 'GET'))
 })
 
 test('an ambiguous write is never replayed, and error details are redacted', async () => {

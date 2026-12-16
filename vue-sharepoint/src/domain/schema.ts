@@ -9,12 +9,28 @@ export const groups = {
 }
 export const names = [
   'Categories','Formats','FormatVersions','Sequences','Documents','Operations',
-  'Attachments','Users','Roles','Integrations','AuditLogs','Settings','Profiles',
+  'Attachments','Roles','Users','Integrations','AuditLogs','Settings','Profiles',
 ] as const
 export type Table = typeof names[number]
 export const lists = Object.fromEntries(names.map(t => [t, prefix + t])) as Record<Table,string>
 const indexed = (name: string, unique = false): FieldSpec => ({ name, type: 'Text', indexed: true, unique })
 const note = (name: string): FieldSpec => ({ name, type: 'Note' })
+const text = (name:string):FieldSpec => ({name,type:'Text'})
+const link = (name:string,target:Table):FieldSpec => ({
+  name,type:'Lookup',target:lists[target],indexed:true,
+})
+const projections:Partial<Record<Table,FieldSpec[]>> = {
+  Sequences:[text('NumSchema'),indexed('NumFormat')],
+  Categories:[indexed('NumCode'),text('NumName'),text('NumStatus')],
+  Formats:[indexed('NumCode'),text('NumName'),indexed('NumStatus'),indexed('NumCategory'),link('CategoryLookup','Categories')],
+  FormatVersions:[link('FormatLookup','Formats'),text('NumVersion'),text('NumCode')],
+  Documents:[link('FormatLookup','Formats'),indexed('NumDocumentNumber'),indexed('NumStatus'),
+    indexed('NumActor'),indexed('NumReference'),text('NumSequence'),text('NumLogin'),
+    {name:'GeneratedBy',type:'User'}],
+  Attachments:[indexed('NumDocumentKey'),link('DocumentLookup','Documents'),text('NumFileName'),text('NumStatus')],
+  Users:[indexed('NumRole'),link('RoleLookup','Roles'),text('NumLogin'),indexed('NumRoleCode')],
+  Roles:[indexed('NumCode'),text('NumName')],
+}
 const acl: Record<Table, string[]> = {
   Categories:[groups.designer], Formats:[groups.designer], FormatVersions:[groups.designer],
   Documents:[groups.writer], Operations:[groups.writer,groups.designer],
@@ -31,6 +47,7 @@ export const schema: ListSpec[] = names.map(table => {
   if (table === 'FormatVersions') fields.push(indexed('NumFormat'))
   if (table === 'Attachments') fields.push(indexed('NumDocument'))
   if (table === 'Operations') fields.push(indexed('NumState'))
+  fields.push(...(projections[table]??[]))
   const read = table === 'Attachments' ? [groups.downloader] :
     table === 'AuditLogs' ? [] : [groups.reader]
   return {title:lists[table],fields,read,write:[...acl[table],groups.admin],attachments:table === 'Attachments',ownItems:table==='Profiles'}
@@ -71,8 +88,8 @@ export function create(db:Store,table:Table,key:string,data:unknown,extra:Record
   return db.create(lists[table], {Title:key,NumKey:key,NumData:encode(data),...extra})
 }
 export const gateKey = 'publication'
-export async function initializeGate(db:Store) {
-  if (!await byKey(db,'Sequences',gateKey)) await create(db,'Sequences',gateKey,{revision:0})
+export async function initializeGate(db:Store,ready=true) {
+  if (!await byKey(db,'Sequences',gateKey)) await create(db,'Sequences',gateKey,{revision:0},{NumSchema:ready?'2':null})
 }
 
 export type Session = {

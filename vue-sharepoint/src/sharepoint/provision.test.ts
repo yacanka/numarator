@@ -12,12 +12,16 @@ const schema: ListSpec[] = [{
 }]
 const web = 'https://team.invalid'
 const id = '01234567-89ab-cdef-0123-456789abcdef'
+const categoryId = 'ab234567-89ab-cdef-0123-456789abcdef'
+const categories = 'NUM_Test_Categories'
 type Entity = Record<string, any>
 
 function site() {
   const state = {
     owner: true, denyRole: false, failField: false, writes: [] as string[], gets: [] as string[],
     list: undefined as Entity | undefined, members: [] as number[], groups: [] as Entity[],
+    target: { list: undefined as Entity | undefined, fields: [] as Entity[], assignments: new Map<number,number>() },
+    xml: [] as string[],
     fields: [] as Entity[], assignments: new Map<number,number>(), levels: [
       { Id: 20, RoleTypeKind: 2, BasePermissions: { Low: '138612833', High: '176' } },
       { Id: 50, RoleTypeKind: 5 },
@@ -55,34 +59,41 @@ function site() {
       state.members = []
       return send({})
     }
+    const target = path.includes(categoryId) || path.includes(categories) || body?.Title === categories
+    const table = target ? state.target : state
     if (path === 'web/lists' && write) {
-      state.list = { ...body, Id: id, ItemCount: 0, HasUniqueRoleAssignments: false,
+      table.list = { ...body, Id: target ? categoryId : id, ItemCount: 0, HasUniqueRoleAssignments: false,
         ListItemEntityTypeFullName: 'SP.Data.NUM_Test_FormatsListItem' }
-      return send(state.list)
+      return send(table.list)
     }
-    if (path.startsWith('web/lists/getbytitle')) return send(state.list)
+    if (path.startsWith('web/lists/getbytitle')) return send(table.list)
     if (path.endsWith('/breakroleinheritance(copyRoleAssignments=false,clearSubscopes=false)') && write) {
-      state.assignments.set(1, 50)
-      state.list!.HasUniqueRoleAssignments = true
+      table.assignments.set(1, 50)
+      table.list!.HasUniqueRoleAssignments = true
       return send({})
     }
     if (path.endsWith('/roleassignments')) {
-      return collection([...state.assignments].map(([PrincipalId, Id]) =>
+      return collection([...table.assignments].map(([PrincipalId, Id]) =>
         ({ PrincipalId, RoleDefinitionBindings: { results: [{ Id }] } })))
     }
     const grant = path.match(/addroleassignment\(principalid=(\d+),roledefid=(\d+)\)/)
     if (grant && write) {
-      state.assignments.set(Number(grant[1]), Number(grant[2]))
+      table.assignments.set(Number(grant[1]), Number(grant[2]))
       return send({})
     }
-    if (path.endsWith('/fields')) return collection(state.fields)
+    if (path.endsWith('/fields')) return collection(table.fields)
     if (path.endsWith('/fields/createfieldasxml') && write) {
       if (state.failField) return new Response(null, { status: 503 })
       const xml: string = body.parameters.SchemaXml
-      state.fields.push({
+      state.xml.push(xml)
+      table.fields.push({
         InternalName: xml.match(/ Name="(\w+)"/)?.[1], TypeAsString: xml.match(/Type="(\w+)"/)?.[1],
         Required: xml.includes('Required="TRUE"'), Indexed: xml.includes('Indexed="TRUE"'),
         EnforceUniqueValues: xml.includes('EnforceUniqueValues="TRUE"'), RichText: xml.includes('RichText="TRUE"'),
+        LookupList: xml.match(/ List="([^"]+)"/)?.[1], LookupField: xml.match(/ ShowField="([^"]+)"/)?.[1],
+        AllowMultipleValues: xml.includes('Mult="TRUE"'),
+        RelationshipDeleteBehavior: xml.includes('RelationshipDeleteBehavior="Restrict"') ? 2 : 0,
+        SelectionMode: xml.includes('UserSelectionMode="PeopleOnly"') ? 0 : 1,
       })
       return send({})
     }
@@ -140,7 +151,7 @@ test('private lists restrict reads and edits to the author and reject changed se
   await assert.rejects(client.rows('NUM_Test_Profiles'), /gizlilik/)
 })
 
-test('an interrupted empty installation can resume, populated lists are audit-only', async () => {
+test('an interrupted empty installation can resume, inherited permissions on populated lists remain untouched', async () => {
   const { client, state } = site()
   state.failField = true
   assert.ok((await provision(client, schema, 'KUR')).some(check => !check.ok))
@@ -169,4 +180,89 @@ test('group changes are idempotent, owner-only and confined to managed groups', 
   assert.deepEqual((await client.currentUser()).Groups, [])
   state.owner = false
   await assert.rejects(client.changeGroup(group, 'sample', true), { status: 403 })
+})
+
+const base: ListSpec[] = [schema[0], { ...schema[0], title: categories }]
+const relations: ListSpec[] = [
+  { ...base[0], fields: [...base[0].fields,
+    { name: 'CategoryLookup', type: 'Lookup', target: categories },
+    { name: 'GeneratedBy', type: 'User' },
+  ] },
+  base[1],
+]
+
+test('a lookup resolves a later target GUID and defaults to indexed single Title with restricted deletion', async () => {
+  const { client, state } = site()
+  const checks = await provision(client, relations, 'KUR')
+  assert.ok(checks.every(entry => entry.ok), JSON.stringify(checks))
+  const xml = state.xml.find(value => value.includes('Type="Lookup"'))!
+  assert.ok(xml.includes('List="{' + categoryId + '}"'))
+  for (const attr of ['ShowField="Title"', 'Mult="FALSE"', 'Indexed="TRUE"', 'RelationshipDeleteBehavior="Restrict"'])
+    assert.ok(xml.includes(attr))
+  assert.ok(!xml.includes('Cascade'))
+  const user = state.xml.find(value => value.includes('Type="User"'))!
+  assert.ok(user.includes('UserSelectionMode="PeopleOnly"') && user.includes('Mult="FALSE"'))
+  const count = state.writes.length
+  const link = state.fields.find(field => field.InternalName === 'CategoryLookup')!
+  link.LookupList = categoryId.toUpperCase()
+  assert.ok((await audit(client, relations)).every(entry => entry.ok))
+  for (const change of [{ LookupList: id }, { LookupField: 'Wrong' }, { Indexed: false },
+    { AllowMultipleValues: true }, { RelationshipDeleteBehavior: 1 }, { RelationshipDeleteBehavior: 0 }]) {
+    const original = { ...link }
+    Object.assign(link, change)
+    assert.ok((await audit(client, relations)).some(entry => entry.name === schema[0].title && !entry.ok))
+    Object.assign(link, original)
+  }
+  state.fields.find(field => field.InternalName === 'GeneratedBy')!.SelectionMode = 1
+  assert.ok((await audit(client, relations)).some(entry => !entry.ok))
+  assert.equal(state.writes.length, count)
+})
+
+test('a populated marked list can add optional fields only, without touching existing fields, items or grants', async () => {
+  const { client, state } = site()
+  await provision(client, base, 'KUR')
+  state.list!.ItemCount = 15
+  const existing = structuredClone(state.fields)
+  const start = state.writes.length
+  const upgrade: ListSpec[] = [
+    { ...base[0], fields: [...base[0].fields, { name: 'NumSchema', type: 'Text' },
+      { name: 'CategoryLookup', type: 'Lookup', target: categories, display: 'NumKey' }] },
+    base[1],
+  ]
+  const checks = await provision(client, upgrade, 'KUR')
+  assert.ok(checks.every(check => check.ok), JSON.stringify(checks))
+  assert.equal(state.fields.at(-1)!.LookupField, 'NumKey')
+  assert.deepEqual(state.fields.slice(0, existing.length), existing)
+  assert.ok((await provision(client, upgrade, 'KUR')).every(check => check.ok))
+  assert.deepEqual(state.writes.slice(start), Array(2).fill("web/lists(guid'" + id + "')/fields/createfieldasxml"))
+})
+
+test('missing grants, required fields, changed installer and inherited permissions prevent populated upgrades', async () => {
+  for (const mode of ['grant', 'required', 'installer', 'inheritance', 'extra', 'hidden']) {
+    const { client, state } = site()
+    await provision(client, base, 'KUR')
+    state.list!.ItemCount = 15
+    const start = state.writes.length
+    if (mode === 'grant') state.assignments.delete(4)
+    if (mode === 'extra') state.assignments.set(17, 50)
+    if (mode === 'inheritance') state.list!.HasUniqueRoleAssignments = false
+    if (mode === 'installer') state.list!.Description = marker + '; installer=99'
+    if (mode === 'hidden') state.fields.push({ InternalName: 'CategoryLookup', Hidden: true })
+    const upgrade = structuredClone(relations)
+    if (mode === 'required') upgrade[0].fields.push({ name: 'NewRequired', type: 'Text', required: true })
+    const checks = await provision(client, upgrade, 'KUR')
+    assert.ok(checks.some(check => !check.ok), mode)
+    assert.equal(state.writes.length, start, mode)
+  }
+})
+
+test('invalid physical targets and unsafe or missing display fields fail before any writes', async () => {
+  const { client, state } = site()
+  for (const change of [{ target: undefined }, { target: 'Other' }, { target: 'NUM_Test_Missing' },
+    { display: 'Missing' }, { display: 'NumData' }, { display: 'Title" Mult="TRUE' }]) {
+    const spec = structuredClone(relations)
+    Object.assign(spec[0].fields[2], change)
+    await assert.rejects(provision(client, spec, 'KUR'))
+  }
+  assert.deepEqual(state.writes, [])
 })

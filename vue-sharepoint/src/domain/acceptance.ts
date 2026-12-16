@@ -18,7 +18,7 @@ export type AcceptanceReport = {
 
 /** Check for both seed records without implicitly initializing a SharePoint list. */
 export async function hasBootstrap(db: Store): Promise<boolean> {
-  return !!(await byKey(db, 'Sequences', gateKey) && await byKey(db, 'Roles', 'catalog'))
+  return (await byKey(db, 'Sequences', gateKey))?.NumSchema==='2' && !!await byKey(db, 'Roles', 'catalog')
 }
 
 async function expectConflict(action: () => Promise<unknown>, status: number) {

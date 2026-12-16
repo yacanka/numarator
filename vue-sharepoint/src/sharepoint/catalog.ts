@@ -61,11 +61,18 @@ export async function loadTable(rest: SharePointRest, title: string, signal?: Ab
   if (title === 'NUM_Test_Profiles' && (meta.ReadSecurity !== 2 || meta.WriteSecurity !== 2))
     throw new SpError('Profil gizlilik ayarları doğrulanamadı.')
   const fields = await listFields(rest, path, signal)
-  const columns = new Map(fields.map(field => [field.InternalName, field]))
+  const columns = new Map<string, Entity>()
   const aliases = new Map<string, string>()
   for (const field of fields) {
     const { InternalName: name, EntityPropertyName: property } = field
     if (name && property && name !== 'ID' && property !== name) aliases.set(name, property)
+    // A lookup's bare property represents navigation. Only its scalar Id is writable.
+    if (field.AllowMultipleValues || ['LookupMulti', 'UserMulti'].includes(field.TypeAsString)) continue
+    const reference = field.TypeAsString === 'Lookup' || field.TypeAsString === 'User'
+    const key = reference ? name + 'Id' : name
+    if (columns.has(key)) throw new SpError('Birden çok sütun aynı kayıt alanına bağlanıyor.')
+    if (reference && aliases.has(name)) aliases.set(key, property + 'Id')
+    columns.set(key, field)
   }
   const property = (field: string) => field === 'ID' ? 'Id' : identifier(aliases.get(field) ?? field)
 
@@ -89,6 +96,7 @@ export async function loadTable(rest: SharePointRest, title: string, signal?: Ab
           || Object.prototype.hasOwnProperty.call(result, key) || !field || field.ReadOnlyField || field.RichText || field.AppendOnly)
         throw new SpError('Bilinmeyen, yinelenen veya salt okunur sütuna yazılamaz.')
       if (field.Required && (value === null || value === '')) throw new SpError('Zorunlu sütun boş bırakılamaz.')
+      if (value !== null && (field.TypeAsString === 'Lookup' || field.TypeAsString === 'User')) checkId(value)
       if (value !== null && typeof value !== 'string' && typeof value !== 'boolean' && !Number.isFinite(value))
         throw new SpError('Yalnızca metin, sayı, mantıksal değer veya boş değer kaydedilebilir.')
       result[key] = value

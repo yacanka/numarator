@@ -2,6 +2,7 @@ import { attachmentExtension, validateAttachment } from '../files/attachments.ts
 import { odataString, SpError, type Row, type Store } from '../sharepoint/store.ts'
 import type { GeneratedDocument } from '../types/index.ts'
 import { consistent, visible } from './publication.ts'
+import { assertColumns, attachmentColumns } from './relations.ts'
 import { byKey, create, decode, encode, fail, lists, page, requireGrant, type Session } from './schema.ts'
 
 export interface Attachment {
@@ -20,10 +21,13 @@ async function authorize({ db, user }: Session, id: string, grant: string, signa
   requireGrant(user, 'documents.view')
   requireGrant(user, grant)
   if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) fail('Geçersiz belge kimliği.')
-  const document = await consistent(db, async snapshot =>
-    visible<GeneratedDocument>(await db.get(lists.Documents, Number(id)), snapshot))
-  if (!document) fail('Belge bulunamadı.', 404)
+  const document = await consistent(db, async snapshot => {
+    const row = await db.get(lists.Documents, Number(id))
+    if (!visible<GeneratedDocument>(row,snapshot)) fail('Belge bulunamadı.', 404)
+    return row
+  })
   signal.throwIfAborted()
+  return document
 }
 
 function storageName(data: Metadata) {
@@ -31,7 +35,7 @@ function storageName(data: Metadata) {
   return data.id + '.' + attachmentExtension(data.original_name, data.size)
 }
 
-function readMetadata(row: Row, document: string): Metadata {
+function readMetadata(row: Row, document: string, parent: Row): Metadata {
   if (row.NumDocument !== document) fail('Dosya bulunamadı.', 404)
   const data = decode<Metadata>(row.NumData)
   if (!uuid.test(row.NumKey) || data.id !== row.NumKey || !/^[\da-f]{64}$/.test(data.sha256)
@@ -40,6 +44,7 @@ function readMetadata(row: Row, document: string): Metadata {
     fail('Ek bilgileri geçersiz.', 409)
   }
   attachmentExtension(data.original_name, data.size)
+  assertColumns(row,attachmentColumns(parent,data))
   return data
 }
 
@@ -54,9 +59,9 @@ function rowsFor(db: Store, document: string, signal: AbortSignal) {
 }
 
 export async function listAttachments(session: Session, document: string, current: number, signal: AbortSignal) {
-  await authorize(session, document, 'files.view', signal)
+  const parent = await authorize(session, document, 'files.view', signal)
   const rows = await rowsFor(session.db, document, signal)
-  const ready = rows.map(row => readMetadata(row, document)).filter(data => data.state === 'ready')
+  const ready = rows.map(row => readMetadata(row, document,parent)).filter(data => data.state === 'ready')
   return page(ready.map(details), { page: current })
 }
 
@@ -74,11 +79,11 @@ async function verifiedBytes(db: Store, row: Row, data: Metadata) {
 }
 
 export async function downloadAttachment(session: Session, document: string, key: string, signal: AbortSignal) {
-  await authorize(session, document, 'files.download', signal)
+  const parent = await authorize(session, document, 'files.download', signal)
   if (!uuid.test(key)) fail('Dosya bulunamadı.', 404)
   const row = await byKey(session.db, 'Attachments', key)
   if (!row || row.NumKey !== key) fail('Dosya bulunamadı.', 404)
-  const data = readMetadata(row, document)
+  const data = readMetadata(row, document,parent)
   if (data.state !== 'ready') fail('Dosya bulunamadı.', 404)
   signal.throwIfAborted()
   const blob = await verifiedBytes(session.db, row, data)
@@ -110,15 +115,18 @@ async function publish(db: Store, document: string, row: Row, data: Metadata) {
     fail('Ek kaydı değişti. Listeyi yenileyin.', 409)
   }
   const ready: Metadata = { ...data, state: 'ready' }
-  await reconcile(db, document, ready, () => db.update(lists.Attachments, current, { NumData: encode(ready) }))
+  const parent = await db.get(lists.Documents,Number(document))
+  assertColumns(current,attachmentColumns(parent,data))
+  const saved = await reconcile(db, document, ready, () => db.update(lists.Attachments, current, { NumData: encode(ready),NumStatus:'ready' }))
+  assertColumns(saved,attachmentColumns(parent,ready))
   return details(ready)
 }
 
 // If connectivity failed after a successful upload, another explicit upload
 // of that same file by the same actor can finish the pending record.
-async function resume(db: Store, document: string, expected: Metadata, signal: AbortSignal) {
+async function resume(db: Store, document: string, expected: Metadata, signal: AbortSignal,parent:Row) {
   for (const row of await rowsFor(db, document, signal)) {
-    const data = readMetadata(row, document)
+    const data = readMetadata(row, document,parent)
     if (data.state !== 'pending' || data.actor !== expected.actor || data.sha256 !== expected.sha256
       || data.original_name !== expected.original_name) continue
     try {
@@ -134,7 +142,7 @@ async function resume(db: Store, document: string, expected: Metadata, signal: A
 
 export async function uploadAttachment(session: Session, document: string, file: File,
   signal: AbortSignal, progress: (percentage: number) => void) {
-  await authorize(session, document, 'files.upload', signal)
+  const parent = await authorize(session, document, 'files.upload', signal)
   await validateAttachment(file)
   const { db, user } = session
   const data: Metadata = {
@@ -142,14 +150,15 @@ export async function uploadAttachment(session: Session, document: string, file:
     original_name: file.name, size: file.size, uploaded_by_username: user.username,
     uploaded_at: db.now().toISOString(),
   }
-  const recovered = await resume(db, document, data, signal)
+  const recovered = await resume(db, document, data, signal,parent)
   if (recovered) {
     progress(100)
     return recovered
   }
   signal.throwIfAborted()
   const row = await reconcile(db, document, data, () =>
-    create(db, 'Attachments', data.id, data, { NumDocument: document }))
+    create(db, 'Attachments', data.id, data, attachmentColumns(parent,data)))
+  assertColumns(row,attachmentColumns(parent,data))
   try {
     await db.attach(lists.Attachments, row.Id, storageName(data), file, signal, percent => progress(Math.min(95, percent)))
   } catch (error) {

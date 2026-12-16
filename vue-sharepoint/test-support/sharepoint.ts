@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { compileFilter } from '../src/demo/memory.ts'
 import { schema } from '../src/domain/schema.ts'
 import { SharePointClient } from '../src/sharepoint/client.ts'
 import { marker } from '../src/sharepoint/catalog.ts'
@@ -29,10 +30,10 @@ export function server() {
   const seen = { digests: 0, inserts: 0, merges: 0, stale: 0, windows: 0 }
   function read(items: Item[], filter: string | null) {
     if (!filter) return items
-    const range = /^Id ge (\d+) and Id le (\d+)$/.exec(filter)
+    const range = /^Id ge (\d+) and Id le (\d+)\b/.exec(filter)
     if (range) {
       seen.windows++
-      return items.filter(row => row.Id >= Number(range[1]) && row.Id <= Number(range[2]))
+      return items.filter(compileFilter(filter))
     }
     const condition = /^(\w+) eq (?:'([^']+)'|(\d+))$/.exec(filter)
     assert.ok(condition, 'Unsupported filter')
@@ -77,7 +78,8 @@ export function server() {
     assert.equal(request.headers.get('Content-Type'), 'application/json;odata=verbose')
     const { __metadata, ...changes } = await request.json()
     assert.equal(__metadata.type, table.entity)
-    assert.ok(Object.keys(changes).every(key => table.fields.some(field => field.InternalName === key)))
+    assert.ok(Object.keys(changes).every(key => table.fields.some(field =>
+      field.InternalName + (['Lookup','User'].includes(field.TypeAsString)?'Id':'') === key)))
     if (!match[1]) {
       if (table.items.some(row => row.NumKey === changes.NumKey || (changes.NumNumber && row.NumNumber === changes.NumNumber)))
         return new Response(null, { status: 409 })

@@ -3,6 +3,8 @@ import { SpError, type Store } from './sharepoint/store.ts'
 import { resolveUser, seedAccess } from './domain/access.ts'
 import { initializeGate, type Session } from './domain/schema.ts'
 import { gate } from './domain/publication.ts'
+import { upgrade } from './domain/integrity.ts'
+export { checkIntegrity } from './domain/integrity.ts'
 
 declare global {
   interface Window { _spPageContextInfo?: {webAbsoluteUrl?:string} }
@@ -13,8 +15,12 @@ const localOnly = import.meta.env.DEV || import.meta.env.MODE==='browser-test'
 export const isDemo = () => localOnly && !!demo
 
 export async function bootstrap(target:Store) {
+  if (!(target instanceof SharePointClient) || !(await target.currentUser()).isOwner)
+    throw new SpError('Site sahibi gerekli.',403)
+  await initializeGate(target,false)
+  if ((await gate(target)).NumPending) throw new SpError('Önce eski sürümde bekleyen işlemi tamamlayın.',409)
   await seedAccess(target)
-  await initializeGate(target)
+  await upgrade(target)
 }
 export function database():Store {
   if (db) return db
@@ -41,6 +47,6 @@ export function session():Promise<Session> {
 export async function connect(target:Store):Promise<Session> {
   if (!(target instanceof SharePointClient)) throw new SpError('SharePoint oturumu gerekli.')
   const identity = await target.currentUser()
-  await gate(target)
+  if ((await gate(target)).NumSchema!=='2') throw new SpError('Lookup yükseltmesi gerekli. Sistem ekranını açın.',503)
   return {db:target,user:await resolveUser(target,identity)}
 }

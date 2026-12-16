@@ -1,4 +1,4 @@
-# Numaratör 1.0.0 · SharePoint Server 2019
+# Numaratör 1.1.0 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -16,12 +16,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v1.0.0.zip'
+$zip = 'Numarator_SP2019_v1.1.0.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.0.0'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.1.0'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -33,6 +33,14 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 3. Aynı sitede Numaratör için bir klasik sayfa açın veya oluşturun. Sayfayı düzenleyin, **Betik Düzenleyicisi** web bölümünü bir kez ekleyin ve **Kod parçasını düzenle** seçeneğini açın.
 4. ZIP kökündeki `ScriptEditor.html` dosyasını UTF-8 metin olarak açın. İçeriğinin tamamını yapıştırıp kaydedin. Sayfanın teslim veya yayımlama işlemlerini tamamlayın. Kullanıcıları bu sayfaya yönlendirin. `index.html` dosyasını doğrudan açmak SharePoint sayfa bağlamını sağlamaz.
 5. Sayfayı yenileyin. Yükleyici adresi `window._spPageContextInfo.webAbsoluteUrl` değerinden alır ve sayfayla aynı protokol, sunucu adı ve bağlantı noktasını gerektirir. Hedef adres HTTPS olmalıdır. Sayfanın URL'sine `#/system` ekleyerek **Sistem durumu** ekranını açın.
+
+## Mevcut kurulumu güncelleme
+
+1. **1.0.x sürümünden geçerken** önce mevcut uygulamada bekleyen üretim ve rol eşitleme işlemlerini tamamlayın. Listeleri, izinleri, eski betiği ve uygulama klasörünü yedekleyin. Yükseltmeyi önce test kopyasında deneyin. Büyük listelerde indeks veya Lookup eklenmesi çiftlik eşiklerine takılırsa SharePoint yöneticisiyle bakım zamanı planlayın.
+2. Eski sekmeleri kapatın ve entegrasyonlar dahil bütün yazmaları durdurun. Yeni dosyaları doğrudan `SiteAssets/Numarator/` içine yükleyin. Aynı ZIP'in `ScriptEditor.html` içeriğini kullanın. İstemci adresi `SiteAssets/Numarator/client/numarator.js` olmalıdır.
+3. İlk kurulumu yapan hesapla `#/system` adresine girin. **KUR** eksik sütunları ve rol kayıtlarını oluşturur, bağlantıları eski verilerden doldurur ve kayıtları yeniden doğrular. Liste öğelerinin başlıkları okunabilir adlara dönüşür. Yükseltme sırasında SharePoint değişiklik tarihi ve düzenleyen kişi alanlarını güncelleyebilir. Eski kayıtlar silinmez. Büyük arşivlerde pencereyi açık tutun.
+4. Bağlantı kesilirse aynı hesapla denetimi yenileyip **KUR** ile devam edin. Tutarsız UUID, yanlış hedef, bekleyen işlem veya yetki hatasında yazmaları açmayın. Bildirilen kaydı ve yedeği inceleyin. Geçiş kısmen tamamlanmış olabilir.
+5. **İlişkileri denetle** ve **TEST** sonuçlarını kontrol edin. Eski bir belgenin ekini, kullanıcı rollerini ve son sıra değerini kontrol ettikten sonra yeni sürümle erişimi açın. Eski istemciler yeni sütunları güncellemez. Şema yükseltmesinden sonra yalnızca betiği geri almak güvenli bir geri dönüş sağlamaz.
 
 ## İlk kurulum ve kabul
 

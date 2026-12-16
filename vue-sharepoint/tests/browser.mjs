@@ -34,7 +34,7 @@ try {
     return {name:file.suggestedFilename(),bytes:await readFile(await file.path())}
   }
   if (process.argv.includes('--release')) {
-    const files = unzipSync(await readFile('package/Numarator_SP2019_v1.0.0.zip'))
+    const files = unzipSync(await readFile('package/Numarator_SP2019_v1.1.0.zip'))
     const {db,web:site,fetcher} = server()
     let denied = true
     const remote = []
@@ -158,6 +158,8 @@ try {
     await shown('Profil Ayarları')
     await nav('Sistem ve kurtarma')
     await shown('Deneme ortamı')
+    await button('İlişkileri denetle').click()
+    await page.getByText(/kayıt ve rol bağlantıları doğrulandı/).waitFor()
     await button('Uygulamaya dön').click()
     await page.setViewportSize({width:390,height:844})
     await button('Menüyü aç').click()
