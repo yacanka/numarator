@@ -63,7 +63,7 @@ try {
     assert.ok(remote.length>0)
     assert.ok(remote.every(method=>method==='GET'))
     assert.equal(await page.getByText('Giden Evrak').count(),0)
-    const sdk = await page.evaluate(async url=>Object.keys(await import(url)),site+'/SiteAssets/Numarator/1.0.0/client/numarator.js')
+    const sdk = await page.evaluate(async url=>Object.keys(await import(url)),site+'/SiteAssets/Numarator/client/numarator.js')
     assert.deepEqual(sdk,['createNumarator'])
     console.log('Production ZIP loaded on HTTPS subsite. Denied REST requests cause no writes or demo fallback.')
     await seedAccess(db)
@@ -85,7 +85,7 @@ try {
     await button('1 Numara Oluştur').click()
     await page.locator('.generated-item').filter({hasText:'K-00001'}).waitFor()
     const replay = await page.evaluate(async ({site,id})=>{
-      const {createNumarator} = await import(site+'/SiteAssets/Numarator/1.0.0/client/numarator.js')
+      const {createNumarator} = await import(site+'/SiteAssets/Numarator/client/numarator.js')
       const api = createNumarator(site,id)
       const a = await api.generate('KABUL','work-1')
       const b = await api.generate('KABUL','work-1')

@@ -6,7 +6,7 @@ Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Ed
 
 - Hedef sitede HTTPS, klasik sayfa, Betik Düzenleyicisi ve `SiteAssets` kitaplığının kullanılabildiğini doğrulayın. Güncel bir Edge veya Chrome sürümüyle çalışın. Sayfanın JavaScript modüllerini, CSS dosyalarını ve aynı kaynaktaki Web Worker dosyalarını yükleyebildiğini kontrol edin.
 - Sayfa ve uygulama dosyaları için kullanıcılara okuma izni verin. Bu dosyaları değiştirebilen kişiler kullanıcıların oturumuyla kod çalıştırabileceği için yazma erişimini dağıtım sorumlularıyla sınırlayın.
-- Önce bir deneme sitesinde kurun. Mevcut bir dağıtımı değiştiriyorsanız sayfanın önceki sürümünü, çalışan betik parçasını ve sürüm klasörünü saklayın. Liste verileri, dosya ekleri ve izinler için geri yüklenebilir yedek bulunduğunu doğrulayın.
+- Önce bir deneme sitesinde kurun. Mevcut bir dağıtımı değiştiriyorsanız sayfanın önceki sürümünü, çalışan betik parçasını ve mevcut uygulama dosyalarının yedeğini saklayın. Liste verileri, dosya ekleri ve izinler için geri yüklenebilir yedek bulunduğunu doğrulayın.
 - Kurulumu yapacak hesap sayfayı düzenleyebilmeli, dosyaları yükleyebilmeli, liste oluşturabilmeli ve izinleri yönetebilmelidir. Kurum ilkesi betik çalıştırmayı engelliyorsa site yöneticisinden onaylı dağıtım yolunu öğrenin.
 
 ## Paketi doğrulama
@@ -28,7 +28,7 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 
 ## Klasik sayfaya ekleme
 
-1. Arşivdeki `SiteAssets/Numarator/1.0.0/` klasörünü alt klasörleriyle birlikte hedef sitenin `SiteAssets` kitaplığında aynı yola yükleyin. Örneğin hedef sitenin yolu `/sites/arsiv` ise dosyalar `/sites/arsiv/SiteAssets/Numarator/1.0.0/` altında olmalıdır. Uygulama, alt modülleri ve Excel raporunu oluşturan Web Worker dosyasını göreli yollardan yükler. Dosya adlarını, içeriklerini ve klasör yapısını koruyun.
+1. Arşivdeki `SiteAssets/Numarator/` klasörünü alt klasörleriyle birlikte hedef sitenin `SiteAssets` kitaplığında aynı yola yükleyin. Örneğin hedef sitenin yolu `/sites/arsiv` ise dosyalar `/sites/arsiv/SiteAssets/Numarator/` altında olmalıdır. Uygulama, alt modülleri ve Excel raporunu oluşturan Web Worker dosyasını göreli yollardan yükler. Dosya adlarını, içeriklerini ve klasör yapısını koruyun.
 2. Kitaplıkta teslim veya onay süreci varsa tamamlayın. Okuma yetkili bir hesapla `assets/` altındaki CSS ve JavaScript dosyalarının erişilebilir olduğunu doğrulayın. `client/numarator.js` diğer uygulamalara yönelik ayrı istemcidir. Sayfa yükleyicisi bu dosyayı otomatik çalıştırmaz.
 3. Aynı sitede Numaratör için bir klasik sayfa açın veya oluşturun. Sayfayı düzenleyin, **Betik Düzenleyicisi** web bölümünü bir kez ekleyin ve **Kod parçasını düzenle** seçeneğini açın.
 4. ZIP kökündeki `ScriptEditor.html` dosyasını UTF-8 metin olarak açın. İçeriğinin tamamını yapıştırıp kaydedin. Sayfanın teslim veya yayımlama işlemlerini tamamlayın. Kullanıcıları bu sayfaya yönlendirin. `index.html` dosyasını doğrudan açmak SharePoint sayfa bağlamını sağlamaz.
@@ -56,5 +56,5 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 
 1. Yeni yazma işlemlerini durdurun ve açık sekmeleri kapatmadan önce bekleyen işlemleri denetleyin. Etkin işlemler tamamlanana kadar sürüm değiştirmeyin.
 2. Önceki uygulama sürümünün mevcut liste şeması ve verilerle uyumlu olduğunu doğrulayın. Uyumluluk bilinmiyorsa erişimi sınırlı tutup bir yedek üzerinde sınayın.
-3. Klasik sayfanın önceki sürümünü geri yükleyin veya önceki ZIP'in `ScriptEditor.html` içeriğini web bölümüne yeniden yapıştırın. Önceki sürümün `SiteAssets` klasörünü aynı konumda tutun. Sayfayı yayımlayıp yeni bir oturumda **Sistem durumu** denetimini tekrarlayın.
+3. Klasik sayfanın önceki sürümünü geri yükleyin veya önceki ZIP'in `ScriptEditor.html` içeriğini web bölümüne yeniden yapıştırın. Önceki paketin dosyalarını o paketin betiğinde belirtilen konuma geri yükleyin. Sayfayı yayımlayıp yeni bir oturumda **Sistem durumu** denetimini tekrarlayın.
 4. İlk kurulumdan vazgeçiyorsanız uygulamayı içermeyen sayfa sürümünü geri yükleyin veya yeni sayfaya erişimi kapatın. Listeleri, ekleri, grupları ve izinleri envantere kaydedin. Bu adımlar veri ve sayaçları geri almaz. Veri kurtarma gerekirse belge kayıtlarını, ekleri ve sıra sayaçlarını birlikte değerlendirerek yetkili yedekleme sorumlusuyla ilerleyin.

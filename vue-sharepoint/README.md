@@ -58,7 +58,7 @@ Filtreli geçmiş ve Excel, son kayıt kimliğini sabitleyip en fazla 2.000 kiml
 
 ```js
 const web = window._spPageContextInfo.webAbsoluteUrl.replace(/\/$/, '')
-const { createNumarator } = await import(web + '/SiteAssets/Numarator/1.0.0/client/numarator.js')
+const { createNumarator } = await import(web + '/SiteAssets/Numarator/client/numarator.js')
 const client = createNumarator(web, integrationId)
 const formats = await client.formats()
 const preview = await client.preview('EVRAK')

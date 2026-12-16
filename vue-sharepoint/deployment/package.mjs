@@ -101,7 +101,7 @@ export function buildArchive({ version, dist, readme, guide, examples = {} }) {
     throw new Error('dist/index.html ve dist/client/numarator.js gerekli.')
   }
   if (!readme?.length || !guide?.length) throw new Error('Kurulum belgeleri eksik.')
-  const prefix = `SiteAssets/Numarator/${version}`
+  const prefix = 'SiteAssets/Numarator'
   const files = {
     'ScriptEditor.html': strToU8(fragment(prefix, entryAssets(dist))),
     'README.md': readme,

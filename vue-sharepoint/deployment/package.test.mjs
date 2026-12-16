@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 import { strFromU8, strToU8, unzipSync } from 'fflate'
 import { buildArchive } from './package.mjs'
 
-const prefix = 'SiteAssets/Numarator/1.0.0/'
+const prefix = 'SiteAssets/Numarator/'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const fixture = {
   version: '1.0.0',
@@ -36,6 +36,14 @@ test('archive is reproducible, preserves every relative path and checksums every
   assert.deepEqual(entries['KURULUM.md'], fixture.guide)
   const expected = Object.keys(entries).filter(name => name !== 'SHA256SUMS.txt').sort()
   assert.equal(strFromU8(entries['SHA256SUMS.txt']), expected.map(name => `${hash(entries[name])}  ${name}\n`).join(''))
+})
+
+test('upgrading changes the archive name but preserves the site path', () => {
+  const next = buildArchive({ ...fixture, version: '2.0.0' })
+  assert.equal(next.name, 'Numarator_SP2019_v2.0.0.zip')
+  const entries = unzipSync(next.bytes)
+  assert.deepEqual(entries[prefix + 'index.html'], fixture.dist['index.html'])
+  assert.doesNotMatch(strFromU8(entries['ScriptEditor.html']), /Numarator\/2\.0\.0\//)
 })
 
 test('fail closed for incomplete or non-local builds', () => {
