@@ -7,6 +7,9 @@ from decouple import Config, RepositoryEnv
 from django.core.exceptions import ImproperlyConfigured
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+if (REPOSITORY_ROOT.name == 'django-vue' and not (REPOSITORY_ROOT / '.git').exists()
+        and (REPOSITORY_ROOT.parent / '.git').exists()):
+    REPOSITORY_ROOT = REPOSITORY_ROOT.parent
 
 
 def external_path(value: str, label: str) -> Path:

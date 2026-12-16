@@ -16,7 +16,7 @@ from pathlib import Path
 from scripts.launcher.dependencies import (
     ensure_virtual_environment, install, prepare_cached_npm, prepare_wheels, verify_npm_cache,
 )
-from scripts.launcher.model import LauncherError, Project, Scope
+from scripts.launcher.model import LauncherError, Project, Scope, git_available
 from scripts.launcher.offline_manifest import (
     file_sha256, https_source_url as source_url, lock_metadata, requirement_files, target_metadata,
     verify_offline_manifest, write_offline_manifest,
@@ -228,7 +228,7 @@ def prepare_cache(project: Project, paths: Paths, values: dict) -> Path:
         prepare_wheels(project, stage / "wheels", reuse=reuse)
         prepare_cached_npm(project, stage / "npm-cache", root / "npm-cache")
         # The portable Manager also installs packages outside a Git checkout.
-        commit = None if (project.root / ".git").exists() and shutil.which("git") else "unversioned"
+        commit = None if git_available(project.root) else "unversioned"
         write_offline_manifest(project, Scope(), stage, npm_registry=registry, commit=commit)
         if settings != cache_settings(project, registry) or locks != lock_metadata(project, Scope()):
             raise LauncherError("Hazırlık sırasında bağımlılıklar değişti. Tekrar deneyin.")

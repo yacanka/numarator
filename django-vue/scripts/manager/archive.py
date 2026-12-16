@@ -11,7 +11,8 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
 
-from scripts.launcher.model import LauncherError, Project, Scope
+from scripts.launcher.model import LauncherError, Project, Scope, repository_root
+from scripts.launcher.model import git_available as available
 from scripts.launcher.packaging import offline_dependency_entries, source_path_allowed, write_zip
 from scripts.launcher.quickstart_state import Paths
 from .packages import verify_cache, verify_installation
@@ -32,10 +33,6 @@ def git(root: Path, *arguments: str, allow_failure: bool = False, output=None) -
     if result.returncode and not allow_failure:
         raise LauncherError("Git geçmişi okunamadı. Projenin tam Git kopyasını kontrol edin.")
     return result.stdout or b""
-
-
-def available(root: Path) -> bool:
-    return (root / ".git").exists() and shutil.which("git") is not None
 
 
 def source_path(name: bytes) -> Path | None:
@@ -104,11 +101,21 @@ def tree(root: Path, commit: str | None) -> dict[str, tuple[bytes, bytes]]:
     entries = {}
     if commit is None:
         return entries
-    for item in git(root, "ls-tree", "-r", "-z", commit).split(b"\0"):
+    # Pre-split commits store the same application at the repository root.
+    checkout = repository_root(root)
+    items = git(checkout, "ls-tree", "-r", "-z", commit).split(b"\0")
+    prefix = b""
+    if checkout != root:
+        app_dir = root.name.encode() + b"/"
+        if any(item.partition(b"\t")[2].startswith(app_dir) for item in items):
+            prefix = app_dir
+    for item in items:
         if item:
             raw, name = item.split(b"\t", 1)
+            if not name.startswith(prefix):
+                continue
             mode, _, object_id = raw.split()
-            if path := source_path(name):
+            if path := source_path(name.removeprefix(prefix)):
                 entries[path.as_posix()] = (mode, object_id)
     distinct_paths(Path(name) for name in entries)
     return entries

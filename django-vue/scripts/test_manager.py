@@ -603,6 +603,48 @@ class ManagerTests(unittest.TestCase):
         for call in run.call_args_list:
             self.assertEqual(call.kwargs.get("stdin"), subprocess.DEVNULL)
 
+    def test_split_checkout_preserves_settings_and_exports_only_application_changes(self):
+        from scripts.launcher.model import LauncherError, Project
+        from scripts.launcher.production import external_file
+        from scripts.launcher.quickstart_state import Paths
+        from scripts.manager import archive
+
+        def git(*args):
+            env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+            subprocess.run(["git", "-C", str(self.root), *args], env=env, check=True, capture_output=True)
+
+        git("init", "--template=")
+        git("config", "user.name", "Manager Test")
+        git("config", "user.email", "manager@example.test")
+        (self.root / "launcher.py").write_text("original")
+        (self.root / "unchanged.txt").write_text("same")
+        git("add", ".")
+        git("commit", "-m", "original")
+        app = self.root / "django-vue"
+        app.mkdir()
+        git("mv", "launcher.py", "unchanged.txt", "django-vue/")
+        (app / "launcher.py").write_text("updated")
+        (self.root / "launcher.py").write_text("wrapper")
+        (self.root / "vue-sharepoint").mkdir()
+        (self.root / "vue-sharepoint" / ".gitkeep").touch()
+        git("add", ".")
+        git("commit", "-m", "split")
+
+        self.assertTrue(archive.available(app))
+        self.assertEqual(archive.working_sources(app), [Path("launcher.py"), Path("unchanged.txt")])
+        with mock.patch.dict(os.environ, LOCALAPPDATA=str(self.root.parent)):
+            self.assertEqual(Paths.for_project(Project(app)), Paths.for_project(Project(self.root)))
+        with self.assertRaises(LauncherError):
+            external_file(Project(app), self.root / "launcher.py", "env")
+        head, _, _ = archive.history(app)
+        output = self.root / "update.zip"
+        archive.export_commits(app, head, 1, output)
+        with ZipFile(output) as bundle:
+            self.assertEqual(bundle.read("files/launcher.py"), b"updated")
+            changes = json.loads(bundle.read("changes.json"))
+            self.assertEqual(changes["changed"], ["launcher.py"])
+            self.assertEqual(changes["deleted"], [])
+
     def test_git_archive_uses_commit_bytes_and_records_deletions(self):
         from scripts.manager.archive import export_commits, history
 

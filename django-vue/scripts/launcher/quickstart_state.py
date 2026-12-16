@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from .model import LauncherError, Project, Scope
+from .model import LauncherError, Project, Scope, repository_root
 from .offline_manifest import file_sha256, lock_metadata, target_metadata
 from .production import external_file
 
@@ -27,9 +27,10 @@ class Paths:
         if not value or not Path(value).is_absolute():
             raise LauncherError("Windows LOCALAPPDATA must be an absolute directory")
         home = (Path(value) / "Numarator").resolve()
-        if home.is_relative_to(project.root):
+        checkout_root = repository_root(project.root)
+        if home.is_relative_to(checkout_root):
             raise LauncherError("LOCALAPPDATA must be outside the repository")
-        identity = os.path.normcase(str(project.root))
+        identity = os.path.normcase(str(checkout_root))
         checkout_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
         return cls(home, home / "launcher" / checkout_id)
 

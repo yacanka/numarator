@@ -13,7 +13,7 @@ from pathlib import Path
 from queue import Empty, Queue
 
 from scripts.launcher.dependencies import ensure_virtual_environment
-from scripts.launcher.model import LauncherError, Project, Scope
+from scripts.launcher.model import LauncherError, Project, Scope, repository_root
 from scripts.launcher.process import MANAGER_STOP, environment
 from scripts.launcher.production import external_file, prod, require_address, require_port
 from scripts.launcher.quickstart import port, require_node
@@ -218,7 +218,7 @@ def tls(project: Project, paths: Paths, values: dict, control: Control) -> None:
     require_address(values["host"].strip(), port(values["port"], "HTTPS portu"))
     ensure_virtual_environment(project, create=False)
     cert, key = (absolute(values[name]) for name in ("tls_cert_file", "tls_key_file"))
-    if any(path.resolve().is_relative_to(project.root) for path in (cert, key)):
+    if any(path.resolve().is_relative_to(repository_root(project.root)) for path in (cert, key)):
         raise LauncherError("TLS dosyaları için proje dışında yollar seçin.")
     with tls_lock(paths):
         recover(project, paths, cert, key)

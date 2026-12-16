@@ -1,6 +1,10 @@
-"""Windowed Manager entry point and portable Windows package target."""
+"""Open the Django + Vue Manager from the repository root."""
 
-from scripts.manager.desktop import main
+import sys
+from pathlib import Path
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "django-vue"))
+    from scripts.manager.desktop import main
+
     raise SystemExit(main())

@@ -5,6 +5,10 @@ on: [push, pull_request]
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: django-vue
+
 jobs:
   application:
     strategy:
@@ -25,6 +29,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check repository launcher
+        working-directory: .
+        run: python launcher.py --help
       - run: python launcher.py setup
       - run: python launcher.py check
       - run: python launcher.py test
@@ -95,7 +102,7 @@ jobs:
           python-version: '3.11'
       - run: python launcher.py setup --skip-frontend
       - name: Run Django tests with row locks and Redis
-        working-directory: backend
+        working-directory: django-vue/backend
         env:
           DB_ENGINE: django.db.backends.postgresql
           DB_NAME: postgres

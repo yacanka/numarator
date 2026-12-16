@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 
 class LauncherError(RuntimeError):
     """Expected launcher failure with a user-actionable message."""
+
+
+def repository_root(root: Path) -> Path:
+    """Keep the original checkout boundary and identity for the nested app."""
+    if root.name == "django-vue" and not (root / ".git").exists() and (root.parent / ".git").exists():
+        return root.parent
+    return root
+
+
+def git_available(root: Path) -> bool:
+    return (repository_root(root) / ".git").exists() and shutil.which("git") is not None
 
 
 @dataclass(frozen=True)

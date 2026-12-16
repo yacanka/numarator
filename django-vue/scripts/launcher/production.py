@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .dependencies import ensure_virtual_environment
-from .model import LauncherError, Project
+from .model import LauncherError, Project, repository_root
 from .process import run, start, supervise
 
 
@@ -16,7 +16,7 @@ def external_file(project: Project, path: Path, label: str) -> Path:
     if path.is_symlink() or not path.is_file():
         raise LauncherError(f"{label} must be an existing regular file")
     resolved = path.resolve()
-    if resolved.is_relative_to(project.root):
+    if resolved.is_relative_to(repository_root(project.root)):
         raise LauncherError(f"{label} must be outside the repository")
     return resolved
 
