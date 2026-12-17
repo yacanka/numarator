@@ -39,7 +39,7 @@ yenilemek için sayfayı yeniden yükleyin.
 |---|---|
 | İzleyici | Dashboard, formatlar, belgeler, numara doğrulama ve kopyalama |
 | Operatör | İzleyici yetkileri, numara üretme, durum değiştirme, iptal, Excel raporları ve dosya ekleri |
-| Format yöneticisi | Operatör yetkileri, format ve kategori yönetimi |
+| Format yöneticisi | Operatör yetkileri, format, kategori ve belge durumu yönetimi |
 | Yönetici | Format yöneticisi yetkileri, kullanıcılar, davetler ve kendi API anahtarları |
 
 Rol atanmamış hesaplar varsayılan rolü kullanır. İlk kurulumda bu rol **İzleyici** olur. Yönetici erişimi Django
@@ -76,6 +76,43 @@ ayrıntıları ve dosya eklerini açabilirsiniz. [Arşiv dizini ve yedekleme](do
 ayarlarını ilk yüklemeden önce kontrol edin.
 
 [Geçmiş belge aktarımı ve hatalı numaralar için tasarım önerisi](docs/historical-documents.md)
+
+### Kişisel listeler ve segmentler
+
+**Format Yönetimi** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.
+Boş listeye 1–100 seçenek ekleyin. Her ad için benzersiz bir kod girin.
+Oklarla hem seçenekleri hem de segmentleri sıralayabilirsiniz.
+
+**Yeni liste olarak kaydet** sıralı adları ve kodları hesabınıza kaydeder. Daha sonra
+**Kayıtlı Listeler** bölümünden seçtiğiniz liste segmente kopyalanır. Segmentin anahtarı,
+etiketi ve açıklaması korunur. Seçenekleri veya sıralamayı değiştirince **Üzerine yaz**
+etkinleşir. Kişisel listeyi değiştirmek veya silmek önceki formatları etkilemez.
+Bir formatı görebilen kullanıcılar o formata kopyalanan seçenekleri de görebilir.
+
+**Uygula** segment değişikliklerini taslağa geçirir. **Kaydet** formatı kaydeder.
+Kaydedilmemiş değişikliklerle ayrılırken **Düzenlemeye devam et** taslağı korur.
+Sekmeyi kapatırken veya yenilerken uyarıyı tarayıcı gösterir.
+
+### Kategoriler ve Durumlar
+
+`categories.manage` yetkisiyle kategorileri ve belge durumlarını düzenleyebilirsiniz.
+Yeniden adlandırma mevcut belgelerde ve yeni raporlarda da görünür. Sistem
+durumlarının adı ve rengi değişebilir. `active`, `used`, `cancelled` ve `expired`
+kodları korunur. Yalnızca `active` geçerli sayılır. Özel durumlar kullanım veya
+iptal tarihi oluşturmaz.
+
+Kullanımdaki bir özel durumu silerken belgelerin taşınacağı durumu seçin.
+İptal hedefi için `numbers.cancel`, diğer hedefler için `numbers.status` gerekir.
+Bir kategoriyi silerken bağlı formatları başka kategoriye taşıyabilir veya
+**Kategorisiz** seçebilirsiniz. **Aktar ve sil** öncesinde etkilenecek kayıt
+sayısını kontrol edin. Bu işlem belge numaralarını değiştirmez.
+
+**Yükseltme.** Veritabanını yedekleyin. Yeni ön yüzü açmadan önce mevcut kurulum
+yöntemiyle `formats.0004` ve `documents.0004` migration'larını uygulayın.
+Geliştirme ortamında `backend` klasöründe sanal ortamın Python'u ile
+`python manage.py migrate` çalıştırın. Eski durum kodları korunur ve durum
+tanımlarına bağlanır. Uygulama API'sinde `/api/v1/saved-lists/` kişisel listeleri,
+`/api/v1/document-statuses/` durum tanımlarını yönetir.
 
 ## Windows'ta hızlı başlangıç
 
@@ -133,7 +170,7 @@ CI ayrıca Chromium, Docker, PostgreSQL ve Redis ile doğrulama yapar.
 
 - **Seçim Listesi** için bir anahtar ve her satırda ad ile benzersiz kod tanımlayın.
   Örneğin `birim` anahtarında Muhasebe seçildiğinde numaraya `MH` yazılır.
-  Liste yalnızca ilgili formata aittir. Tekil veya toplu üretimde seçim zorunludur.
+  Seçenekler formata kopyalanır. Tekil veya toplu üretimde seçim zorunludur.
 - **Kullanıcı Kodu** oturumdaki kullanıcı adını aynen yazar. Özel API’de
   anahtar sahibinin adı kullanılır. Bu formatla üretilen her numarada kullanıcı
   adı görülebileceği için formatı paylaşırken bunu dikkate alın.

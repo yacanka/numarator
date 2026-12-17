@@ -20,7 +20,7 @@ npm audit
 
 Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
 
-`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.2.2.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.3.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
 
 ## Tam sayfa çalışma
 
@@ -52,15 +52,50 @@ korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 
+### Kişisel listeler ve segmentler
+
+**Format Yönetimi** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.
+Boş listeye 1–100 seçenek ekleyin. Her ad için benzersiz bir kod girin.
+Oklarla hem seçenekleri hem de segmentleri sıralayabilirsiniz.
+
+**Yeni liste olarak kaydet** sıralı adları ve kodları hesabınıza kaydeder. Daha sonra
+**Kayıtlı Listeler** bölümünden seçtiğiniz liste segmente kopyalanır. Segmentin anahtarı,
+etiketi ve açıklaması korunur. Seçenekleri veya sıralamayı değiştirince **Üzerine yaz**
+etkinleşir. Kişisel listeyi değiştirmek veya silmek önceki formatları etkilemez.
+Bir formatı görebilen kullanıcılar o formata kopyalanan seçenekleri de görebilir.
+
+**Uygula** segment değişikliklerini taslağa geçirir. **Kaydet** formatı kaydeder.
+Kaydedilmemiş değişikliklerle ayrılırken **Düzenlemeye devam et** taslağı korur.
+Sekmeyi kapatırken veya yenilerken uyarıyı tarayıcı gösterir.
+
+### Kategoriler ve Durumlar
+
+`categories.manage` yetkisiyle kategorileri ve belge durumlarını düzenleyebilirsiniz.
+Yeniden adlandırma mevcut belgelerde ve yeni raporlarda da görünür. Sistem
+durumlarının adı ve rengi değişebilir. `active`, `used`, `cancelled` ve `expired`
+kodları korunur. Yalnızca `active` geçerli sayılır. Özel durumlar kullanım veya
+iptal tarihi oluşturmaz.
+
+Kullanımdaki bir özel durumu silerken belgelerin taşınacağı durumu seçin.
+İptal hedefi için `numbers.cancel`, diğer hedefler için `numbers.status` gerekir.
+Bir kategoriyi silerken bağlı formatları başka kategoriye taşıyabilir veya
+**Kategorisiz** seçebilirsiniz. **Aktar ve sil** öncesinde etkilenecek kayıt
+sayısını kontrol edin. Bu işlem belge numaralarını değiştirmez.
+
 ## Veri ve yetki sınırları
 
 - İlk site sahibi **Sistem ve kurtarma** sayfasında önce salt okunur denetimi görür. `KUR` ile yalnızca uygulamanın işaretli ad alanında listeler, alanlar, dizinler, izin düzeyi, gruplar, başlangıç rolleri ve yayımlama kaydı hazırlanır. Aynı adlı yabancı nesne devralınmaz. Kurulum mevcut kayıtları temizlemez.
-- 13 liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings` ve `Profiles` adlarının tamamı `NUM_Test_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir.
+- 15 liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings`, `Profiles`, `SavedLists` ve `DocumentStatuses` adlarının tamamı `NUM_Test_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kişisel listelerde okuma ve düzenleme kayıt sahibiyle sınırlıdır.
 - Rol tanımları 16 uygulama izni içerir. SharePoint grupları Readers, Operators, Designers, Uploaders, Downloaders ve Admins liste düzeyinde yetki verir. Üyelik değişikliklerini site sahibi yapar. Kesintide atama beklemede kalır. Kullanıcılar ekranındaki **Eşitle** eylemini kullanın. Site sahipleri ve izin mirasını kesen kurulum hesabı tam denetimi korur.
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
 
-## Lookup ve kalıcı kimlikler · şema 2
+## Lookup ve kalıcı kimlikler · şema 3
+
+Şema 2 kullanan siteler için [yükseltme adımlarını](deployment/KURULUM.md) izleyin.
+Durum kodları belgelerin `NumStatus` sütununda kalır. Ad ve renkler `DocumentStatuses`
+listesinden okunur. İstemci geçmiş ve detay sorgularında `custom_` ile başlayan
+durum kodları alabilir. Durum yazma sözleşmesi `used` ve `cancelled` ile sınırlıdır.
 
 | Liste | Lookup hedefi | Kalıcı anahtar |
 | --- | --- | --- |
@@ -78,7 +113,7 @@ Uygulama değişikliklerinde kimlikler ve bağlantılar denetlenir. Kurulumda ot
 
 ## Tutarlılık ve işletim
 
-Üretim, durum ve katalog yazmaları tek bir `Sequences/publication` satırının ETag'i ile sıraya girer. Uygulama önce planı saklar, değişecek kayıtları hazırlar ve doğrular. Tek bir sürüm değişikliğiyle grubu görünür kılar. Ardından kayıtları son hâline getirip işlem makbuzunu ve günlüğü tamamlar. Liste düzeyinde fiziksel geri alma yoktur. Üretilmiş belgesi bulunan format silinemez. Silinen formatların kodları korunur. Bağlı kategoriler kaldırılmadan önce formatları başka kategoriye taşıyın.
+Üretim, durum ve katalog yazmaları tek bir `Sequences/publication` satırının ETag'i ile sıraya girer. Uygulama önce planı saklar, değişecek kayıtları hazırlar ve doğrular. Tek bir sürüm değişikliğiyle grubu görünür kılar. Ardından kayıtları son hâline getirip işlem makbuzunu ve günlüğü tamamlar. Liste düzeyinde fiziksel geri alma yoktur. Üretilmiş belgesi bulunan format silinemez. Silinen formatların kodları korunur. Büyük aktarımların parçaları `Operations` listesinde saklanır. Kesintide yayımlanmamış parçalar tek başına kayıtları değiştirmez.
 
 Kesintide otomatik kilit devralınmaz. Başlatan kişi veya site sahibi, diğer sekmelerin durduğunu doğruladıktan sonra **Sistem ve kurtarma → KURTAR** ile henüz kaydedilmemiş planı iptal eder veya hazırlanmış işlemi tamamlar. Manuel liste değişikliği ve sürüm uyuşmazlığında önce yetkili incelemesi gerekir. Aynı sekmede aynı istek tekrarlandığında belirsiz üretim yanıtı için tutulan işlem anahtarı yeniden kullanılır. Yeni bir sekmede tekrar üretmeden önce geçmişi denetleyin.
 
