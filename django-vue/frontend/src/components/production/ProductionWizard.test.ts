@@ -38,7 +38,8 @@ test('ordered inputs, duplicate keys, placeholders and edits match the nine segm
     { type: 'user_code', order: 4, config: {} }, { ...contextField, order: 4, config: { key: 'job', max_length: 1 } },
     { type: 'random', order: 6, config: { length: 2 } }, { type: 'checksum', order: 7, config: {} },
   ])
-  assert.equal(number(), 'D2026-[Birim]ABCtestA####XX#')
+  assert.equal(number(), 'D2026-[UNIT]ABCtestA####XX#')
+  assert.equal(state.step.label, 'Birim')
   assert.equal(state.steps.length, 2)
   assert.equal(state.step.description, 'Sorumlu birim')
   state.back(2)
@@ -71,6 +72,13 @@ test('ordered inputs, duplicate keys, placeholders and edits match the nine segm
   assert.equal(state.value, 'ST')
   assert.equal(number(), 'D2026-STXYZtestX####XX#')
   assert.equal(requests.length, 1)
+})
+
+test('unfilled fields show their keys even when their labels match', t => {
+  const { number } = setup(t, [
+    choice, { type: 'context', label: choice.label, order: 3, config: { key: 'birim_kodu' } },
+  ])
+  assert.equal(number(), '[UNIT][BIRIM_KODU]')
 })
 
 test('a format without inputs waits for confirmation and double clicks issue once', async t => {

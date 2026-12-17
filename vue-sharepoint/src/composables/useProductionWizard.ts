@@ -80,7 +80,7 @@ export function useProductionWizard(format: DocumentFormat) {
     const text = segmentText(segment, answers.get(key) ?? '', format.preview_dates ?? {}, auth.user?.username ?? '')
     const missing = key && !text && (segment.type === 'select' || segment.config.default === undefined)
     return {
-      text: missing ? '[' + (segment.label || key) + ']' : text,
+      text: missing ? `[${key.toUpperCase()}]` : text,
       active: key !== undefined && key === step.value?.key,
       pending: !!missing || ['sequence', 'random', 'checksum'].includes(segment.type),
     }
