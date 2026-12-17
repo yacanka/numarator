@@ -5,11 +5,13 @@ import { useRouter, useRoute } from 'vue-router'
 import {
   NCard, NSpace, NGrid, NGi, NButton, NInput, NForm,
   NFormItem, NSelect, NTag, NText, NDivider, NModal,
-  NIcon, NSpin, NAlert, NInputNumber, useMessage,
+  NIcon, NSpin, NAlert, NInputNumber, NDynamicInput, useMessage,
 } from 'naive-ui'
 import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 import { useFormatsStore } from '@/stores/formats'
+import { editableSegment, useFormatGuard } from '@/composables/useFormatGuard'
+import { optionsError } from '@/composables/useSavedLists'
 import GenerateModal from '@/components/document/GenerateModal.vue'
 import SegmentPalette from '@/components/format/SegmentPalette.vue'
 import SegmentEditor from '@/components/format/SegmentEditor.vue'
@@ -34,9 +36,16 @@ const formRef = ref()
 const form = ref<Partial<DocumentFormat>>(createEmptyFormat())
 const segments = ref<SegmentConfig[]>([])
 const editingSegmentIndex = ref<number | null>(null)
-const showSegmentEditor = ref(false)
+const editor = ref<InstanceType<typeof SegmentEditor> | null>(null)
 const newCategoryName = ref('')
 let latestFormatLoad = 0
+
+const draft = computed(() => JSON.stringify({
+  ...form.value, segments_config: segments.value.map(editableSegment),
+}))
+const savedDraft = ref(draft.value)
+const dirty = computed(() => draft.value !== savedDraft.value || !!editor.value?.dirty)
+const { confirmDiscard } = useFormatGuard(computed(() => auth.isAuthenticated && dirty.value))
 
 const statusOptions = [
   { label: 'Taslak', value: 'draft' },
@@ -144,6 +153,7 @@ function applyLoadedFormat(loadedFormat: DocumentFormat) {
   savedFormat.value = loadedFormat
   form.value = { ...createEmptyFormat(), ...loadedFormat }
   segments.value = sortSegments(loadedFormat.segments_config || [])
+  savedDraft.value = draft.value
 }
 
 function resetBuilder() {
@@ -155,6 +165,7 @@ function resetBuilder() {
   showGenerateModal.value = false
   form.value = createEmptyFormat()
   segments.value = []
+  savedDraft.value = draft.value
 }
 
 function sortSegments(items: SegmentConfig[]): SegmentConfig[] {
@@ -165,6 +176,10 @@ function sortSegments(items: SegmentConfig[]): SegmentConfig[] {
 }
 
 function addSegment(segmentType: string) {
+  if (segments.value.length >= 20) {
+    message.warning('En fazla 20 segment ekleyebilirsiniz.')
+    return
+  }
   const config = createDefaultSegmentConfig(segmentType)
   if (segmentType === 'select') {
     const used = new Set(segments.value.map(s => s.config.key))
@@ -183,7 +198,7 @@ function createDefaultSegmentConfig(segmentType: string): Record<string, any> {
     static: { value: 'DOC' },
     date: { format: 'YYYY' },
     sequence: { padding: 4, start: 1, step: 1 },
-    select: { key: 'birim', options: [{ label: 'İnsan Kaynakları', code: 'IK' }, { label: 'Muhasebe', code: 'MH' }] },
+    select: { key: 'birim', options: [] },
     user_code: {},
     random: { length: 6, char_type: 'alphanumeric' },
     checksum: { algorithm: 'mod10' },
@@ -195,19 +210,15 @@ function createDefaultSegmentConfig(segmentType: string): Record<string, any> {
 
 function editSegment(index: number) {
   editingSegmentIndex.value = index
-  showSegmentEditor.value = true
 }
 
-function removeSegment(index: number) {
-  segments.value.splice(index, 1)
-  syncSegmentOrder()
-}
-
-function moveSegment(from: number, to: number) {
-  const item = segments.value.splice(from, 1)[0]
-  segments.value.splice(to, 0, item)
-  syncSegmentOrder()
-}
+const segmentRows = computed<SegmentConfig[]>({
+  get: () => segments.value,
+  set(items) {
+    items.forEach((segment, index) => (segment.order = index))
+    segments.value = items
+  },
+})
 
 function updateSegment(index: number, updated: SegmentConfig) {
   segments.value[index] = { ...updated, order: index }
@@ -215,12 +226,14 @@ function updateSegment(index: number, updated: SegmentConfig) {
 }
 
 function closeSegmentEditor() {
-  showSegmentEditor.value = false
   editingSegmentIndex.value = null
 }
 
-function syncSegmentOrder() {
-  segments.value.forEach((segment, index) => (segment.order = index))
+async function requestSegmentClose() {
+  const current = editor.value
+  if (current?.savingList) return
+  if (current?.dirty && !await confirmDiscard(true)) return
+  if (current === editor.value) closeSegmentEditor()
 }
 
 async function handleCreateCategory() {
@@ -250,7 +263,7 @@ function buildCategoryCode(name: string) {
 }
 
 async function handleSave() {
-  if (saving.value || loading.value || (isEdit.value && !savedFormat.value)) return
+  if (saving.value || savingCategory.value || loading.value || (isEdit.value && !savedFormat.value)) return
   const loadId = latestFormatLoad
   saving.value = true
   try {
@@ -279,6 +292,12 @@ async function validateBeforeSave(): Promise<boolean> {
     message.error(periodHint.value)
     return false
   }
+  const invalidList = segments.value.findIndex(s => s.type === 'select' && optionsError(s.config.options))
+  if (invalidList >= 0) {
+    message.error(`${invalidList + 1}. segmentteki seçim listesini kontrol edin.`)
+    editSegment(invalidList)
+    return false
+  }
   const keys = segments.value.filter(s => ['context', 'select'].includes(s.type)).map(s => s.config.key)
   if (segments.value.some(s => s.type === 'select' && keys.indexOf(s.config.key) !== keys.lastIndexOf(s.config.key))) {
     message.error('Her seçim listesine farklı bir anahtar verin.')
@@ -300,6 +319,7 @@ async function saveFormat(data: Partial<DocumentFormat>, loadId: number) {
 
   const created = await store.createFormat(data)
   if (loadId !== latestFormatLoad) return
+  savedDraft.value = draft.value
   message.success('Format oluşturuldu')
   router.replace(auth.can('formats.edit') ? `/formats/${created.id}/edit` : '/formats')
 }
@@ -343,10 +363,10 @@ function handleBack() {
 
 <template>
   <div>
-    <n-spin :show="loading">
+    <n-spin :show="loading" :inert="saving || loading || undefined">
       <n-space align="center" justify="space-between" style="margin-bottom: 24px">
         <n-space align="center">
-          <n-button text @click="handleBack">
+          <n-button text aria-label="Formatlara dön" @click="handleBack">
             <template #icon><n-icon :component="ArrowBackOutline" /></template>
           </n-button>
           <n-text tag="h1" style="margin: 0; font-size: 20px; font-weight: 600">
@@ -362,7 +382,7 @@ function handleBack() {
             <template #icon><n-icon :component="PlayOutline" /></template>
             Test Et
           </n-button>
-          <n-button type="primary" :loading="saving" :disabled="loading || (isEdit && !savedFormat)" @click="handleSave">
+          <n-button type="primary" :loading="saving" :disabled="loading || savingCategory || (isEdit && !savedFormat)" @click="handleSave">
             <template #icon><n-icon :component="SaveOutline" /></template>
             Kaydet
           </n-button>
@@ -484,50 +504,50 @@ function handleBack() {
 
             <n-alert v-if="periodHint" type="warning" role="alert" style="margin-bottom: 12px">{{ periodHint }}</n-alert>
             <div v-if="segments.length === 0" class="empty-segments">
-              <n-text depth="3">← Sol panelden segment ekleyin</n-text>
+              <n-text depth="3">Segment Türleri bölümünden segment ekleyin.</n-text>
             </div>
 
-            <div v-else class="segment-list">
-              <TransitionGroup name="segment">
-                <div v-for="(segment, index) in segments" :key="`${segment.type}-${index}`" class="segment-item">
-                  <div class="segment-handle">{{ index + 1 }}</div>
-
-                  <div class="segment-info">
-                    <n-tag size="small" :type="getSegmentTagType(segment.type)" style="font-family: monospace">
-                      {{ segment.type }}
-                    </n-tag>
-                    <n-text style="margin-left: 8px">{{ segment.label || segment.type }}</n-text>
-                    <n-text depth="3" style="margin-left: 8px; font-size: 12px">
-                      {{ getSegmentDescription(segment) }}
-                    </n-text>
-                  </div>
-
-                  <n-space size="small">
-                    <n-button text size="small" :disabled="index === 0" @click="moveSegment(index, index - 1)">↑</n-button>
-                    <n-button text size="small" :disabled="index === segments.length - 1" @click="moveSegment(index, index + 1)">↓</n-button>
-                    <n-button text size="small" type="info" @click="editSegment(index)">Düzenle</n-button>
-                    <n-button text size="small" type="error" @click="removeSegment(index)">Kaldır</n-button>
-                  </n-space>
+            <n-dynamic-input v-else v-model:value="segmentRows" class="segment-list"
+              item-class="segment-item" :item-style="{ flexWrap: 'wrap', alignItems: 'center', gap: '10px' }">
+              <template #default="{ value: segment, index }">
+                <div class="segment-handle">{{ index + 1 }}</div>
+                <div class="segment-info">
+                  <n-tag size="small" :type="getSegmentTagType(segment.type)" style="font-family: monospace">
+                    {{ segment.type }}
+                  </n-tag>
+                  <n-text>{{ segment.label || segment.type }}</n-text>
+                  <n-text depth="3" style="font-size: 12px">{{ getSegmentDescription(segment) }}</n-text>
                 </div>
-              </TransitionGroup>
-            </div>
+              </template>
+              <template #action="{ index, move, remove }">
+                <n-space align="center" size="small" style="margin-left: auto">
+                  <n-button size="small" :disabled="index === 0"
+                    :aria-label="(index + 1) + '. segmenti yukarı taşı'" @click="move('up', index)">↑</n-button>
+                  <n-button size="small" :disabled="index === segments.length - 1"
+                    :aria-label="(index + 1) + '. segmenti aşağı taşı'" @click="move('down', index)">↓</n-button>
+                  <n-button size="small" type="error" text @click="remove(index)">Kaldır</n-button>
+                  <n-button size="small" type="primary" secondary @click="editSegment(index)">Düzenle</n-button>
+                </n-space>
+              </template>
+            </n-dynamic-input>
           </n-card>
         </n-gi>
       </n-grid>
     </n-spin>
 
     <n-modal
-      v-model:show="showSegmentEditor"
+      :show="editingSegmentIndex !== null"
+      @update:show="requestSegmentClose"
       preset="card"
       :title="`Segment Düzenle: ${editingSegmentIndex !== null ? segments[editingSegmentIndex]?.type : ''}`"
       style="width: min(600px, calc(100vw - 24px))"
-      @after-leave="editingSegmentIndex = null"
     >
       <segment-editor
         v-if="editingSegmentIndex !== null"
+        ref="editor"
         :segment="segments[editingSegmentIndex]"
         @update="(segment) => updateSegment(editingSegmentIndex!, segment)"
-        @cancel="closeSegmentEditor"
+        @cancel="requestSegmentClose"
       />
     </n-modal>
     <generate-modal :can-view-documents="auth.can('documents.view')" v-if="savedFormat && showGenerateModal" v-model:show="showGenerateModal" :format="savedFormat" />
@@ -558,7 +578,7 @@ function getSegmentDescription(segment: SegmentConfig) {
     case 'static': return `"${config.value || ''}"`
     case 'date': return config.format || 'YYYY'
     case 'sequence': return `${config.padding || 4} basamak`
-    case 'select': return `${config.key} · ${config.options.length} seçenek`
+    case 'select': return `${config.key} · ${config.options?.length ?? 0} seçenek`
     case 'user_code': return 'Hesabın kullanıcı adı'
     case 'random': return `${config.length || 6} ${config.char_type || 'alphanumeric'}`
     case 'checksum': return config.algorithm || 'mod10'
@@ -577,16 +597,7 @@ function getSegmentDescription(segment: SegmentConfig) {
   border-radius: 8px;
 }
 
-.segment-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.segment-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.segment-list :deep(.segment-item) {
   padding: 10px 14px;
   background: var(--app-content-bg);
   border: 1px solid #f0f0f0;
@@ -594,12 +605,7 @@ function getSegmentDescription(segment: SegmentConfig) {
   transition: all 0.2s;
 }
 
-@media (max-width: 720px) {
-  .segment-item { flex-wrap: wrap; }
-  .segment-info { min-width: 75%; }
-}
-
-.segment-item:hover {
+.segment-list :deep(.segment-item:hover) {
   border-color: #1890ff;
   background: var(--app-surface-bg);
 }
@@ -614,21 +620,12 @@ function getSegmentDescription(segment: SegmentConfig) {
 }
 
 .segment-info {
-  flex: 1;
+  flex: 1 1 200px;
+  min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  gap: 8px;
   overflow-wrap: anywhere;
-}
-
-.segment-enter-active,
-.segment-leave-active {
-  transition: all 0.3s ease;
-}
-
-.segment-enter-from,
-.segment-leave-to {
-  opacity: 0;
-  transform: translateX(-20px);
 }
 </style>

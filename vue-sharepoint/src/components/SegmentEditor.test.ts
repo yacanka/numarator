@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createVueHarness } from '../../test-support/vue.ts'
+import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
 
 function flatten(node: any): any[] {
   return [node, ...node.children.flatMap(flatten)]
@@ -9,7 +9,7 @@ function flatten(node: any): any[] {
 const type = 'sequence'
 test(`${type} editor directs start and step changes to format settings while preserving existing JSON`, context => {
   const updates: any[] = []
-  const harness = createVueHarness()
+  const harness = createVueHarness({ '@/api/savedLists': { savedListsApi: {} } })
   const view = harness.mount('@/components/format/SegmentEditor.vue', {
     segment: { type, config: { padding: 4, start: 100, step: 5 }, order: 0, label: 'Sequence' },
     onUpdate: (segment: any) => updates.push(segment),
@@ -23,15 +23,17 @@ test(`${type} editor directs start and step changes to format settings while pre
   assert.equal(updates.length, 1)
   assert.deepEqual({ ...updates[0].config }, { padding: 6, start: 100, step: 5 })
 })
-test('list editing reorders choices, rejects duplicates and does not mutate the saved options', context => {
+test('list editing reorders choices, rejects duplicates and does not mutate the saved options', async context => {
   const options = [{ label: 'One', code: 'A' }, { label: 'Two', code: 'B' }]
   const updates: any[] = []
-  const view = createVueHarness().mount('@/components/format/SegmentEditor.vue', {
+  const api = { list: async () => ({ data: { data: [] } }) }
+  const view = createVueHarness({ '@/api/savedLists': { savedListsApi: api } }).mount('@/components/format/SegmentEditor.vue', {
     segment: { type: 'select', config: { key: 'unit', options }, order: 0 },
     onUpdate: (value: any) => updates.push(value),
   })
   context.after(view.unmount)
-  view.state.moveChoice(1, -1)
+  await flushPromises()
+  view.find('NDynamicInput')!.props['onUpdate:value']([...view.state.choices].reverse())
   view.state.choices[0].code = 'A'
   view.state.handleSave()
   assert.equal(updates.length, 0)
@@ -39,4 +41,124 @@ test('list editing reorders choices, rejects duplicates and does not mutate the 
   view.state.handleSave()
   assert.equal(updates[0].config.options[0].code, 'C')
   assert.equal(options[0].code, 'A')
+})
+
+const template = () => ({
+  id: '1', revision: 2, name: 'Birimler',
+  options: [{ label: 'Bir', code: 'A' }, { label: 'İki', code: 'B' }],
+})
+async function listEditor(context: any, overrides = {}) {
+  const source = template()
+  const api = { list: async () => ({ data: { data: [source] } }), ...overrides }
+  const harness = createVueHarness({ '@/api/savedLists': { savedListsApi: api } })
+  const segment = { type: 'select', config: { key: 'unit', options: [] }, order: 0 }
+  const view = harness.mount('@/components/format/SegmentEditor.vue', { segment })
+  context.after(view.unmount)
+  await flushPromises()
+  return { ...view, source, segment, messages: harness.messages, dialogs: harness.dialogs }
+}
+
+test('overwrite is enabled only for valid changes to the selected list in the editor', async context => {
+  const updates: any[] = []
+  const { state, source, segment } = await listEditor(context, {
+    update: async (id: string, data: any) => {
+      updates.push({ id, ...data })
+      return { data: { data: { ...data, id, revision: 3 } } }
+    },
+  })
+  assert.equal(state.canOverwrite, false)
+  state.selectList('1')
+  assert.equal(state.canOverwrite, false)
+  state.localSegment.config.key = 'project'
+  assert.equal(state.canOverwrite, false)
+  state.choices[0].label = 'Yeni'
+  assert.equal(state.canOverwrite, true)
+  assert.equal(source.options[0].label, 'Bir')
+  assert.equal(segment.config.options.length, 0)
+  state.choices[0].label = 'Bir'
+  assert.equal(state.canOverwrite, false)
+  state.choices[0].code = 'B'
+  assert.equal(state.canOverwrite, false)
+  state.choices[0].code = 'A'
+  state.choices.reverse()
+  assert.equal(state.canOverwrite, true)
+  await state.overwriteList()
+  assert.equal(updates.length, 1)
+  assert.equal(updates[0].revision, 2)
+  assert.equal(updates[0].options[0].code, 'B')
+  assert.equal(state.canOverwrite, false)
+  state.choices.pop()
+  assert.equal(state.canOverwrite, true)
+  assert.equal(state.selectedList.options.length, 2)
+})
+
+test('personal list writes are independent from applying a segment and deletion preserves the draft', async context => {
+  const removed: any[] = []
+  const { state, segment, find } = await listEditor(context, {
+    create: async (data: any) => ({ data: { data: { ...data, id: 'new', revision: 'r1' } } }),
+    remove: async (id: string, rev: string) => removed.push([id, rev]),
+  })
+  const input = find('NDynamicInput')!
+  const blank = input.props['on-create']()
+  assert.deepEqual({ ...blank }, { label: '', code: '' })
+  input.props['onUpdate:value']([blank])
+  state.listName = 'Test'
+  assert.equal(state.canCreate, false)
+  state.choices[0].label = 'Yeni'
+  state.choices[0].code = 'Y'
+  assert.equal(state.canCreate, true)
+  await state.createList()
+  assert.equal(state.selectedList.id, 'new')
+  assert.equal(state.canOverwrite, false)
+  assert.equal(state.dirty, true)
+  assert.equal(segment.config.options.length, 0)
+  await state.deleteList()
+  assert.deepEqual(removed, [['new', 'r1']])
+  assert.equal(state.selectedList, undefined)
+  assert.equal(state.choices[0].code, 'Y')
+})
+
+test('replacing a modified list requires confirmation and failed concurrent saves retain edits', async context => {
+  const pending = deferred<any>()
+  const { state, dialogs } = await listEditor(context, { update: () => pending.promise })
+  state.choices = [{ label: 'Deneme', code: 'DEN' }]
+  state.selectList('1')
+  assert.equal(dialogs.shift().negativeText, 'Düzenlemeye devam et')
+  assert.equal(state.choices[0].code, 'DEN')
+  state.selectList('1')
+  dialogs.shift().onPositiveClick()
+  state.choices[0].code = 'NEW'
+  const saving = state.overwriteList()
+  assert.equal(state.canOverwrite, false)
+  pending.reject({ response: { status: 409, data: { error: { message: 'Sürüm değişti' } } } })
+  await saving
+  assert.equal(state.choices[0].code, 'NEW')
+  assert.equal(state.selectedList, undefined)
+  assert.equal(state.canOverwrite, false)
+})
+
+test('selecting identical values stays clean even when option field order differs in storage', async context => {
+  const api = { list: async () => ({ data: { data: [template()] } }) }
+  const view = createVueHarness({ '@/api/savedLists': { savedListsApi: api } }).mount('@/components/format/SegmentEditor.vue', {
+    segment: { type: 'select', order: 0, config: { key: 'unit',
+      options: template().options.map(({ code, label }) => ({ code, label })) } },
+  })
+  context.after(view.unmount)
+  await flushPromises()
+  view.state.selectList('1')
+  assert.equal(view.state.dirty, false)
+  assert.equal(view.state.canOverwrite, false)
+})
+
+test('a duplicate new name does not detach the currently selected template or discard edits', async context => {
+  const { state } = await listEditor(context, {
+    create: async () => { throw { response: { status: 409 } } },
+  })
+  state.selectList('1')
+  state.listName = 'Birimler'
+  state.choices[0].code = 'NEW'
+  await state.createList()
+  assert.equal(state.canOverwrite, true)
+  assert.equal(state.choices[0].code, 'NEW')
+  assert.equal(state.selectedList.id, '1')
 })

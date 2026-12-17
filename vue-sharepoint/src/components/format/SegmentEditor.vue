@@ -3,9 +3,11 @@
 import { ref, computed } from 'vue'
 import {
   NForm, NFormItem, NInput, NSelect, NInputNumber,
-  NButton, NSpace, NText, NDivider,
+  NButton, NButtonGroup, NSpace, NText, NDivider, NDynamicInput, NPopconfirm,
 } from 'naive-ui'
-import type { SegmentConfig } from '@/types'
+import { optionsError, useSavedLists } from '@/composables/useSavedLists'
+import { editableSegment } from '@/composables/useFormatGuard'
+import type { ListChoice, SegmentConfig } from '@/types'
 
 const props = defineProps<{
   segment: SegmentConfig
@@ -55,29 +57,35 @@ const separatorOptions = [
   { label: ': (İki nokta)', value: ':' },
 ]
 
-interface Choice { label: string; code: string }
-const choices = computed<Choice[]>(() => localSegment.value.config.options ?? [])
+const initial = JSON.stringify(editableSegment(localSegment.value))
+const dirty = computed(() => initial !== JSON.stringify(editableSegment(localSegment.value)))
+const choices = computed<ListChoice[]>({
+  get: () => localSegment.value.config.options ?? [],
+  set: options => { localSegment.value.config.options = options },
+})
+const {
+  listOptions, selectedList, listName, loadingLists, loadFailed, listAction, savingList, canCreate, canOverwrite,
+  loadLists, selectList, createList, overwriteList, deleteList,
+} = useSavedLists(choices, localSegment.value.type === 'select')
+defineExpose({ dirty, savingList })
+
+function createChoice(): ListChoice {
+  return { label: '', code: '' }
+}
+
 const choiceError = computed(() => {
   if (localSegment.value.type !== 'select') return ''
   const { key } = localSegment.value.config
   if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key || '') || ['constructor', 'prototype', 'user_code'].includes(key)) {
     return 'Anahtar bir harfle başlamalı ve yalnızca A–Z, a–z, 0–9 veya _ içermelidir.'
   }
-  if (!choices.value.length) return 'En az bir seçenek ekleyin.'
-  if (choices.value.some(item => !item.label.trim() || !/^[A-Z0-9_-]{1,20}$/.test(item.code))) {
-    return 'Her satıra ad ve kod girin. Kod için A–Z, 0–9, _ ve - kullanabilirsiniz.'
-  }
-  if (new Set(choices.value.map(item => item.code)).size !== choices.value.length) return 'Kodlar farklı olmalı.'
-  return ''
+  return choices.value.length ? optionsError(choices.value) : ''
 })
-
-function moveChoice(index: number, step: number) {
-  const [choice] = choices.value.splice(index, 1)
-  choices.value.splice(index + step, 0, choice)
-}
+const canApply = computed(() => !savingList.value && !choiceError.value &&
+  (localSegment.value.type !== 'select' || choices.value.length > 0))
 
 function handleSave() {
-  if (choiceError.value) return
+  if (!canApply.value) return
   emit('update', localSegment.value)
 }
 </script>
@@ -126,19 +134,66 @@ function handleSave() {
         <n-form-item label="Seçim anahtarı">
           <n-input v-model:value="localSegment.config.key" placeholder="birim" :maxlength="50" />
         </n-form-item>
-        <div v-for="(choice, index) in choices" :key="index" class="option-row">
-          <n-input v-model:value="choice.label" :maxlength="100" placeholder="Seçenek adı" aria-label="Seçenek adı" />
-          <n-input :value="choice.code" @update:value="v => choice.code = v.toUpperCase()"
-            :maxlength="20" placeholder="Kod" aria-label="Kod" />
-          <n-button text :disabled="index === 0" aria-label="Yukarı taşı" @click="moveChoice(index, -1)">↑</n-button>
-          <n-button text :disabled="index === choices.length - 1" aria-label="Aşağı taşı" @click="moveChoice(index, 1)">↓</n-button>
-          <n-button text type="error" @click="choices.splice(index, 1)">Kaldır</n-button>
-        </div>
-        <n-space vertical>
-          <n-button :disabled="choices.length >= 100" @click="choices.push({ label: '', code: '' })">+ Seçenek ekle</n-button>
-          <n-text v-if="choiceError" type="error" role="alert">{{ choiceError }}</n-text>
-          <n-text v-else depth="3">Üretimde seçim zorunludur. Numaraya yalnızca seçilen kod yazılır.</n-text>
-        </n-space>
+        <section class="saved-lists" aria-label="Kayıtlı Listeler">
+          <n-text strong>Kayıtlı Listeler</n-text>
+          <div v-if="loadFailed" role="alert">
+            Listeler alınamadı.
+            <n-button text type="primary" :loading="loadingLists" @click="loadLists">Tekrar dene</n-button>
+          </div>
+          <div v-else class="list-controls">
+            <n-select :value="selectedList?.id ?? null" :options="listOptions" @update:value="selectList"
+              :loading="loadingLists" :disabled="loadingLists || savingList" placeholder="Liste seçin"
+              aria-label="Kayıtlı liste" clearable filterable>
+              <template #empty>Henüz kayıtlı listeniz yok.</template>
+            </n-select>
+            <n-button :disabled="!canOverwrite" :loading="listAction === 'overwrite'" @click="overwriteList">
+              Üzerine yaz
+            </n-button>
+            <n-popconfirm v-if="selectedList" positive-text="Sil" negative-text="Vazgeç" @positive-click="deleteList"
+              style="max-width: min(340px, calc(100vw - 32px)); overflow-wrap: anywhere">
+              <template #trigger>
+                <n-button type="error" secondary :disabled="savingList" :loading="listAction === 'delete'">Sil</n-button>
+              </template>
+              “{{ selectedList.name }}” kayıtlı listelerinizden silinsin mi?
+            </n-popconfirm>
+          </div>
+          <div class="list-controls">
+            <n-input v-model:value="listName" placeholder="Yeni liste adı" :maxlength="100"
+              :disabled="savingList" :input-props="{ 'aria-label': 'Yeni liste adı' }" @keyup.enter="createList" />
+            <n-button :disabled="!canCreate" :loading="listAction === 'create'" @click="createList">
+              Yeni liste olarak kaydet
+            </n-button>
+          </div>
+          <n-text depth="3">Listeler hesabınıza kaydedilir. Değişiklikler önceki formatları etkilemez.</n-text>
+        </section>
+        <n-dynamic-input v-model:value="choices" :max="100" :on-create="createChoice" :disabled="savingList"
+          :item-style="{ alignItems: 'center', flexWrap: 'wrap', gap: '8px' }" class="choices">
+          <template #create-button-default>Seçenek ekle</template>
+          <template #default="{ value, index }">
+            <div class="option-row">
+              <n-input v-model:value="value.label" :maxlength="100" placeholder="Seçenek adı"
+                :disabled="savingList" :input-props="{ 'aria-label': (index + 1) + '. seçenek adı' }" />
+              <n-input :value="value.code" @update:value="v => value.code = v.toUpperCase()"
+                :maxlength="20" placeholder="Kod" :disabled="savingList"
+                :input-props="{ 'aria-label': (index + 1) + '. seçenek kodu' }" />
+            </div>
+          </template>
+          <template #action="{ index, create, remove, move }">
+            <n-button-group size="small" style="margin-left: auto">
+              <n-button :disabled="savingList || choices.length >= 100"
+                :aria-label="(index + 1) + '. seçenekten sonra ekle'" @click="create(index)">+</n-button>
+              <n-button :disabled="savingList" type="error" secondary
+                :aria-label="(index + 1) + '. seçeneği kaldır'" @click="remove(index)">−</n-button>
+              <n-button :disabled="savingList || index === 0"
+                :aria-label="(index + 1) + '. seçeneği yukarı taşı'" @click="move('up', index)">↑</n-button>
+              <n-button :disabled="savingList || index === choices.length - 1"
+                :aria-label="(index + 1) + '. seçeneği aşağı taşı'" @click="move('down', index)">↓</n-button>
+            </n-button-group>
+          </template>
+        </n-dynamic-input>
+        <n-text v-if="choiceError" type="error" role="alert">{{ choiceError }}</n-text>
+        <n-text v-else-if="!choices.length" depth="3">En az bir seçenek ekleyin veya kayıtlı listenizi seçin.</n-text>
+        <n-text v-else depth="3">Üretimde seçim zorunludur. Numaraya yalnızca seçilen kod yazılır.</n-text>
       </template>
       <n-text v-else-if="localSegment.type === 'user_code'">
         Uygulama ve entegrasyonlar oturum açmış hesabın kullanıcı adını aynen yazar.
@@ -221,16 +276,38 @@ function handleSave() {
     </n-form>
 
     <n-space justify="end" style="margin-top: 16px">
-      <n-button @click="emit('cancel')">İptal</n-button>
-      <n-button type="primary" :disabled="!!choiceError" @click="handleSave">Uygula</n-button>
+      <n-button :disabled="savingList" @click="emit('cancel')">İptal</n-button>
+      <n-button type="primary" :disabled="!canApply" @click="handleSave">Uygula</n-button>
     </n-space>
   </div>
-</template><style scoped>
-.option-row {
+</template>
+
+<style scoped>
+.saved-lists {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(65px, 1fr) auto auto auto;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--app-content-bg);
+}
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.list-controls > :first-child { flex: 1 1 180px; min-width: 0; }
+.choices {
+  margin: 16px 0 10px;
+  max-height: 38vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.option-row {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(75px, 1fr);
   align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 8px;
 }
 </style>

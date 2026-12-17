@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { reactive } from 'vue'
+import { reactive, shallowRef } from 'vue'
 import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
 import { format } from '../../test-support/fixtures.ts'
 
@@ -8,22 +8,138 @@ function setup(context: any, actions = {}) {
   const route = reactive({ params: { id: 'format-a' as string | undefined } })
   const first = deferred<any>()
   const second = deferred<any>()
+  const guards: any = {}
+  const beforeLogout = shallowRef()
+  const replacements: string[] = []
+  const browser = new EventTarget()
   const harness = createVueHarness({
-    '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
-    'vue-router': { useRoute: () => route, useRouter: () => ({ push() {} }) },
+    '@/stores/auth': { useAuthStore: () => ({ isAuthenticated: true, can: () => true }) },
+    'vue-router': {
+      useRoute: () => route, useRouter: () => ({ push() {}, replace: (to: string) => replacements.push(to) }),
+      onBeforeRouteLeave: (guard: any) => guards.leave = guard,
+      onBeforeRouteUpdate: (guard: any) => guards.update = guard,
+    },
+    '@/api/savedLists': { savedListsApi: { list: async () => ({ data: { data: [] } }) } },
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},
       fetchFormat: (id: string) => id === 'format-a' ? first.promise : second.promise,
       ...actions,
     }) },
     '@/api/formats': { formatsApi: { previewFormat: async () => ({ data: { data: { preview: '' } } }) } },
-  })
-  const view = harness.mount('@/views/FormatBuilderView.vue')
+  }, { window: browser })
+  const view = harness.mount('@/views/FormatBuilderView.vue', {}, [
+    (app: any) => app.provide(harness.loadModule('@/composables/useFormatGuard').beforeLogoutKey, beforeLogout),
+  ])
   context.after(view.unmount)
-  return { ...view, route, first, second, messages: harness.messages }
+  return { ...view, route, first, second, guards, browser, beforeLogout, replacements,
+    messages: harness.messages, dialogs: harness.dialogs }
 }
 
 const loadedFormat = (id: string, code: string) => ({ ...format(id, code), segments_config: [] })
+
+test('new lists are empty with independent keys and cannot be saved until configured', async context => {
+  const { state, route, find } = setup(context)
+  route.params.id = undefined
+  state.addSegment('select')
+  state.addSegment('select')
+  await flushPromises()
+  assert.equal(state.segments[0].config.options.length, 0)
+  assert.equal(state.segments[1].config.key, 'birim2')
+  state.formRef = { validate: async () => {} }
+  assert.equal(await state.validateBeforeSave(), false)
+  assert.equal(state.editingSegmentIndex, 0)
+  state.closeSegmentEditor()
+  state.segments[0].config.options = [{ label: 'Bir', code: 'X' }]
+  state.segments[1].config.options = [{ label: 'İki', code: 'Y' }]
+  state.formRef = { validate: async () => {} }
+  assert.equal(await state.validateBeforeSave(), true)
+  const update = find('NDynamicInput')!.props['onUpdate:value']
+  update([state.segments[1], state.segments[0]])
+  assert.equal(state.segments[0].config.key, 'birim2')
+  assert.equal(state.segments[0].order, 0)
+  assert.equal(state.segments[1].order, 1)
+  update([state.segments[1]])
+  assert.equal(state.segments[0].order, 0)
+})
+
+test('format changes guard navigation, changing format, logout and unload until reverted', async context => {
+  const { state, first, guards, beforeLogout, browser, route, dialogs } = setup(context)
+  first.resolve(format())
+  await flushPromises()
+  const unload = () => browser.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  assert.equal(await guards.leave(), true)
+  assert.equal(unload(), true)
+  const original = state.form.name
+  state.form.name = 'Değişti'
+  await flushPromises()
+  assert.equal(unload(), false)
+  assert.equal(await guards.update(route, route), true)
+  for (const attempt of [guards.leave, () => guards.update({params:{id:'format-b'}}, route), beforeLogout.value]) {
+    const pending = attempt()
+    dialogs.shift().onNegativeClick()
+    assert.equal(await pending, false)
+    assert.equal(state.form.name, 'Değişti')
+  }
+  state.form.name = original
+  await flushPromises()
+  assert.equal(unload(), true)
+  assert.equal(await guards.leave(), true)
+  state.addSegment('sequence')
+  const pending = guards.leave()
+  dialogs.shift().onPositiveClick()
+  assert.equal(await pending, true)
+})
+
+test('unsaved modal edits are guarded, applying edits marks the format dirty', async context => {
+  const { state, first, find, guards, dialogs } = setup(context)
+  first.resolve(format())
+  await flushPromises()
+  state.editSegment(0)
+  await flushPromises()
+  const previous = state.segments[0].label
+  find('NInput', find('NModal'))!.props['onUpdate:value']('Yeni')
+  const leaving = guards.leave()
+  dialogs.shift().onNegativeClick()
+  assert.equal(await leaving, false)
+  const closing = state.requestSegmentClose()
+  dialogs.shift().onNegativeClick()
+  await closing
+  assert.equal(state.editingSegmentIndex, 0)
+  assert.equal(state.segments[0].label, previous)
+  state.updateSegment(0, { ...state.segments[0], label: 'Yeni' })
+  await flushPromises()
+  assert.equal(state.segments[0].label, 'Yeni')
+  assert.equal(state.dirty, true)
+})
+
+test('failed save stays dirty and successful update or creation clears the guard', async context => {
+  let fail = true
+  const { state, first, route, replacements, guards } = setup(context, {
+    updateFormat: async (_: any, data: any) => {
+      if (fail) throw new Error('offline')
+      return data
+    },
+    createFormat: async (data: any) => ({ ...data, id: 'new-id' }),
+  })
+  first.resolve(format())
+  await flushPromises()
+  state.formRef = { validate: async () => {} }
+  state.form.sequence_start = 99
+  await state.handleSave()
+  assert.equal(state.dirty, true)
+  fail = false
+  state.formRef = { validate: async () => {} }
+  await state.handleSave()
+  assert.equal(state.dirty, false)
+  route.params.id = undefined
+  await flushPromises()
+  state.formRef = { validate: async () => {} }
+  state.addSegment('sequence')
+  assert.equal(state.dirty, true)
+  await state.handleSave()
+  assert.deepEqual(replacements, ['/formats/new-id/edit'])
+  assert.equal(await guards.leave(), true)
+})
 
 test('a late save cannot open a generation modal for the previous format', async context => {
   const pending = deferred<any>()

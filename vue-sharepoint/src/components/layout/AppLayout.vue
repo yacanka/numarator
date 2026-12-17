@@ -1,6 +1,7 @@
 <!-- src/components/layout/AppLayout.vue -->
 <script setup lang="ts">
-import { h, ref, computed, watch } from 'vue'
+import { h, ref, computed, watch, provide, shallowRef } from 'vue'
+import { beforeLogoutKey } from '@/composables/useFormatGuard'
 import { useRouter, useRoute } from 'vue-router'
 import {
   NLayout, NLayoutSider, NLayoutContent, NLayoutHeader,
@@ -75,6 +76,9 @@ const menuOptions = computed(() => [
   },
 ])
 
+const beforeLogout = shallowRef<() => Promise<boolean>>()
+provide(beforeLogoutKey, beforeLogout)
+
 const userDropdownOptions = [
   { label: 'Profil', key: 'profile', icon: () => h(NIcon, null, { default: () => h(PersonOutline) }) },
   { type: 'divider', key: 'd1' },
@@ -88,6 +92,7 @@ async function handleUserAction(key: string) {
   logoutError.value = false
   signingOut.value = true
   try {
+    if (beforeLogout.value && !await beforeLogout.value()) return
     await authStore.logout()
     await router.replace('/system')
   } catch {

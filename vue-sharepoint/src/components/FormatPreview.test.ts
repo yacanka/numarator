@@ -53,7 +53,9 @@ test('the format editor opts into draft previews for saved formats', async conte
       __esModule: true,
       default: { name: 'PreviewProbe', setup: (_props: any, { attrs }: any) => () => h('PreviewProbe', attrs) },
     },
-    'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }) },
+    'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }),
+      onBeforeRouteLeave() {}, onBeforeRouteUpdate() {} },
+    '@/api/savedLists': { savedListsApi: {} },
     '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},
@@ -93,7 +95,9 @@ test('the format editor supplies its start value to the preview', async context 
       __esModule: true,
       default: { props: ['sequenceStart'], setup: (props: any) => () => h('PreviewProbe', { sequenceStart: props.sequenceStart }) },
     },
-    'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }) },
+    'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }),
+      onBeforeRouteLeave() {}, onBeforeRouteUpdate() {} },
+    '@/api/savedLists': { savedListsApi: {} },
     '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},

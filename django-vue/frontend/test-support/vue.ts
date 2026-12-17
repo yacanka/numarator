@@ -18,7 +18,13 @@ const node = (type: string): HostNode => ({ type, props: {}, children: [] })
 export function createVueHarness(mocks: Record<string, any> = {}, globals: Record<string, any> = {}) {
   const cache = new Map<string, any>()
   const messages: Array<[string, string]> = []
+  const dialogs: any[] = []
   const naive = new Proxy({
+    useDialog: () => ({ warning: (options: any) => dialogs.push(options) }),
+    NDynamicInput: (props: any, { slots }: any) => h('NDynamicInput', props,
+      props.value.length ? props.value.flatMap((value: any, index: number) => [
+        slots.default?.({ value, index }), slots.action?.({ value, index }),
+      ]) : slots['create-button-default']?.()),
     useMessage: () => Object.fromEntries(['success', 'error', 'warning'].map(kind => [kind, (text: string) => messages.push([kind, text])])),
   } as Record<string, any>, {
     get(target, key: string) {
@@ -92,7 +98,7 @@ export function createVueHarness(mocks: Record<string, any> = {}, globals: Recor
     return { props, state: instance.setupState as any, find, unmount: () => app.unmount() }
   }
 
-  return { loadModule, mount, messages }
+  return { loadModule, mount, messages, dialogs }
 }
 
 export async function flushPromises() {
