@@ -121,7 +121,14 @@ export class SharePointRest {
         if (writing && (status >= 500 || status === 408 || status < 400)) throw uncertain(hint, status)
         throw new SpError(hint, status)
       }
-      return await decode(response)
+      try {
+        return await decode(response)
+      } catch (error) {
+        if (error instanceof SpError) throw error
+        if (!writing) signal?.throwIfAborted()
+        const message = `HTTP ${status} • ${method} yanıtı beklenen biçimde okunamadı. Oturumu kontrol edin.`
+        throw writing ? uncertain(message, status) : new SpError(message, status)
+      }
     } catch (error) {
       if (error instanceof SpError) throw error
       if (writing) throw uncertain('Sunucu yanıtı alınamadı.')
@@ -197,6 +204,22 @@ export class SharePointRest {
     headers['X-RequestDigest'] = await this.formDigest()
     const body = data instanceof Blob ? data : JSON.stringify(data)
     return this.json(path, { method: 'POST', headers, body, signal })
+  }
+
+  // List metadata may lack an ETag. This exception never applies to item updates.
+  // A successful MERGE may have no response body. The installer must re-read the list.
+  async shareProfileReads(path: string, etag?: string) {
+    if (!/^web\/lists\(guid'[a-f0-9-]{36}'\)$/i.test(path)) throw new SpError('Liste yolu geçersiz.')
+    const headers = {
+      'X-HTTP-Method': 'MERGE', 'IF-MATCH': etag === undefined ? '*' : checkTag(etag),
+      'Content-Type': verbose, 'X-RequestDigest': await this.formDigest(),
+    }
+    const body = JSON.stringify({ __metadata: { type: 'SP.List' }, ReadSecurity: 1 })
+    return this.request(path, { method: 'POST', headers, body }, async response => {
+      const text = await response.text()
+      if (text.trim() && !isEntity(JSON.parse(text)?.d)) throw new TypeError()
+      return response.status
+    })
   }
 
   download(path: string) {

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { SharePointClient } from './client.ts'
 import { marker } from './catalog.ts'
 import { audit, provision, type ListSpec } from './provision.ts'
+import { schema as appSchema } from '../domain/schema.ts'
 
 const schema: ListSpec[] = [{
   title: 'NUM_Test_Formats', fields: [
@@ -15,13 +16,15 @@ const id = '01234567-89ab-cdef-0123-456789abcdef'
 const categoryId = 'ab234567-89ab-cdef-0123-456789abcdef'
 const categories = 'NUM_Test_Categories'
 type Entity = Record<string, any>
+const emptyTable = () => ({ list: undefined as Entity | undefined, fields: [] as Entity[], assignments: new Map<number,number>() })
 
 function site(missingListStatus = 404, discoveryFailure = 0) {
   const state = {
     owner: true, denyRole: false, failField: false, writes: [] as string[], gets: [] as string[],
     list: undefined as Entity | undefined, members: [] as number[], groups: [] as Entity[],
-    target: { list: undefined as Entity | undefined, fields: [] as Entity[], assignments: new Map<number,number>() },
-    xml: [] as string[],
+    target: emptyTable(), extra: new Map<string, ReturnType<typeof emptyTable>>(),
+    failProfileKey: false,
+    xml: [] as string[], ignoreMerge: false, ignoreField: false, malformedField: false,
     fields: [] as Entity[], assignments: new Map<number,number>(), levels: [
       { Id: 20, RoleTypeKind: 2, BasePermissions: { Low: '138612833', High: '176' } },
       { Id: 50, RoleTypeKind: 5 },
@@ -51,7 +54,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
       const filter = new URL(String(url)).searchParams.get('$filter')
       const title = filter?.match(/^Title eq '(NUM_Test_\w+)'$/)?.[1]
       if (!title) return new Response(null, { status: 400 })
-      const rows = path === 'web/sitegroups' ? state.groups : [state.list, state.target.list]
+      const rows = path === 'web/sitegroups' ? state.groups : [state.list, state.target.list, state.extra.get(title)?.list]
       return collection(rows.filter(row => row?.Title === title))
     }
     if (path.startsWith('web/sitegroups/getbyname')) {
@@ -71,11 +74,21 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
       return send({})
     }
     const target = path.includes(categoryId) || path.includes(categories) || body?.Title === categories
-    const table = target ? state.target : state
+    const extra = state.extra.get(body.Title) ?? [...state.extra.values()].find(t =>
+      t.list && (path.includes(t.list.Id) || path.includes(`('${t.list.Title}')`)))
+    const table = extra ?? (target ? state.target : state)
     if (path === 'web/lists' && write) {
-      table.list = { ...body, Id: target ? categoryId : id, ItemCount: 0, HasUniqueRoleAssignments: false,
+      table.list = { ...body, Id: extra ? crypto.randomUUID() : target ? categoryId : id, ItemCount: 0, HasUniqueRoleAssignments: false,
         ListItemEntityTypeFullName: 'SP.Data.NUM_Test_FormatsListItem' }
       return send(table.list)
+    }
+    if (path === profilePath && write) {
+      const headers = new Headers(options?.headers)
+      assert.equal(headers.get('X-HTTP-Method'), 'MERGE')
+      assert.equal(headers.get('IF-MATCH'), state.list?.__metadata?.etag ?? '*')
+      assert.deepEqual(body, { __metadata: { type: 'SP.List' }, ReadSecurity: 1 })
+      if (!state.ignoreMerge) state.list!.ReadSecurity = 1
+      return new Response(null, { status: 200 })
     }
     if (path.startsWith('web/lists/getbytitle')) return table.list ? send(table.list)
       : new Response('List does not exist', { status: missingListStatus })
@@ -96,7 +109,11 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     if (path.endsWith('/fields')) return collection(table.fields)
     if (path.endsWith('/fields/createfieldasxml') && write) {
       if (state.failField) return new Response(null, { status: 503 })
+      if (state.ignoreField) return send({})
+      if (state.malformedField) return new Response('<html>private</html>')
       const xml: string = body.parameters.SchemaXml
+      if (state.failProfileKey && table.list?.Title === 'NUM_Test_Profiles' && xml.includes('Name="NumKey"'))
+        return new Response(null, { status: 500 })
       state.xml.push(xml)
       table.fields.push({
         InternalName: xml.match(/ Name="(\w+)"/)?.[1], TypeAsString: xml.match(/Type="(\w+)"/)?.[1],
@@ -187,15 +204,110 @@ test('denied custom permissions do not fall back to a broader role', async () =>
   assert.deepEqual(state.writes, ['web/roledefinitions'])
 })
 
-test('private lists restrict reads and edits to the author and reject changed security', async () => {
+const profilePath = `web/lists(guid'${id}')`
+const profiles = [{ ...schema[0], title: 'NUM_Test_Profiles' }]
+
+test('resume all 13 legacy lists from a failure at Profiles.NumKey without recreating installed objects', async () => {
   const { client, state } = site()
-  const profiles = [{ ...schema[0], title: 'NUM_Test_Profiles', ownItems: true }]
-  assert.ok((await provision(client, profiles, 'KUR')).every(check => check.ok))
-  assert.equal(state.list!.ReadSecurity, 2)
+  const legacy = appSchema.filter(s => !['NUM_Test_SavedLists', 'NUM_Test_DocumentStatuses'].includes(s.title))
+  assert.equal(legacy.length, 13)
+  for (const spec of legacy) {
+    if (![categories, 'NUM_Test_Profiles'].includes(spec.title)) state.extra.set(spec.title, emptyTable())
+  }
+  state.failProfileKey = true
+  const interrupted = await provision(client, legacy, 'KUR')
+  assert.match(interrupted[0].message, /NUM_Test_Profiles.NumKey.*HTTP 500/)
+  assert.equal(interrupted.filter(c => !c.ok).length, 14)
+  assert.equal(state.groups.length, 6)
+  assert.equal(state.fields.length, 0)
+  state.list!.ReadSecurity = 2
+  state.failProfileKey = false
+  state.writes = []
+  state.xml = []
+  const resumed = await provision(client, legacy, 'KUR')
+  assert.equal(resumed.length, 21)
+  assert.ok(resumed.every(c => c.ok), JSON.stringify(resumed.filter(c => !c.ok)))
+  assert.equal(state.writes[0], profilePath)
+  assert.ok(state.writes.slice(1).every(path => /createfieldasxml|addroleassignment/.test(path)))
+  assert.deepEqual(state.xml.map(xml => xml.match(/ Name="(\w+)"/)?.[1]),
+    ['NumKey','NumData','CategoryLookup','FormatLookup','FormatLookup','DocumentLookup','RoleLookup'])
+  state.writes = []
+  assert.ok((await provision(client, legacy, 'KUR')).every(c => c.ok))
+  assert.deepEqual(state.writes, [])
+})
+
+for (const title of ['NUM_Test_Profiles','NUM_Test_SavedLists']) {
+  test(title+' applies the expected read scope and limits edits to the author', async () => {
+    const { client, state } = site()
+    const ownItems = title === 'NUM_Test_SavedLists'
+    const privateList = [{ ...schema[0], title, ownItems }]
+    assert.ok((await provision(client, privateList, 'KUR')).every(check => check.ok))
+    assert.equal(state.list!.ReadSecurity, ownItems ? 2 : 1)
+    assert.equal(state.list!.WriteSecurity, 2)
+    if (ownItems) state.list!.ReadSecurity = 1
+    else state.list!.WriteSecurity = 1
+    assert.ok((await audit(client, privateList)).some(check => !check.ok))
+    await assert.rejects(client.rows(title), /gizlilik/)
+    state.writes = []
+    assert.ok((await provision(client, privateList, 'KUR')).some(check => !check.ok))
+    assert.deepEqual(state.writes, [])
+  })
+}
+
+test('resume legacy profiles after field failure, verify before continuing, then no-op', async () => {
+  const { client, state } = site()
+  state.failField = true
+  const failed = await provision(client, profiles, 'KUR')
+  assert.match(failed[0].message, /NUM_Test_Profiles.NumKey.*HTTP 503/)
+  state.failField = false
+  state.list!.ReadSecurity = 2
+  state.writes = []
+  assert.ok((await audit(client, profiles)).some(c => c.missing && c.message.includes('KUR')))
+  assert.deepEqual(state.writes, [])
+  state.ignoreMerge = true
+  const stopped = await provision(client, profiles, 'KUR')
+  assert.match(stopped[0].message, /NUM_Test_Profiles.*doğrulanamadı/)
+  assert.deepEqual(state.writes, [profilePath])
+  state.ignoreMerge = false
+  state.writes = []
+  assert.ok((await provision(client, profiles, 'KUR')).every(c => c.ok))
+  assert.equal(state.writes[0], profilePath)
+  assert.ok(state.writes.slice(1).every(path => /createfieldasxml|addroleassignment/.test(path)))
+  assert.equal(state.fields[0].EnforceUniqueValues, true)
   assert.equal(state.list!.WriteSecurity, 2)
-  state.list!.ReadSecurity = 1
-  assert.ok((await audit(client, profiles)).some(check => !check.ok))
-  await assert.rejects(client.rows('NUM_Test_Profiles'), /gizlilik/)
+  state.writes = []
+  assert.ok((await provision(client, profiles, 'KUR')).every(c => c.ok))
+  assert.deepEqual(state.writes, [])
+})
+
+test('populated profiles keep records, fields and ACLs, require the installer and verified grants', async () => {
+  const { client, state } = site()
+  await provision(client, profiles, 'KUR')
+  Object.assign(state.list!, { ReadSecurity: 2, ItemCount: 4, __metadata: { etag: '"3"' } })
+  state.writes = []
+  state.list!.Description = marker + '; installer=7'
+  assert.ok((await provision(client, profiles, 'KUR')).some(c => !c.ok))
+  state.list!.Description = marker + '; installer=1'
+  state.assignments.set(99, 50)
+  assert.ok((await provision(client, profiles, 'KUR')).some(c => !c.ok))
+  state.assignments.delete(99)
+  assert.deepEqual(state.writes, [])
+  assert.ok((await provision(client, profiles, 'KUR')).every(c => c.ok))
+  assert.deepEqual(state.writes, [profilePath])
+  assert.equal(state.list!.ItemCount, 4)
+})
+
+test('HTTP 200 with unverified or malformed field result stops before granting access', async () => {
+  for (const malformed of [true, false]) {
+    const { client, state } = site()
+    state.malformedField = malformed
+    state.ignoreField = !malformed
+    const checks = await provision(client, profiles, 'KUR')
+    assert.match(checks[0].message, /NUM_Test_Profiles.*NumKey/)
+    if (malformed) assert.match(checks[0].message, /HTTP 200.*belirsiz/)
+    assert.doesNotMatch(checks[0].message, /private/)
+    assert.equal(state.assignments.size, 2)
+  }
 })
 
 test('an interrupted empty installation can resume, inherited permissions on populated lists remain untouched', async () => {

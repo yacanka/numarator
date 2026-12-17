@@ -1,4 +1,4 @@
-import { checkName, findGroupInfo, findListInfo, guid, listInfo, marker } from './catalog.ts'
+import { checkName, findGroupInfo, findListInfo, guid, itemSecurity, listInfo, marker } from './catalog.ts'
 import type { SharePointClient } from './client.ts'
 import { createMissingAccess, grant, missingRoles, roles, type Access } from './permissions.ts'
 import type { Entity, SharePointRest } from './rest.ts'
@@ -123,11 +123,14 @@ async function missingFields(rest: SharePointRest, info: Info, spec: ListSpec, l
 async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access: Access, lists: ListMap) {
   if (info.meta.HasUniqueRoleAssignments !== true) throw new SpError('Liste siteden izin devralıyor.')
   if (info.meta.EnableAttachments !== !!spec.attachments) throw new SpError('Ek dosya ayarı beklenenden farklı.')
-  if (spec.ownItems && (info.meta.ReadSecurity !== 2 || info.meta.WriteSecurity !== 2))
-    throw new SpError('Okuma ve yazma erişimi kayıt sahibi ile sınırlı değil.')
+  const security = itemSecurity(spec.title, spec.ownItems)
+  const upgradeProfile = spec.title === 'NUM_Test_Profiles' && info.meta.ReadSecurity === 2 && info.meta.WriteSecurity === 2
+  if (security && !upgradeProfile &&
+      (info.meta.ReadSecurity !== security.ReadSecurity || info.meta.WriteSecurity !== security.WriteSecurity))
+    throw new SpError(`${spec.title} öğe okuma veya düzenleme ayarları beklenenden farklı.`)
   const fields = await missingFields(rest, info, spec, lists)
   const grants = await missingRoles(rest, info.path, spec, access, info.installer)
-  return { fields, grants }
+  return { fields, grants, upgradeProfile }
 }
 
 function missing(name: string, message: string): Check {
@@ -144,8 +147,10 @@ export async function audit(client: SharePointClient, lists: ListSpec[]): Promis
   const checks: Check[] = []
   const { rest } = client
   let access: Access
+  let accountId: number
   try {
     const account = await client.currentUser()
+    accountId = account.Id
     checks.push({ name: 'Oturum', ok: account.isOwner, message: account.isOwner
       ? 'Site izinlerini yönetebilir.' : 'Tüm liste izinlerini denetlemek için site yöneticisi gerekli.' })
     access = { levels: await roles(rest), groups: new Map() }
@@ -182,11 +187,16 @@ export async function audit(client: SharePointClient, lists: ListSpec[]): Promis
     try {
       const info = existing.get(spec.title)
       if (!info) continue
-      const { fields, grants } = await inspect(rest, info, spec, access, existing)
+      const { fields, grants, upgradeProfile } = await inspect(rest, info, spec, access, existing)
       const problems = []
+      if (upgradeProfile && info.installer !== accountId)
+        throw new SpError('Profil okuma ayarını güncellemek için ilk kurulum hesabını kullanın.')
+      if (info.meta.ItemCount !== 0 && (grants.size || fields.some(field => field.required)))
+        throw new SpError('Kayıt bulunan listede izin veya zorunlu sütun eksik. Otomatik güncelleme durduruldu.')
+      if (upgradeProfile) problems.push('İlk kurulum hesabıyla KUR işlemi profil okumayı tüm yetkili kullanıcılara açar.')
       if (fields.length) problems.push('Eksik sütunlar ' + fields.map(field => field.name).join(', '))
       if (grants.size) problems.push(`${grants.size} izin ataması eksik.`)
-      checks.push({ name: spec.title, ok: !problems.length,
+      checks.push({ name: spec.title, ok: !problems.length, missing: problems.length > 0 && info.installer === accountId,
         message: problems.join(' • ') || 'Sütunlar, dizinler, ekler ve izinler doğrulandı.' })
     } catch (error) {
       checks.push(failure(spec.title, error))
@@ -199,7 +209,7 @@ async function createList(rest: SharePointRest, spec: ListSpec, installer: numbe
   const result = await rest.post('web/lists', {
     __metadata: { type: 'SP.List' }, Title: spec.title, Description: marker + '; installer=' + installer,
     BaseTemplate: 100, EnableAttachments: !!spec.attachments, OnQuickLaunch: false,
-    ...(spec.ownItems ? { ReadSecurity: 2, WriteSecurity: 2 } : {}),
+    ...itemSecurity(spec.title, spec.ownItems),
   })
   const info = await listInfo(rest, spec.title)
   if (guid(result.Id) !== guid(info.meta.Id) || info.installer !== installer || info.meta.ItemCount !== 0)
@@ -207,20 +217,20 @@ async function createList(rest: SharePointRest, spec: ListSpec, installer: numbe
   return info
 }
 
-type Plan = { info: Info; spec: ListSpec; fields: FieldSpec[]; grants: Map<number, number> }
+type Plan = { info: Info; spec: ListSpec } & Awaited<ReturnType<typeof inspect>>
 
 async function populatedPlans(rest: SharePointRest, specs: ListSpec[], access: Access, existing: ListMap, installer: number) {
   const plans: Plan[] = []
   for (const spec of specs) {
     const info = existing.get(spec.title)
     if (!info || info.meta.ItemCount === 0) continue
-    const { fields, grants } = await inspect(rest, info, spec, access, existing)
+    const { fields, grants, upgradeProfile } = await inspect(rest, info, spec, access, existing)
     if (grants.size || fields.some(field => field.required))
       throw new SpError(`${spec.title} verisi korunuyor. Eksik izin veya zorunlu sütun var.`)
-    if (!fields.length) continue
+    if (!fields.length && !upgradeProfile) continue
     if (info.installer !== installer || !Number.isSafeInteger(info.meta.ItemCount) || info.meta.ItemCount < 1)
       throw new SpError(`${spec.title} için ilk kurulum hesabı veya kayıt sayısı doğrulanamadı.`)
-    plans.push({ info, spec, fields, grants })
+    plans.push({ info, spec, fields, grants, upgradeProfile })
   }
   return plans
 }
@@ -237,24 +247,59 @@ async function prepareEmpty(rest: SharePointRest, info: Info, spec: ListSpec, ac
   return info
 }
 
-async function applyPlans(rest: SharePointRest, plans: Plan[], lists: ListMap) {
+async function step<T>(name: string, action: () => Promise<T>) {
+  try {
+    return await action()
+  } catch (error) {
+    if (!(error instanceof SpError)) throw error
+    throw new SpError(`${name} • ${error.message}`, error.status, error.uncertain)
+  }
+}
+
+async function upgradeProfileReads(rest: SharePointRest, plan: Plan, access: Access) {
+  const { info, spec } = plan
+  const verify = async (read: number) => {
+    const current = await listInfo(rest, spec.title)
+    const { meta } = current
+    if (current.path !== info.path || !info.installer || current.installer !== info.installer ||
+        meta.ItemCount !== info.meta.ItemCount || meta.HasUniqueRoleAssignments !== true ||
+        meta.ReadSecurity !== read || meta.WriteSecurity !== 2)
+      throw new SpError('Liste kimliği, kayıt sayısı veya erişim ayarı doğrulanamadı.')
+    const missing = await missingRoles(rest, current.path, spec, access, current.installer)
+    if (missing.size !== plan.grants.size || [...missing.keys()].some(id => !plan.grants.has(id)))
+      throw new SpError('Kurulum sırasında grup izinleri değişti.')
+    return meta
+  }
+  const before = await verify(2)
+  const status = await rest.shareProfileReads(info.path, before.__metadata?.etag)
+  await step(`MERGE HTTP ${status} sonrası denetim`, () => verify(1))
+}
+
+async function applyPlans(rest: SharePointRest, plans: Plan[], lists: ListMap, access: Access) {
+  for (const plan of plans) {
+    if (plan.upgradeProfile)
+      await step('NUM_Test_Profiles okuma ayarı', () => upgradeProfileReads(rest, plan, access))
+  }
   // Resolve every list GUID and create regular target columns before referring to them.
   const pending = plans.flatMap(({ info, fields }) => fields.map(field => ({ info, field })))
   pending.sort((a, b) => Number(a.field.type === 'Lookup') - Number(b.field.type === 'Lookup'))
   for (const { info, field } of pending) {
-    await rest.post(info.path + '/fields/createfieldasxml', {
+    await step(`${info.meta.Title}.${field.name} POST createfieldasxml`, () => rest.post(info.path + '/fields/createfieldasxml', {
       parameters: {
         __metadata: { type: 'SP.XmlSchemaFieldCreationInformation' },
         SchemaXml: fieldXml(field, lists), Options: 8, // AddFieldInternalNameHint
       },
-    })
+    }))
   }
   for (const { spec, info, fields } of plans) {
-    if (fields.length && (await missingFields(rest, info, spec, lists)).length)
-      throw new SpError('Yeni sütunlar doğrulanamadı. Grup izinleri verilmedi.')
+    if (!fields.length) continue
+    const missing = await step(`${spec.title} sütun denetimi`, () => missingFields(rest, info, spec, lists))
+    if (missing.length)
+      throw new SpError(`${spec.title} yazma sonrası doğrulanamayan sütunlar • ${missing.map(f => f.name).join(', ')}. Grup izinleri verilmedi.`)
   }
   for (const { info, grants } of plans) {
-    for (const [principal, role] of grants) await grant(rest, info.path, principal, role)
+    for (const [principal, role] of grants)
+      await step(`${info.meta.Title} izin ataması`, () => grant(rest, info.path, principal, role))
   }
 }
 
@@ -283,12 +328,17 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
     await createMissingAccess(rest, access, names)
     for (const spec of lists) {
       const current = existing.get(spec.title) ?? await createList(rest, spec, account.Id)
-      if (current.meta.ItemCount !== 0 || current.installer !== account.Id) continue
+      if (current.meta.ItemCount !== 0) continue
+      if (current.installer !== account.Id) {
+        if (spec.title === 'NUM_Test_Profiles' && current.meta.ReadSecurity === 2)
+          throw new SpError('NUM_Test_Profiles için ilk kurulum hesabını kullanın.')
+        continue
+      }
       const info = await prepareEmpty(rest, current, spec, access)
       existing.set(spec.title, info)
       plans.push({ info, spec, ...await inspect(rest, info, spec, access, existing) })
     }
-    await applyPlans(rest, plans, existing)
+    await applyPlans(rest, plans, existing, access)
   } catch (error) {
     return [failure('Kurulum durdu. Yeniden denemeden önce denetleyin.', error), ...await audit(client, lists)]
   }

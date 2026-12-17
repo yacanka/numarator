@@ -139,7 +139,7 @@ async function handleUserAction(key: string) {
         </n-breadcrumb>
 
         <n-space align="center">
-          <n-tag v-if="!narrow" type="success" size="small">v1.2.1</n-tag>
+          <n-tag v-if="!narrow" type="success" size="small">v1.2.2</n-tag>
           <n-dropdown
             :options="userDropdownOptions"
             @select="handleUserAction"

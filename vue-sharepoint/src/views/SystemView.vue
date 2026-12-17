@@ -196,6 +196,8 @@ onMounted(inspect)
     <n-card v-if="!demo && owner && !initialized" title="Numaratör kurulumu" :bordered="false">
       <p>Eksik NUM_Test_ listeleri, sütunları, dizinleri ve grupları oluşturulur.
         Yeni listelere ayrı izinler atanır. Kurulumu yapan hesap ve site sahipleri tam denetimi korur.</p>
+      <p>KUR işleminden sonra profil listesine erişimi olan kullanıcılar tüm profillerdeki ad, soyad
+        ve e-posta bilgilerini okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir.</p>
       <p>Eski kurulumda önce yedek alın, yazmaları durdurun ve bekleyen işlemleri tamamlayın.
         KUR eksik sütunları ve ilişkileri mevcut kayıtlara ekler. Kesintide aynı hesapla devam edin.</p>
       <label for="num-setup">Onaylamak için <strong>KUR</strong> yazın.</label>

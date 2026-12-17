@@ -16,7 +16,7 @@ export function server() {
     const meta = {
       Id: crypto.randomUUID(), Title: spec.title, Description: marker + '; installer=1', BaseTemplate: 100,
       EnableAttachments: !!spec.attachments, HasUniqueRoleAssignments: true,
-      ReadSecurity: spec.ownItems ? 2 : 1, WriteSecurity: spec.ownItems ? 2 : 1,
+      ReadSecurity: spec.ownItems ? 2 : 1, WriteSecurity: spec.ownItems || spec.title === 'NUM_Test_Profiles' ? 2 : 1,
       ListItemEntityTypeFullName: entity,
     }
     const columns = [{ name: 'Title', type: 'Text', required: true }, ...spec.fields]

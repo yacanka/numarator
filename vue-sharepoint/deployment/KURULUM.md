@@ -1,4 +1,4 @@
-# Numaratör 1.2.1 · SharePoint Server 2019
+# Numaratör 1.2.2 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -16,12 +16,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v1.2.1.zip'
+$zip = 'Numarator_SP2019_v1.2.2.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.2.1'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.2.2'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -40,7 +40,11 @@ Numaratör sayfanın tamamını kaplar. Sayfada geri dönüş düğmesi veya kap
 
 ## Mevcut kurulumu güncelleme
 
-**1.2.0 sürümünde ilk kurulum yarıda kaldıysa** mevcut listeleri ve grupları koruyun. Uygulama dosyalarını ve betiği yedekleyip bu paketin dosyalarıyla birlikte güncelleyin. İlk kurulum hesabıyla sayfayı `#/system` adresinde yenileyin. **Yeniden denetle** sonrasında yalnızca **Eksik** öğeler varsa **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. İzin düzeyi, grup ve listeleri elle oluşturmayın. **Hazır** görünüyorsa yeniden kurulum gerekmez. Başarısız denetim varsa önce hatalı satırı ve ilgili ağ isteğini inceleyin.
+**1.2.0 veya 1.2.1 kurulumu yarıda kaldıysa** mevcut listeleri, grupları ve kayıtları koruyun. Sayfayı, uygulama dosyalarını, verileri ve izinleri yedekleyin. Yazmaları durdurun. Aynı sitede `SiteAssets/Numarator/` içeriğini ve mevcut Betik Düzenleyicisi içindeki kodu aynı ZIP'ten güncelleyin. İlk kurulum hesabıyla sayfayı `#/system` adresinde yenileyin. **Yeniden denetle** sonrasında yalnızca **Eksik** öğeler varsa **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. **Hazır** görünüyorsa yeniden kurulum gerekmez. **Uyarı** varsa önce ilgili satırı inceleyin.
+
+**Profil erişimi.** KUR işlemi eski `NUM_Test_Profiles` listesinde yalnızca `ReadSecurity` değerini 2'den 1'e geçirir. Listeye erişimi olan kullanıcılar tüm profillerdeki ad, soyad ve e-posta bilgilerini okuyabilir. `WriteSecurity` değeri 2 kalır. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kurulum ayarı yeniden okuyup doğrular, eksik sütunları ve ilişkileri ekler ve eksik grup izinlerini tamamlar. Kayıt içeren listede zorunlu sütun veya izin eksikse işlem durur.
+
+**HTTP 200 ve uyarı.** Kurulum durduğunda uygulama durumu yeniden okur. Bir GET isteğinin 200 dönmesi eksik sütun veya izin bulunmasıyla uyumludur. Denetim sonucunun ilk satırındaki işlem adını ve ilgili POST yanıtını kontrol edin. Yazma sonucu belirsizse tekrar KUR çalıştırmadan önce **Yeniden denetle** ile durumu doğrulayın. Liste veya grupları silmeyin.
 
 **1.1.0 kurulu ve şema 2 hazırsa** uygulama dosyalarını ve eski betiği yedekleyin. Bekleyen işlemleri tamamlayıp açık sekmeleri kapatın. Yeni klasörü yukarıdaki aynı konuma yükleyin, eski betiği bu paketteki ile değiştirin ve sayfayı yayımlayın. Yeniden KUR gerekmez. Sistem durumunu, eski kayıtları ve Excel indirmeyi doğrulayın.
 

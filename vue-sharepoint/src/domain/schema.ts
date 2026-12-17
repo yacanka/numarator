@@ -50,7 +50,7 @@ export const schema: ListSpec[] = names.map(table => {
   fields.push(...(projections[table]??[]))
   const read = table === 'Attachments' ? [groups.downloader] :
     table === 'AuditLogs' ? [] : [groups.reader]
-  return {title:lists[table],fields,read,write:[...acl[table],groups.admin],attachments:table === 'Attachments',ownItems:table==='Profiles'}
+  return {title:lists[table],fields,read,write:[...acl[table],groups.admin],attachments:table === 'Attachments'}
 })
 
 export function fail(message: string, status = 400): never { throw new SpError(message, status) }

@@ -20,7 +20,7 @@ npm audit
 
 Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
 
-`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.2.1.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.2.2.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
 
 ## Tam sayfa çalışma
 
@@ -55,7 +55,7 @@ bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 ## Veri ve yetki sınırları
 
 - İlk site sahibi **Sistem ve kurtarma** sayfasında önce salt okunur denetimi görür. `KUR` ile yalnızca uygulamanın işaretli ad alanında listeler, alanlar, dizinler, izin düzeyi, gruplar, başlangıç rolleri ve yayımlama kaydı hazırlanır. Aynı adlı yabancı nesne devralınmaz. Kurulum mevcut kayıtları temizlemez.
-- 13 liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings` ve `Profiles` adlarının tamamı `NUM_Test_` öneki alır. Profil alanlarında SharePoint'in yazar bilgisi ve kendi öğelerine erişim ayarı denetlenir.
+- 13 liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings` ve `Profiles` adlarının tamamı `NUM_Test_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir.
 - Rol tanımları 16 uygulama izni içerir. SharePoint grupları Readers, Operators, Designers, Uploaders, Downloaders ve Admins liste düzeyinde yetki verir. Üyelik değişikliklerini site sahibi yapar. Kesintide atama beklemede kalır. Kullanıcılar ekranındaki **Eşitle** eylemini kullanın. Site sahipleri ve izin mirasını kesen kurulum hesabı tam denetimi korur.
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.

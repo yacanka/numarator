@@ -4,7 +4,7 @@
 | --- | --- |
 | [django-vue/](django-vue/README.md) | Mevcut Django REST ve Vue uygulaması, Windows Manager, kurulum betikleri ve belgeler |
 | [vue-sharepoint/](vue-sharepoint/README.md) | Bağımsız Vue uygulaması, SharePoint Server 2019 liste kurulumu, tarayıcı istemcisi ve dağıtım paketi |
-| [releases/](releases/) | [Vue + SharePoint 2019 kurulum ZIP’i](releases/Numarator_SP2019_v1.2.1.zip), Windows paketi ve SHA-256 özetleri |
+| [releases/](releases/) | [Vue + SharePoint 2019 kurulum ZIP’i 1.2.2 (13 liste)](releases/Numarator_SP2019_v1.2.2.zip), Windows paketi ve SHA-256 özetleri |
 
 ## Mevcut uygulamayı çalıştırma
 
