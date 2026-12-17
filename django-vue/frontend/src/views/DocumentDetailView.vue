@@ -6,6 +6,7 @@ import { ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
 import { documentsApi, type DocumentDetail } from '@/api/documents'
 import DocumentAttachments from '@/components/document/DocumentAttachments.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useDocumentStatuses } from '@/composables/useDocumentStatuses'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,12 +14,7 @@ const auth = useAuthStore()
 const message = useMessage()
 const doc = ref<DocumentDetail | null>(null)
 const error = ref('')
-const status = {
-  active: ['Aktif', 'success'],
-  cancelled: ['İptal edildi', 'error'],
-  used: ['Kullanıldı', 'info'],
-  expired: ['Süresi doldu', 'warning'],
-} as const
+const { statusLabel, statusColor } = useDocumentStatuses()
 
 watch(() => route.params.id, async (id, _, onCleanup) => {
   doc.value = null
@@ -67,7 +63,9 @@ async function copyNumber() {
         <n-button quaternary circle aria-label="Belge numarasını kopyala" @click="copyNumber">
           <template #icon><n-icon><CopyOutline /></n-icon></template>
         </n-button>
-        <n-tag :type="status[doc.status][1]" round>{{ status[doc.status][0] }}</n-tag>
+        <n-tag round :color="{ borderColor: statusColor(doc.status) }">
+          <span class="status-label" :style="{ '--status-color': statusColor(doc.status) }">{{ statusLabel(doc.status) }}</span>
+        </n-tag>
       </header>
       <div class="info">
         <n-card title="Belge bilgileri">

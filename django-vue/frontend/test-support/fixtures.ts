@@ -1,3 +1,13 @@
+export async function getStatuses() {
+  const items = [
+    ['active', 'Geçerli'], ['used', 'Kullanıldı'], ['cancelled', 'İptal Edildi'],
+    ['expired', 'Süresi Doldu'], ['custom_123456789abc', 'İncelemede'],
+  ]
+  return { data: { data: items.map(([code, name], order) => ({
+    code, name, color: '#2476bc', order, revision: 1, system: !code.startsWith('custom_'), document_count: 2,
+  })) } }
+}
+
 export function format(id = 'format-a', code = 'FORMAT_A') {
   return {
     id, code, name: code, description: '', status: 'active', category: null,

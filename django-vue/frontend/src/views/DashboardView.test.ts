@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
+import { getStatuses } from '../../test-support/fixtures.ts'
 
 test('a failed document count does not replace the format count with zero and can be retried', async context => {
   let offline = true
@@ -8,7 +9,7 @@ test('a failed document count does not replace the format count with zero and ca
     '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     'vue-router': { useRouter: () => ({}) },
     '@/api/formats': { formatsApi: { getStats: async () => ({ data: { data: { total_formats: 3 } } }) } },
-    '@/api/documents': { documentsApi: { async getStats() {
+    '@/api/documents': { documentsApi: { getStatuses, async getStats() {
       if (offline) throw new Error('unavailable')
       return { data: { data: { total_generated: 12 } } }
     } } },
@@ -23,6 +24,8 @@ test('a failed document count does not replace the format count with zero and ca
   await view.state.loadStats()
   await flushPromises()
   assert.equal(view.state.docStats.total_generated, 12)
+  assert.equal(view.state.statusLabel('active'), 'Geçerli')
+  assert.equal(view.state.statusColor('active'), '#2476bc')
   assert.equal(view.find('NAlert'), undefined)
 })
 

@@ -11,7 +11,7 @@ import type {
 
 export interface FormatFilters {
   status?: string
-  category?: string
+  category?: FormatCategory['id']
   search?: string
   page?: number
   page_size?: number
@@ -32,11 +32,14 @@ export const formatsApi = {
   createCategory: (data: Partial<FormatCategory>) =>
     apiClient.post<ApiResponse<FormatCategory>>('/categories/', data),
 
-  updateCategory: (id: string, data: Partial<FormatCategory>) =>
+  updateCategory: (id: FormatCategory['id'], data: Partial<FormatCategory>) =>
     apiClient.put<ApiResponse<FormatCategory>>(`/categories/${id}/`, data),
 
-  deleteCategory: (id: string) =>
-    apiClient.delete(`/categories/${id}/`),
+  deleteCategory: (id: FormatCategory['id'], revision?: FormatCategory['revision'], transfer?: {
+    replacement?: FormatCategory['id'] | null
+    expected_format_count?: number
+    expected_document_count?: number
+  }) => apiClient.delete(`/categories/${id}/`, { data: { revision, ...transfer } }),
 
   // Formats
   getFormats: (filters?: FormatFilters) =>

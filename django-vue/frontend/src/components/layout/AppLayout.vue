@@ -8,7 +8,7 @@ import {
   NBreadcrumb, NBreadcrumbItem, NTag,
 } from 'naive-ui'
 import {
-  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
+  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline, PricetagsOutline,
   BarChartOutline, LogOutOutline, PersonOutline,
   ChevronDownOutline, KeyOutline, PeopleOutline,
 } from '@vicons/ionicons5'
@@ -43,6 +43,11 @@ const menuOptions = computed(() => [
     label: 'Format Yönetimi',
     key: '/formats',
     icon: () => h(NIcon, null, { default: () => h(GridOutline) }),
+  }] : []),
+  ...(authStore.can('categories.view') ? [{
+    label: 'Kategoriler ve Durumlar',
+    key: '/categories',
+    icon: () => h(NIcon, null, { default: () => h(PricetagsOutline) }),
   }] : []),
   ...(authStore.can('documents.view') ? [{
     label: 'Belgeler',

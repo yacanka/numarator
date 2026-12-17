@@ -52,8 +52,33 @@ export interface SegmentTypeInfo {
 export type FormatStatus = 'draft' | 'active' | 'deprecated' | 'archived'
 export type ResetPeriod = 'never' | 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
 
-export interface FormatCategory {
+export interface ListChoice {
+  label: string
+  code: string
+}
+
+export interface SavedList {
   id: string
+  name: string
+  options: ListChoice[]
+  revision: string | number
+}
+
+export interface DocumentStatus {
+  code: string
+  name: string
+  color: string
+  order: number
+  system: boolean
+  revision: string | number
+  document_count: number
+}
+
+export interface FormatCategory {
+  format_count?: number
+  document_count?: number
+  revision?: number | string
+  id: number
   name: string
   code: string
   color: string
@@ -68,7 +93,7 @@ export interface DocumentFormat {
   name: string
   description: string
   status: FormatStatus
-  category: string | null
+  category: number | null
   category_name?: string
   category_color?: string
   segments_config: SegmentConfig[]
@@ -92,7 +117,7 @@ export interface GeneratedDocument {
   format: string
   format_code: string
   format_name: string
-  status: 'active' | 'cancelled' | 'used' | 'expired'
+  status: string
   sequence_value: number
   context_data: Record<string, any>
   metadata: Record<string, any>

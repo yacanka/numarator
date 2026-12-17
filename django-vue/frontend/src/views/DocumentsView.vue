@@ -8,7 +8,7 @@ import {
 } from 'naive-ui'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
 import { useFormatPages } from '@/composables/useFormatPages'
-import { documentStatusOptions, useDocumentStatuses } from '@/composables/useDocumentStatuses'
+import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useFormatsStore } from '@/stores/formats'
 import { useAuthStore } from '@/stores/auth'
@@ -55,15 +55,15 @@ const pagination = ref({ page: 1, pageSize: 20, itemCount: 0 })
 let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined
 let latestFetchId = 0
 
-const { allowedStatuses, maySetStatus } = useDocumentStatuses()
+const { allowedStatuses, maySetStatus, documentStatusOptions, statusLabel, statusColor, refreshStatuses } = useDocumentStatuses()
 
-const statusOptions = [
+const statusOptions = computed(() => [
   { label: 'Tümü', value: 'all' },
-  ...documentStatusOptions,
-]
+  ...documentStatusOptions.value,
+])
 
 function rowStatusOptions(row: GeneratedDocument) {
-  return documentStatusOptions.filter(item => item.value === row.status || maySetStatus(item.value))
+  return documentStatusOptions.value.filter(item => item.value === row.status || maySetStatus(item.value))
 }
 
 const { items: choices, remote, load, batch, loading: choicesLoading, search, openFormatMenu, scrollFormats } =
@@ -230,10 +230,12 @@ function renderFormat(row: GeneratedDocument) {
 }
 
 function renderStatus(row: GeneratedDocument) {
-  if (!allowedStatuses.value.length) return statusLabel(row.status)
+  if (!allowedStatuses.value.length) return renderStatusOption({ label: statusLabel(row.status), color: statusColor(row.status) })
   return h(NSelect, {
     value: row.status,
     options: rowStatusOptions(row),
+    renderLabel: renderStatusOption,
+    'aria-label': row.document_number + ' durumu',
     size: 'small',
     disabled: saving.value || loading.value || isStatusUpdating(row.id),
     loading: isStatusUpdating(row.id),
@@ -260,7 +262,7 @@ async function handleStatusChange(row: GeneratedDocument, nextStatus: GeneratedD
     message.success('Durum güncellendi')
   } catch (err: any) {
     message.error(err.response?.data?.error?.message || 'Durum güncellenemedi')
-    if (err.response?.status === 409) await fetchDocuments()
+    if (err.response?.status === 409) await Promise.all([refreshStatuses(), fetchDocuments()])
   } finally {
     updatingStatusIds.value = updatingStatusIds.value.filter((id) => id !== row.id)
   }
@@ -284,10 +286,6 @@ function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
 function resetSelection() {
   selectedIds.value = []
   bulkOpen.value = false
-}
-
-function statusLabel(status: GeneratedDocument['status']) {
-  return documentStatusOptions.find(option => option.value === status)?.label
 }
 
 function toggleRow(id: string, checked: boolean) {
@@ -323,7 +321,7 @@ async function submitBulk() {
     message.success('Seçilen belgelerin durumu güncellendi.')
   } catch (err: any) {
     message.error(err.response?.data?.error?.message || 'Durumlar güncellenemedi. Listeyi yenileyin.')
-    if (err.response?.status === 409) await fetchDocuments()
+    if (err.response?.status === 409) await Promise.all([refreshStatuses(), fetchDocuments()])
   } finally {
     saving.value = false
   }
@@ -350,7 +348,8 @@ async function submitBulk() {
     <n-card size="small" style="margin-bottom: 16px">
       <div class="filter-row">
         <n-input v-model:value="searchQuery" clearable placeholder="Numara ara..." style="width: 240px" />
-        <n-select v-model:value="statusFilter" :options="statusOptions" style="width: 160px" />
+        <n-select v-model:value="statusFilter" :options="statusOptions" :render-label="renderStatusOption"
+          aria-label="Duruma göre filtrele" style="width: 190px" />
         <n-select
           v-if="auth.can('categories.view')"
           v-model:value="categoryFilter"
@@ -404,11 +403,11 @@ async function submitBulk() {
           <n-select
             v-if="allowedStatuses.length"
             :aria-label="row.document_number + ' durumu'" :value="row.status"
-            :options="rowStatusOptions(row)" :disabled="saving || loading || isStatusUpdating(row.id)"
+            :options="rowStatusOptions(row)" :render-label="renderStatusOption" :disabled="saving || loading || isStatusUpdating(row.id)"
             :loading="isStatusUpdating(row.id)" style="margin-top: 12px"
             @update:value="handleStatusChange(row, $event)"
           />
-          <div v-else>{{ statusLabel(row.status) }}</div>
+          <div v-else class="status-label" :style="{ '--status-color': statusColor(row.status) }">{{ statusLabel(row.status) }}</div>
         </n-card>
         <n-pagination v-if="pagination.itemCount > pagination.pageSize"
           :page="pagination.page" :page-size="pagination.pageSize" :item-count="pagination.itemCount"
@@ -461,7 +460,8 @@ async function submitBulk() {
     <n-modal v-model:show="bulkOpen" preset="card" title="Toplu durum değişikliği"
       style="width: min(440px, calc(100vw - 32px))" :closable="!saving" :mask-closable="!saving" :close-on-esc="!saving">
       <n-space vertical>
-        <n-select v-model:value="bulkStatus" :options="allowedStatuses" :disabled="saving" aria-label="Yeni durum" />
+        <n-select v-model:value="bulkStatus" :options="allowedStatuses" :render-label="renderStatusOption"
+          :disabled="saving" aria-label="Yeni durum" />
         <n-input v-if="bulkStatus === 'cancelled'" v-model:value="reason" type="textarea" :maxlength="500"
           placeholder="İptal gerekçesi (isteğe bağlı)" :disabled="saving" />
         <div>{{ selected.length }} belgenin durumu “{{ statusLabel(bulkStatus) }}” olacak.</div>

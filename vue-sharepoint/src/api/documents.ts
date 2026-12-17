@@ -5,6 +5,7 @@ import type {
   ApiResponse,
   PaginatedResponse,
   DocumentStats,
+  DocumentStatus,
 } from '@/types'
 
 export interface DocumentDetail extends GeneratedDocument {
@@ -25,6 +26,21 @@ export interface DocumentFilters {
 }
 
 export const documentsApi = {
+  getStatuses: () => apiClient.get<ApiResponse<DocumentStatus[]>>('/document-statuses/'),
+
+  createStatus: (input: Pick<DocumentStatus, 'name' | 'color' | 'order'>) =>
+    apiClient.post<ApiResponse<DocumentStatus>>('/document-statuses/', input),
+
+  editStatus: (code: string, input: Pick<DocumentStatus, 'name' | 'color' | 'order' | 'revision'>) =>
+    apiClient.put<ApiResponse<DocumentStatus>>(`/document-statuses/${encodeURIComponent(code)}/`, input),
+
+  deleteStatus: (code: string, deletion: {
+    revision: DocumentStatus['revision']
+    expected_document_count: number
+    replacement?: string
+    reason?: string
+  }) => apiClient.delete(`/document-statuses/${encodeURIComponent(code)}/`, deletion),
+
   getDocuments: (filters?: DocumentFilters, signal?: AbortSignal) =>
     apiClient.get<PaginatedResponse<GeneratedDocument>>('/documents/', {
       params: filters,

@@ -15,7 +15,7 @@ const auth = useAuthStore()
 const narrow = useNarrowScreen()
 const message = useMessage()
 const query = ref('')
-const category = ref<string | null>(null)
+const category = ref<number | null>(null)
 const categories = computed(() => store.categories.map(c => ({ label: c.name, value: c.id })))
 const page = ref(1)
 const pageSize = 20

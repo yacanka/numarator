@@ -38,7 +38,7 @@ const router = createRouter({
           path: 'categories',
           name: 'Categories',
           component: () => import('@/views/CategoriesView.vue'),
-          meta: { title: 'Kategoriler', permission: 'categories.view' },
+          meta: { title: 'Kategoriler ve Durumlar', permission: 'categories.view' },
         },
         {
           path: 'formats/:id/versions',

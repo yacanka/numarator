@@ -8,7 +8,7 @@ import {
   NBreadcrumb, NBreadcrumbItem, NTag,
 } from 'naive-ui'
 import {
-  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
+  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline, PricetagsOutline,
   BarChartOutline, LogOutOutline, PersonOutline,
   ChevronDownOutline, KeyOutline, PeopleOutline,
 } from '@vicons/ionicons5'
@@ -45,9 +45,9 @@ const menuOptions = computed(() => [
     icon: () => h(NIcon, null, { default: () => h(GridOutline) }),
   }] : []),
   ...(authStore.can('categories.view') ? [{
-    label: 'Kategoriler',
+    label: 'Kategoriler ve Durumlar',
     key: '/categories',
-    icon: () => h(NIcon, null, { default: () => h(GridOutline) }),
+    icon: () => h(NIcon, null, { default: () => h(PricetagsOutline) }),
   }] : []),
   ...(authStore.can('documents.view') ? [{
     label: 'Belgeler',
@@ -139,7 +139,7 @@ async function handleUserAction(key: string) {
         </n-breadcrumb>
 
         <n-space align="center">
-          <n-tag v-if="!narrow" type="success" size="small">v1.2.2</n-tag>
+          <n-tag v-if="!narrow" type="success" size="small">v1.3.0</n-tag>
           <n-dropdown
             :options="userDropdownOptions"
             @select="handleUserAction"

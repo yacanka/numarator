@@ -10,7 +10,7 @@ const emit = defineEmits<{ changed: [] }>()
 const message = useMessage()
 const groups: Record<string, string> = {
   dashboard: 'Panel', documents: 'Belgeler', numbers: 'Numaralar',
-  files: 'Dosyalar', formats: 'Formatlar', categories: 'Kategoriler',
+  files: 'Dosyalar', formats: 'Formatlar', categories: 'Kategoriler ve durumlar',
 }
 const sections = computed(() => Object.entries(groups).map(([key, title]) => ({
   title, codes: Object.keys(props.catalog.grants).filter(code => code.startsWith(key + '.')),

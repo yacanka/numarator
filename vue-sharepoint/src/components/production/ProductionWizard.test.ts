@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createVueHarness, deferred, flushPromises } from '../../../test-support/vue.ts'
-import { document, format } from '../../../test-support/fixtures.ts'
+import { document, format, getStatuses } from '../../../test-support/fixtures.ts'
 
 const choice = {
   type: 'select', label: 'Birim', order: 2, description: 'Sorumlu birim',
@@ -21,7 +21,7 @@ function setup(t: any, segments: any[], generate = async () => document(), grant
       },
     }) },
     'vue-router': { useRouter: () => ({}) },
-    '@/api/documents': { documentsApi: {} },
+    '@/api/documents': { documentsApi: { getStatuses } },
     '@/components/document/DocumentAttachments.vue': { default: 'attachments', __esModule: true },
   })
   const view = harness.mount('@/components/production/ProductionWizard.vue', {
@@ -122,6 +122,7 @@ test('result respects independent cancellation rights and refreshes a conflictin
     'vue-router': { useRouter: () => ({}) },
     '@/components/document/DocumentAttachments.vue': { default: 'attachments', __esModule: true },
     '@/api/documents': { documentsApi: {
+      getStatuses,
       async updateStatus(...args: any[]) {
         requests.push(args)
         throw { response: { status: 409 } }
@@ -132,6 +133,7 @@ test('result respects independent cancellation rights and refreshes a conflictin
   const view = harness.mount('@/components/production/ProductionResult.vue', { document: document('123') })
   t.after(view.unmount)
   assert.equal(view.find('attachments'), undefined)
+  await flushPromises()
   assert.equal(view.state.options.length, 1)
   view.state.target = 'expired'
   await view.state.saveStatus()

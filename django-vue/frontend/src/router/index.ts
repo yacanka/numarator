@@ -41,6 +41,12 @@ const router = createRouter({
           meta: { title: 'Format Yönetimi', permission: 'formats.view' },
         },
         {
+          path: 'categories',
+          name: 'Categories',
+          component: () => import('@/views/CategoriesView.vue'),
+          meta: { title: 'Kategoriler ve Durumlar', permission: 'categories.view' },
+        },
+        {
           path: 'formats/new',
           name: 'FormatNew',
           component: () => import('@/views/FormatBuilderView.vue'),

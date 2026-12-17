@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
-import { document } from '../../test-support/fixtures.ts'
+import { document, getStatuses } from '../../test-support/fixtures.ts'
 
 function setup(context: any, count = 1, permissions: string[] = ['numbers.status', 'numbers.cancel']) {
   const records = Array.from({ length: count }, (_, index) => document(`document-${index + 1}`, `DOC-${index + 1}`))
   const exports: unknown[] = []
   const downloads: string[] = []
   const documentsApi = {
+    getStatuses,
     async exportDocuments(filters: unknown) {
       exports.push(JSON.parse(JSON.stringify(filters)))
       return { data: new Blob(['workbook']) }
@@ -51,6 +52,24 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
   context.after(view.unmount)
   return { ...view, documentsApi, records, copies, exports, downloads, messages: harness.messages }
 }
+
+test('catalog changes reach status choices, filters and the document list without changing document keys', async t => {
+  const { state, records, documentsApi } = setup(t)
+  await flushPromises()
+  const code = 'custom_123456789abc'
+  assert.equal(state.statusLabel('active'), 'Geçerli')
+  assert.equal(state.rowStatusOptions(records[0]).find((item: any) => item.value === code).label, 'İncelemede')
+  await state.handleStatusChange(records[0], code)
+  assert.equal(records[0].status, code)
+  const renamed = await getStatuses()
+  renamed.data.data.at(-1)!.name = 'İnceleme sürüyor'
+  documentsApi.getStatuses = async () => renamed
+  await state.refreshStatuses()
+  assert.equal(state.statusOptions.at(-1).label, 'İnceleme sürüyor')
+  assert.equal(state.statusLabel(code), 'İnceleme sürüyor')
+  assert.equal(state.statusLabel('legacy'), 'legacy')
+  assert.equal(state.maySetStatus('legacy'), false)
+})
 
 test('viewer can copy in list order but cannot submit, and selection resets between pages', async context => {
   const { state, copies, records, exports } = setup(context, 21, [])

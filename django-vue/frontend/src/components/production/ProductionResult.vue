@@ -5,7 +5,7 @@ import { CheckmarkCircleOutline, CopyOutline, RefreshOutline } from '@vicons/ion
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { documentsApi } from '@/api/documents'
-import { documentStatusOptions, useDocumentStatuses } from '@/composables/useDocumentStatuses'
+import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import DocumentAttachments from '@/components/document/DocumentAttachments.vue'
 import type { GeneratedDocument } from '@/types'
 
@@ -14,10 +14,9 @@ defineEmits<{ repeat: []; close: [] }>()
 const router = useRouter()
 const auth = useAuthStore()
 const message = useMessage()
-const { allowedStatuses, maySetStatus } = useDocumentStatuses()
+const { allowedStatuses, maySetStatus, statusLabel, statusColor, refreshStatuses } = useDocumentStatuses()
 const doc = ref(props.document)
 const id = String(doc.value.id)
-const status = computed(() => documentStatusOptions.find(item => item.value === doc.value.status)?.label)
 const options = computed(() => allowedStatuses.value.filter(item => item.value !== doc.value.status))
 const target = ref<GeneratedDocument['status'] | null>(null)
 const reason = ref('')
@@ -49,6 +48,7 @@ async function saveStatus() {
     message.success('Belge durumu güncellendi.')
   } catch (err: any) {
     if (err.response?.status === 409) {
+      refreshStatuses()
       target.value = null
       try {
         doc.value = (await documentsApi.getDocument(id)).data.data
@@ -86,10 +86,10 @@ async function saveStatus() {
     </div>
   </section>
   <section class="status">
-    <strong>Belge durumu · {{ status }}</strong>
+    <strong>Belge durumu · <span class="status-label" :style="{ '--status-color': statusColor(doc.status) }">{{ statusLabel(doc.status) }}</span></strong>
     <template v-if="auth.can('documents.view') && options.length">
       <div class="actions">
-        <n-select v-model:value="target" :options="options" placeholder="Durumu değiştir"
+        <n-select v-model:value="target" :options="options" :render-label="renderStatusOption" placeholder="Durumu değiştir"
           clearable aria-label="Yeni durum" :disabled="saving" />
         <n-input v-if="target === 'cancelled'" v-model:value="reason" :maxlength="500"
           :disabled="saving" placeholder="İptal gerekçesi (isteğe bağlı)" />

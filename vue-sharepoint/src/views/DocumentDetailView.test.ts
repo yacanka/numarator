@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { reactive } from 'vue'
 import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
-import { document } from '../../test-support/fixtures.ts'
+import { document, getStatuses } from '../../test-support/fixtures.ts'
 
 const pdf = { name: 'form.pdf', size: 70 }
 
@@ -10,6 +10,7 @@ function setup(context: any, permissions: string[]) {
   const route = reactive({ params: { id: '1' } })
   const calls: string[] = []
   const documentsApi = {
+    getStatuses,
     async getDocument(id: string): Promise<any> {
       calls.push('detail ' + id)
       return { data: { data: { ...document(id, 'ABC-' + id), format_total: 52 } } }

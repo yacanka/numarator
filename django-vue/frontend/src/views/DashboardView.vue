@@ -14,6 +14,7 @@ import ActivityCalendar from '@/components/ActivityCalendar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatsApi } from '@/api/formats'
 import { documentsApi } from '@/api/documents'
+import { useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import type { DashboardStats, DocumentStats } from '@/types'
 import { useRouter } from 'vue-router'
 
@@ -22,6 +23,7 @@ const auth = useAuthStore()
 const loading = ref(false)
 const formatStats = ref<DashboardStats | null>(null)
 const docStats = ref<DocumentStats | null>(null)
+const { statuses, statusLabel, statusColor } = useDocumentStatuses()
 
 async function loadStats() {
   if (loading.value) return
@@ -81,8 +83,8 @@ onMounted(loadStats)
                 <n-number-animation :from="0" :to="docStats?.total_generated || 0" />
               </n-statistic>
               <div style="margin-top: 8px">
-                <n-tag type="info" size="small">
-                  {{ docStats?.active_count || 0 }} Aktif
+                <n-tag size="small" :color="{ borderColor: statusColor('active') }">
+                  {{ docStats?.active_count || 0 }} {{ statusLabel('active') }}
                 </n-tag>
               </div>
             </n-card>
@@ -111,15 +113,21 @@ onMounted(loadStats)
                 <n-number-animation :from="0" :to="docStats?.this_month_count || 0" />
               </n-statistic>
               <div style="margin-top: 8px">
-                <n-tag type="warning" size="small">
-                  {{ docStats?.cancelled_count || 0 }} İptal
+                <n-tag size="small" :color="{ borderColor: statusColor('cancelled') }">
+                  {{ docStats?.cancelled_count || 0 }} {{ statusLabel('cancelled') }}
                 </n-tag>
               </div>
             </n-card>
           </n-gi>
         </n-grid>
 
-        <!-- Bottom Row -->
+      <n-space v-if="docStats && statuses.some(item => !item.system)" aria-label="Duruma göre belgeler" style="margin-top: 16px">
+        <span v-for="item in statuses" :key="item.code" class="status-label" :style="{ '--status-color': item.color }">
+          {{ item.name }} · {{ item.document_count }}
+        </span>
+      </n-space>
+
+      <!-- Bottom Row -->
         <n-grid v-if="docStats" :cols="2" :x-gap="16" :y-gap="16" style="margin-top: 16px" responsive="screen" :item-responsive="true">
           <n-gi v-if="docStats.activity?.length" span="2" style="min-width: 0">
             <n-card title="Günlük aktivite">
