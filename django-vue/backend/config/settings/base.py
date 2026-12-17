@@ -168,7 +168,6 @@ SPECTACULAR_SETTINGS = {
     'SERVE_INCLUDE_SCHEMA': False,
     'ENUM_NAME_OVERRIDES': {
         'FormatStatusEnum': 'apps.formats.models.DocumentFormat.STATUS_CHOICES',
-        'DocumentStatusEnum': 'apps.documents.models.GeneratedDocument.STATUS_CHOICES',
         'PrivateNumberStatusEnum': ['used', 'cancelled'],
     },
 }

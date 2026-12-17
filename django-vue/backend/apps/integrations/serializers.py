@@ -162,6 +162,7 @@ class PrivateGeneratedDocumentSerializer(serializers.ModelSerializer):
     """Return the stable external representation of an issued number."""
 
     format_code = serializers.CharField(source='format.code', read_only=True)
+    status = serializers.CharField(read_only=True)
     valid = serializers.BooleanField(source='is_valid', read_only=True)
 
     class Meta:
@@ -250,10 +251,7 @@ class PrivateGeneratedDocumentListResponseSerializer(serializers.Serializer):
 class PrivateNumberValidationDataSerializer(serializers.Serializer):
     exists = serializers.BooleanField()
     valid = serializers.BooleanField()
-    status = serializers.ChoiceField(
-        choices=GeneratedDocument.STATUS_CHOICES,
-        required=False,
-    )
+    status = serializers.CharField(required=False)
     document = PrivateGeneratedDocumentSerializer(required=False)
 
 

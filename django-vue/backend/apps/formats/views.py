@@ -1,63 +1,89 @@
 # apps/formats/views.py
 from contextlib import contextmanager
 from itertools import count
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status
-from apps.core.permissions import FormatAccess
+from apps.core.catalog import CatalogConflict, CatalogViewSet
+from apps.core.permissions import FormatAccess, SavedListAccess
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db.models import Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
-from .models import DocumentFormat, FormatCategory
+from .models import DocumentFormat, FormatCategory, SavedList
 from .serializers import (
+    CategoryDeletionSerializer,
     DocumentFormatListSerializer,
     DocumentFormatOptionSerializer,
     DocumentFormatDetailSerializer,
     FormatCategorySerializer,
     GenerateDocumentSerializer,
+    SavedListSerializer,
     validate_required_format_context,
     validate_format_segments,
 )
 from .filters import DocumentFormatFilter
+from apps.documents.models import GeneratedDocument
 from apps.documents.serializers import GeneratedDocumentSerializer
 from apps.core.throttles import GenerateRateThrottle
 
 
-class FormatCategoryViewSet(viewsets.ModelViewSet):
+class SavedListViewSet(CatalogViewSet):
+    """Yalnızca oturum açan kullanıcıya ait seçim listelerini yönetin."""
+
+    queryset = SavedList.objects.all()
+    serializer_class = SavedListSerializer
+    permission_classes = [SavedListAccess]
+    http_method_names = ['get', 'post', 'put', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return self.queryset.none()
+        return self.queryset.filter(owner=self.request.user)
+
+
+class FormatCategoryViewSet(CatalogViewSet):
+    """Kategorileri yönetin. Silme işleminde boş hedef, Kategorisiz anlamına gelir."""
+
     queryset = FormatCategory.objects.all()
     serializer_class = FormatCategorySerializer
     permission_classes = [FormatAccess]
+    delete_serializer = CategoryDeletionSerializer
+    # Existing category clients do not send revision tokens.
+    require_revision = False
 
-    def list(self, request, *args, **kwargs):
-        """Return categories with the standard API response envelope."""
-        queryset = self.get_queryset().annotate(
-            format_count=Count('formats', filter=Q(formats__is_deleted=False))
-        )
-        serializer = self.get_serializer(queryset, many=True)
-        return Response({'success': True, 'data': serializer.data})
+    def display_queryset(self):
+        return self.get_queryset().annotate(
+            format_count=Count('formats', filter=Q(formats__is_deleted=False), distinct=True),
+            document_count=Count('formats__generated_documents'),
+        ).order_by('order', 'name')
 
-    def create(self, request, *args, **kwargs):
-        """Create a category and wrap the 201 response payload."""
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        return self._success_response(serializer.data, status.HTTP_201_CREATED)
+    def save_entry(self, serializer):
+        try:
+            with transaction.atomic():
+                return super().save_entry(serializer)
+        except IntegrityError:
+            if 'code' in serializer.validated_data:
+                serializer.validate_code(serializer.validated_data['code'])
+            raise
 
-    def update(self, request, *args, **kwargs):
-        """Update a category and keep the response shape consistent."""
-        partial = kwargs.pop('partial', False)
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
-        return self._success_response(serializer.data)
-
-    def _success_response(self, data, response_status=status.HTTP_200_OK):
-        """Build the success envelope shared by category writes."""
-        return Response({'success': True, 'data': data}, status=response_status)
+    def transfer(self, entry, values):
+        formats = DocumentFormat.all_objects.filter(category=entry)
+        # Generation also locks its format. Keep the reviewed counts stable through transfer.
+        linked = formats.select_for_update().order_by('pk').values_list('is_deleted', flat=True)
+        count = sum(not deleted for deleted in linked.iterator(chunk_size=500))
+        if 'expected_format_count' in values and count != values['expected_format_count']:
+            raise CatalogConflict('Bağlı format sayısı değişti. Listeyi yenileyin.')
+        if 'expected_document_count' in values:
+            documents = GeneratedDocument.objects.filter(format__category=entry)
+            if documents.count() != values['expected_document_count']:
+                raise CatalogConflict('Bağlı belge sayısı değişti. Listeyi yenileyin.')
+        if 'replacement' in values:
+            formats.update(category_id=values['replacement'])
+        elif count:
+            raise CatalogConflict('Bağlı formatlar için bir kategori veya Kategorisiz seçin.')
 
 
 class DocumentFormatViewSet(viewsets.ModelViewSet):

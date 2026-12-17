@@ -11,7 +11,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from drf_spectacular.generators import SchemaGenerator
 
-from apps.documents.models import GeneratedDocument
+from apps.documents.models import DocumentStatus, GeneratedDocument
 from apps.formats.models import DocumentFormat
 from apps.formats.engine.generator import DocumentNumberGenerator
 
@@ -409,6 +409,26 @@ class PrivateApiTests(TestCase):
         self.assertEqual([item['id'] for item in listed.data['data']], [document.id])
         self.assertEqual(validated.data['data']['document']['id'], document.id)
         self.assertFalse(validated.data['data']['valid'])
+
+    def test_custom_status_is_readable_but_not_assignable_by_integration(self):
+        status = DocumentStatus.objects.create(code='custom_123456789abc', name='İncelemede')
+        document = self.document_format.get_generator().generate(user=self.user)
+        url = f'/api/private/v1/numbers/{document.id}/status/'
+        rejected = self.client.patch(url, {'status': status.pk}, format='json', **self.auth_headers)
+        self.assertEqual(rejected.status_code, 400)
+        document.change_status(status.pk)
+        history = self.client.get('/api/private/v1/numbers/', {'status': status.pk}, **self.auth_headers)
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual([row['status'] for row in history.data['data']], [status.pk])
+        self.assertFalse(history.data['data'][0]['valid'])
+        missing = self.client.get('/api/private/v1/numbers/', {'status': 'unknown'}, **self.auth_headers)
+        self.assertEqual(missing.status_code, 400)
+        validated = self.client.post('/api/private/v1/numbers/validate/', {'document_number': document.document_number},
+                                     format='json', **self.auth_headers)
+        self.assertEqual(validated.data['data']['status'], status.pk)
+        self.assertFalse(validated.data['data']['valid'])
+        rejected = self.client.patch(url, {'status': 'used'}, format='json', **self.auth_headers)
+        self.assertEqual(rejected.status_code, 409)
 
     def test_status_hides_invalid_or_disallowed_document_ids(self):
         other = self.other_format.get_generator().generate()

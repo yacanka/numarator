@@ -1,6 +1,7 @@
 # apps/formats/models.py
 import hashlib
 import json
+import uuid
 
 from django.db import models
 from django.contrib.auth import get_user_model
@@ -116,6 +117,7 @@ class FormatCategory(models.Model):
     color = models.CharField(max_length=7, default='#1890ff')
     icon = models.CharField(max_length=50, default='document')
     order = models.PositiveIntegerField(default=0)
+    revision = models.PositiveIntegerField(default=1)
 
     class Meta:
         ordering = ['order', 'name']
@@ -124,6 +126,23 @@ class FormatCategory(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class SavedList(models.Model):
+    """A user's reusable choices. A format stores its own copy of the options."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='saved_lists')
+    name = models.CharField(max_length=100)
+    normalized_name = models.CharField(max_length=300, editable=False)
+    options = models.JSONField()
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ['name', 'pk']
+        constraints = [
+            models.UniqueConstraint(fields=('owner', 'normalized_name'), name='unique_saved_list_name_per_owner'),
+        ]
 
 
 class FormatSequence(models.Model):

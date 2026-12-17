@@ -108,19 +108,26 @@ class SelectSegment(BaseSegment):
         if (not isinstance(key, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,49}', key)
                 or key in ('constructor', 'prototype', 'user_code')):
             raise ValueError('Geçerli bir seçim anahtarı girin.')
-        options = self.config.get('options')
+        self.codes = self.validate_options(self.config.get('options'))
+
+    @staticmethod
+    def validate_options(options) -> set[str]:
+        """Validate saved and embedded options against the same format contract."""
         if not isinstance(options, list) or not 1 <= len(options) <= 100:
             raise ValueError('1 ile 100 arasında seçenek ekleyin.')
-        self.codes = set()
+        codes = set()
         for option in options:
             if not isinstance(option, dict) or set(option) != {'label', 'code'}:
                 raise ValueError('Her seçenek için ad ve kod girin.')
             label, code = option['label'], option['code']
             if not isinstance(label, str) or not label.strip() or len(label) > 100:
                 raise ValueError('Seçenek adı 1–100 karakter olmalıdır.')
-            if not isinstance(code, str) or not re.fullmatch(r'[A-Z0-9_-]{1,20}', code) or code in self.codes:
+            if re.search(r'[\x00\ud800-\udfff]', label):
+                raise ValueError('Seçenek adı geçersiz bir karakter içeriyor.')
+            if not isinstance(code, str) or not re.fullmatch(r'[A-Z0-9_-]{1,20}', code) or code in codes:
                 raise ValueError('Benzersiz bir kod girin (1–20 karakter, A–Z, 0–9, _ veya -).')
-            self.codes.add(code)
+            codes.add(code)
+        return codes
 
     def generate(self, context: Dict[str, Any]) -> str:
         value = context.get('context_data', {}).get(self.config.get('key'))

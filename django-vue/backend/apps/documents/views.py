@@ -1,13 +1,14 @@
 # apps/documents/views.py
 import logging
 from rest_framework import viewsets, status
-from apps.core.permissions import NumberAccess
+from apps.core.catalog import CatalogConflict, CatalogViewSet
+from apps.core.permissions import DocumentStatusAccess, NumberAccess, has_permission
 from apps.core.exceptions import StatusConflict
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from django.db.models import Count, Q
@@ -17,7 +18,7 @@ from datetime import timedelta
 from .statistics import daily_activity, document_counts, midnight
 from .export import DocumentExportMixin
 from .attachment_storage import open_attachment, store_attachment
-from .models import GeneratedDocument
+from .models import DocumentStatus, GeneratedDocument, UnknownDocumentStatus
 from .serializers import (
     AttachmentListResponseSerializer,
     AttachmentResponseSerializer,
@@ -28,6 +29,8 @@ from .serializers import (
     GeneratedDocumentSerializer,
     CancelDocumentSerializer,
     BulkStatusSerializer,
+    DocumentStatusSerializer,
+    StatusDeletionSerializer,
     DocumentStatusUpdateSerializer,
     DocumentNumberValidationSerializer,
     DocumentStatsResponseSerializer,
@@ -38,6 +41,43 @@ from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
 
 logger = logging.getLogger(__name__)
+
+
+class DocumentStatusViewSet(CatalogViewSet):
+    """Belge durumlarının adını, rengini ve gösterim sırasını yönetin."""
+
+    queryset = DocumentStatus.objects.all()
+    serializer_class = DocumentStatusSerializer
+    permission_classes = [DocumentStatusAccess]
+    delete_serializer = StatusDeletionSerializer
+
+    def display_queryset(self):
+        return self.get_queryset().annotate(document_count=Count('documents')).order_by('order', 'name')
+
+    def save_entry(self, serializer):
+        try:
+            with transaction.atomic():
+                return super().save_entry(serializer)
+        except IntegrityError:
+            if 'name' in serializer.validated_data:
+                serializer.validate_name(serializer.validated_data['name'])
+            raise
+
+    def transfer(self, entry, values):
+        if entry.system:
+            raise ValidationError('Sistem durumu silinemez.')
+        target = values.get('replacement')
+        if not target and entry.documents.exists():
+            raise CatalogConflict('Bağlı belgeler için yeni bir durum seçin.')
+        transferred = 0
+        if target:
+            grant = 'numbers.cancel' if target == 'cancelled' else 'numbers.status'
+            if not has_permission(self.request.user, grant):
+                raise PermissionDenied('Bu duruma aktarma yetkiniz yok.')
+            fields = GeneratedDocument.status_fields(target, values.get('reason', ''))
+            transferred = entry.documents.update(**fields)
+        if 'expected_document_count' in values and transferred != values['expected_document_count']:
+            raise CatalogConflict('Bağlı belge sayısı değişti. Listeyi yenileyin.')
 
 
 class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSet):
@@ -130,6 +170,7 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
         doc.mark_used()
         return Response({'success': True, 'message': 'Document marked as used'})
 
+    @extend_schema(request=DocumentStatusUpdateSerializer, responses=GeneratedDocumentSerializer)
     @action(detail=True, methods=['patch'], url_path='status')
     def update_status(self, request, pk=None):
         """Update a generated document number lifecycle status."""
@@ -137,11 +178,14 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
         serializer = DocumentStatusUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        doc.change_status(
-            serializer.validated_data['status'],
-            reason=serializer.validated_data.get('reason', ''),
-            expected_status=serializer.validated_data.get('expected_status'),
-        )
+        try:
+            doc.change_status(
+                serializer.validated_data['status'],
+                reason=serializer.validated_data.get('reason', ''),
+                expected_status=serializer.validated_data.get('expected_status'),
+            )
+        except UnknownDocumentStatus as error:
+            raise ValidationError({'status': str(error)}) from error
         data = self.get_serializer(doc).data
         return Response({'success': True, 'data': data})
 
@@ -160,7 +204,10 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
         for previous in set(expected.values()) - {target}:
             ids = [pk for pk, state in expected.items() if state == previous]
             changes |= Q(pk__in=ids, status=previous)
-        fields = GeneratedDocument.status_fields(target, values.get('reason', ''))
+        try:
+            fields = GeneratedDocument.status_fields(target, values.get('reason', ''))
+        except UnknownDocumentStatus as error:
+            raise ValidationError({'status': str(error)}) from error
         count = self.get_queryset().filter(changes).update(**fields)
         if count != sum(state != target for state in expected.values()):
             raise StatusConflict()

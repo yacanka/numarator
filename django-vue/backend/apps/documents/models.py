@@ -1,21 +1,63 @@
 # apps/documents/models.py
 import uuid
 
-from django.db import models
+from django.db import models, transaction
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
+
+SYSTEM_STATUSES = (
+    ('active', 'Aktif', '#18a058'),
+    ('used', 'Kullanıldı', '#2080f0'),
+    ('cancelled', 'İptal Edildi', '#d03050'),
+    ('expired', 'Süresi Doldu', '#f0a020'),
+)
+SYSTEM_CODES = frozenset(code for code, _, _ in SYSTEM_STATUSES)
+
+
+class UnknownDocumentStatus(ValueError):
+    """The requested custom status does not exist or was just removed."""
+
+
+class DocumentStatus(models.Model):
+    """The immutable code carries lifecycle semantics independently of the caption."""
+
+    code = models.SlugField(primary_key=True, max_length=20)
+    name = models.CharField(max_length=100, unique=True)
+    color = models.CharField(max_length=7, default='#2080f0')
+    order = models.PositiveIntegerField(default=0)
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ['order', 'name']
+
+    @property
+    def system(self):
+        return self.code in SYSTEM_CODES
+
+    def __str__(self):
+        return self.name
+
+    @classmethod
+    @transaction.atomic
+    def lock_custom_status(cls, code):
+        """Serialize assignment to a custom status with its removal and transfer."""
+        if not cls.objects.select_for_update().filter(pk=code).exists():
+            raise UnknownDocumentStatus('Geçerli bir belge durumu seçin.')
+
+
+class StatusReference(models.ForeignKey):
+    """Keep document.status (and filters on it) as the existing string code."""
+
+    def get_attname(self):
+        return 'status'
 
 
 class GeneratedDocument(models.Model):
     """Record of every generated document number"""
 
-    STATUS_CHOICES = [
-        ('active', 'Aktif'),
-        ('cancelled', 'İptal Edildi'),
-        ('used', 'Kullanıldı'),
-        ('expired', 'Süresi Doldu'),
-    ]
+    # Kept for callers enumerating built-in codes. Labels come from the catalog.
+    STATUS_CHOICES = [(code, name) for code, name, _ in SYSTEM_STATUSES]
 
     format = models.ForeignKey(
         'formats.DocumentFormat',
@@ -24,7 +66,9 @@ class GeneratedDocument(models.Model):
     )
     document_number = models.CharField(max_length=200, unique=True, db_index=True)
     sequence_value = models.BigIntegerField()
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
+    status_definition = StatusReference(
+        DocumentStatus, default='active', db_index=False, related_name='documents', on_delete=models.PROTECT,
+    )
 
     # Context and metadata
     context_data = models.JSONField(default=dict)
@@ -62,7 +106,7 @@ class GeneratedDocument(models.Model):
                 name='documents_g_format_75a5e9_idx',
             ),
             models.Index(
-                fields=['status', 'generated_at'],
+                fields=['status_definition', 'generated_at'],
                 name='documents_g_status_613c1e_idx',
             ),
             models.Index(
@@ -73,6 +117,9 @@ class GeneratedDocument(models.Model):
 
     def __str__(self):
         return self.document_number
+
+    def get_status_display(self):
+        return self.status_definition.name
 
     def cancel(self, reason='', user=None):
         """Cancel this document number and store an optional reason."""
@@ -85,8 +132,8 @@ class GeneratedDocument(models.Model):
     @classmethod
     def status_fields(cls, new_status, reason=''):
         """Build consistent lifecycle fields for single and bulk writes."""
-        if new_status not in dict(cls.STATUS_CHOICES):
-            raise ValueError(f'Unsupported document status: {new_status}')
+        if new_status not in SYSTEM_CODES:
+            DocumentStatus.lock_custom_status(new_status)
         from django.utils import timezone
         now = timezone.now()
         return {
@@ -96,6 +143,7 @@ class GeneratedDocument(models.Model):
             'cancellation_reason': reason if new_status == 'cancelled' else '',
         }
 
+    @transaction.atomic
     def change_status(self, new_status, reason='', *, expected_status=None):
         """Change lifecycle status while keeping audit timestamps consistent."""
         fields = self.status_fields(new_status, reason)

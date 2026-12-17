@@ -3,8 +3,9 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
-from .models import DocumentFormat, FormatCategory, FormatSequence, FormatVersion
-from .engine.segments import SEGMENT_REGISTRY, DateSegment, SegmentConfig, get_segment_class
+from apps.core.catalog import CatalogConflict, normalized_name
+from .models import DocumentFormat, FormatCategory, FormatSequence, FormatVersion, SavedList
+from .engine.segments import SEGMENT_REGISTRY, DateSegment, SegmentConfig, SelectSegment, get_segment_class
 
 
 def validate_format_segments(segments, period):
@@ -80,10 +81,15 @@ class SegmentConfigSerializer(serializers.Serializer):
 
 class FormatCategorySerializer(serializers.ModelSerializer):
     code = serializers.SlugField(max_length=50)
+    icon = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    color = serializers.RegexField(r'^#[0-9a-fA-F]{6}\Z', required=False)
+    order = serializers.IntegerField(min_value=0, max_value=2**31 - 1, required=False)
+    format_count = serializers.IntegerField(read_only=True)
+    document_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = FormatCategory
-        fields = ['id', 'name', 'code', 'color', 'icon', 'order']
+        fields = ['id', 'name', 'code', 'color', 'icon', 'order', 'revision', 'format_count', 'document_count']
 
     def validate_code(self, value):
         """Reject duplicate generated category codes with clear feedback."""
@@ -95,6 +101,62 @@ class FormatCategorySerializer(serializers.ModelSerializer):
                 'A category with this generated code already exists. Use a different name.'
             )
         return value
+
+
+class CategoryDeletionSerializer(serializers.Serializer):
+    revision = serializers.IntegerField(min_value=1, required=False)
+    replacement = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False, allow_null=True)
+    expected_format_count = serializers.IntegerField(min_value=0, required=False)
+    expected_document_count = serializers.IntegerField(min_value=0, required=False)
+
+
+class SavedListOptionSerializer(serializers.Serializer):
+    label = serializers.CharField(max_length=100)
+    code = serializers.RegexField(r'^[A-Z0-9_-]{1,20}\Z')
+
+
+@extend_schema_field(SavedListOptionSerializer(many=True))
+class SavedListOptionsField(serializers.JSONField):
+    def to_internal_value(self, data):
+        options = super().to_internal_value(data)
+        try:
+            SelectSegment.validate_options(options)
+        except ValueError as error:
+            raise serializers.ValidationError(str(error)) from error
+        return options
+
+
+class SavedListSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(max_length=100, required=False)
+    options = SavedListOptionsField()
+
+    class Meta:
+        model = SavedList
+        fields = ['id', 'name', 'options', 'revision']
+
+    def validate(self, attrs):
+        if not self.instance and not attrs.get('name'):
+            raise serializers.ValidationError({'name': 'Liste adı gerekli.'})
+        if self.instance and attrs.get('name', self.instance.name) != self.instance.name:
+            raise serializers.ValidationError({'name': 'Farklı bir ad için yeni liste oluşturun.'})
+        return attrs
+
+    def update(self, instance, validated_data):
+        # Check after matching the revision so stale clients still get a conflict.
+        if instance.options == validated_data['options']:
+            raise serializers.ValidationError('Liste değişmedi.')
+        return super().update(instance, validated_data)
+
+    def create(self, validated_data):
+        owner = self.context['request'].user
+        key = normalized_name(validated_data['name'])
+        try:
+            with transaction.atomic():
+                return SavedList.objects.create(owner=owner, normalized_name=key, **validated_data)
+        except IntegrityError:
+            if SavedList.objects.filter(owner=owner, normalized_name=key).exists():
+                raise CatalogConflict('Aynı isimde bir listeniz var. Farklı bir ad girin.')
+            raise
 
 
 class DocumentFormatOptionSerializer(serializers.ModelSerializer):

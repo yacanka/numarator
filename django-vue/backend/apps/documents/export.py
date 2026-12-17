@@ -13,7 +13,7 @@ from openpyxl.styles import Alignment, Font, NamedStyle, PatternFill
 from openpyxl.utils import get_column_letter
 from rest_framework.decorators import action
 
-from .models import GeneratedDocument
+from .models import DocumentStatus
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 HEADER_ROW = 4
@@ -23,10 +23,6 @@ COLUMNS = (
     ('Durum', 19), ('Sıra', 14), ('Oluşturan', 22), ('Oluşturulma', 23),
     ('Kullanım', 23), ('İptal', 23), ('İptal gerekçesi', 44), ('Dış referans', 27),
 )
-STATUS_COLORS = {
-    'active': ('D8F5EB', '075644'), 'used': ('DFEDFF', '164880'),
-    'cancelled': ('FFE2DF', '902C22'), 'expired': ('FFF0CC', '805000'),
-}
 INVALID_XML = re.compile(r'[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]')
 
 
@@ -45,8 +41,19 @@ def _add_styles(book):
     add('heading', '106B76', 'FFFFFF', bold=True)
     add('even', 'F1F6FA', '18344E')
     add('odd', 'FFFFFF', '18344E')
-    for status, (background, color) in STATUS_COLORS.items():
-        add(status, background, color, bold=True, center=True)
+
+
+def _add_status_style(book, status):
+    """Use the configured fill and choose the more legible of black and white."""
+    fill = status.color[1:]
+    channels = [int(fill[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    linear = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in channels]
+    luminance = sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+    book.add_named_style(NamedStyle(
+        name=status.code, fill=PatternFill('solid', fgColor=fill),
+        font=Font(name='Calibri', size=11, bold=True, color='000000' if luminance > 0.179 else 'FFFFFF'),
+        alignment=Alignment(horizontal='center', vertical='center'),
+    ))
 
 
 def _cell(sheet, value, style):
@@ -65,13 +72,18 @@ def _cell(sheet, value, style):
 def _filter_summary(params, first):
     format_label = params.get('format_id')
     category_label = params.get('category')
+    status_label = params.get('status')
+    if status_label and first:
+        status_label = first.get_status_display()
+    elif status_label:
+        status_label = DocumentStatus.objects.filter(pk=status_label).values_list('name', flat=True).first() or status_label
     if first and format_label:
         format_label = first.format.code
     if first and category_label and first.format.category:
         category_label = first.format.category.name
     values = {
         'Format': format_label, 'Kategori': category_label,
-        'Durum': dict(GeneratedDocument.STATUS_CHOICES).get(params.get('status'), params.get('status')),
+        'Durum': status_label,
         'Arama': params.get('search'), 'Başlangıç': params.get('date_from'), 'Bitiş': params.get('date_to'),
         'Kullanıcı No': params.get('generated_by'),
     }
@@ -128,7 +140,11 @@ def _write_report(output, queryset, params, timestamp):
     summary = _filter_summary(params, first)
     sheet = _start_sheet(book, summary, timestamp)
     count = 0
+    styled = set()
     for record in chain([first] if first else [], rows):
+        if record.status not in styled:
+            _add_status_style(book, record.status_definition)
+            styled.add(record.status)
         if count == MAX_DATA_ROWS:
             sheet.auto_filter.ref = f'A4:L{HEADER_ROW + count}'
             sheet = _start_sheet(book, summary, timestamp)
@@ -144,9 +160,9 @@ class DocumentExportMixin:
     @action(detail=False, methods=['get'], pagination_class=None)
     def export(self, request):
         """Download all matching documents as an Excel report."""
-        queryset = self.filter_queryset(self.get_queryset()).select_related('format__category').only(
+        queryset = self.filter_queryset(self.get_queryset()).select_related('format__category', 'status_definition').only(
             'document_number', 'format__category__name', 'format__code', 'format__name',
-            'status', 'sequence_value', 'generated_by__username', 'generated_at',
+            'status_definition__name', 'status_definition__color', 'sequence_value', 'generated_by__username', 'generated_at',
             'used_at', 'cancelled_at', 'cancellation_reason', 'external_reference',
         ).order_by('-generated_at', '-pk')
         timestamp = timezone.localtime()

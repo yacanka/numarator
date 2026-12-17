@@ -33,13 +33,32 @@ def user_role(user):
     return getattr(getattr(user, 'app_role', None), 'role', None) or default_role()
 
 
-def has_permission(user, code):
-    if not user.is_authenticated or not user.is_active or code not in GRANTS:
+def has_any_permission(user, *codes):
+    allowed = set(codes).intersection(GRANTS)
+    if not user.is_authenticated or not user.is_active or not allowed:
         return False
     if user.is_staff:
         return True
     grants = AccessRole.objects.filter(pk=user_role(user)).values_list('permissions', flat=True).first()
-    return code in (grants or [])
+    return bool(allowed.intersection(grants or []))
+
+
+def has_permission(user, code):
+    return has_any_permission(user, code)
+
+
+class SavedListAccess(BasePermission):
+    def has_permission(self, request, view):
+        return has_any_permission(request.user, 'formats.create', 'formats.edit')
+
+
+class DocumentStatusAccess(BasePermission):
+    def has_permission(self, request, view):
+        if request.method in SAFE_METHODS:
+            return has_any_permission(
+                request.user, 'categories.view', 'documents.view', 'dashboard.view', 'numbers.generate'
+            )
+        return has_permission(request.user, 'categories.manage')
 
 
 class NumberAccess(BasePermission):

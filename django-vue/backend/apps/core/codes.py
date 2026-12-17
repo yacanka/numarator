@@ -15,8 +15,8 @@ GRANTS = {
     'formats.edit': 'Format düzenle',
     'formats.delete': 'Format sil',
     'formats.activate': 'Format durumunu değiştir',
-    'categories.view': 'Kategorileri görüntüle',
-    'categories.manage': 'Kategorileri yönet',
+    'categories.view': 'Kategorileri ve belge durumlarını görüntüle',
+    'categories.manage': 'Kategorileri ve belge durumlarını yönet',
 }
 REQUIRES = {
     'numbers.generate': ['formats.view'],

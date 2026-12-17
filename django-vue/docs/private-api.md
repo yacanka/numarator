@@ -235,7 +235,9 @@ curl --fail-with-body -X POST \
   https://numarator.example.com/api/private/v1/numbers/validate/
 ```
 
-`valid` yalnızca durum `active` iken `true` olur. `used`, `cancelled` ve `expired` numaralar vardır fakat geçerli değildir.
+`valid` yalnızca durum `active` iken `true` olur. `status` alanında sistem kodlarının yanında
+`custom_` ile başlayan özel durum kodları da dönebilir. Durum adının değişmesi kodu etkilemez.
+Geçerlilik için `valid` alanını kullanın. Özel durumlar dahil diğer tüm durumlarda bu alan `false` olur.
 
 Doğrulama ve `document_number` filtresi numarayı baştaki ve sondaki boşluklar
 dahil birebir karşılaştırır. Üretim yanıtında aldığınız metni aynen gönderin.
