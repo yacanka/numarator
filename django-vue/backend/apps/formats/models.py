@@ -1,4 +1,7 @@
 # apps/formats/models.py
+import hashlib
+import json
+
 from django.db import models
 from django.contrib.auth import get_user_model
 from django.core.validators import RegexValidator
@@ -81,6 +84,15 @@ class DocumentFormat(SoftDeleteModel):
     def get_generator(self):
         from .engine.generator import DocumentNumberGenerator
         return DocumentNumberGenerator(self)
+
+    @property
+    def revision(self):
+        """Identify the definition shown to an operator even if two saves share a timestamp."""
+        definition = [
+            self.code, self.name, self.segments_config, self.sequence_reset_period,
+            self.sequence_start, self.sequence_step, self.validation_regex,
+        ]
+        return hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()
 
     def generate_preview(self, context_data=None, user=None):
         return self.get_generator().preview(context_data, user=user)

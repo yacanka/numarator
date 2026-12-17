@@ -145,6 +145,12 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
 
         try:
             with self.locked_instance() as fmt:
+                expected = serializer.validated_data.get('expected_revision')
+                if expected is not None and expected != fmt.revision:
+                    return Response(
+                        {'success': False, 'error': {'message': 'Format değişti. Formatı yeniden seçin.'}},
+                        status=status.HTTP_409_CONFLICT,
+                    )
                 if not fmt.is_active:
                     return Response(
                         {'success': False, 'error': {'message': f'Format is {fmt.status}, not active'}},

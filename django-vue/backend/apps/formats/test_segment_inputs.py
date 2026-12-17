@@ -24,6 +24,43 @@ class SegmentInputTests(TestCase):
         )
         self.url = f'/api/v1/formats/{self.fmt.pk}/'
 
+    def test_guidance_survives_edit_version_and_copy_without_changing_generation(self):
+        field = {**self.choice, 'description': 'ü' * 200}
+        segments = [field, {'type': 'sequence'}]
+        response = self.client.patch(self.url, {'segments_config': segments}, format='json')
+        self.assertEqual(response.status_code, 200)
+        detail = self.client.get(self.url).data
+        self.assertEqual(detail['segments_config'][0]['description'], field['description'])
+        duplicate = self.client.post(self.url + 'duplicate/')
+        self.assertEqual(duplicate.data['data']['segments_config'][0]['description'], field['description'])
+        field['description'] += 'a'
+        self.assertEqual(self.client.patch(self.url, {'segments_config': segments}, format='json').status_code, 400)
+        field['description'] = ''
+        self.assertEqual(self.client.patch(self.url, {'segments_config': segments}, format='json').status_code, 200)
+        self.assertEqual(self.fmt.versions.first().segments_config[0]['description'], 'ü' * 200)
+        created = self.client.post(self.url + 'generate/', {'context_data': {'unit': 'MH'}}, format='json')
+        self.assertEqual(created.data['data']['document_number'], 'MH0001')
+
+    def test_guided_generation_rejects_an_edited_format_before_allocating_a_number(self):
+        previous = self.client.get(self.url).data['revision']
+        with patch('django.utils.timezone.now', return_value=self.fmt.updated_at):
+            changed = self.client.patch(self.url, {'segments_config': [{'type': 'sequence'}]}, format='json')
+        self.assertEqual(changed.status_code, 200)
+        result = self.client.post(self.url + 'generate/', {'expected_revision': previous}, format='json')
+        self.assertEqual(result.status_code, 409)
+        self.assertFalse(self.fmt.sequences.exists())
+        current = changed.data['data']['revision']
+        result = self.client.post(self.url + 'generate/', {'expected_revision': current}, format='json')
+        self.assertEqual(result.data['data']['document_number'], '0001')
+
+    def test_detail_dates_use_generation_clock_without_allocating_a_number(self):
+        self.fmt.segments_config = [{'type': 'date', 'config': {'format': 'IYYYWW'}}, {'type': 'sequence'}]
+        self.fmt.save()
+        with patch('django.utils.timezone.now', return_value=datetime(2024, 12, 29, 21, tzinfo=timezone.utc)):
+            detail = self.client.get(self.url).data
+        self.assertEqual(detail['preview_dates']['IYYYWW'], '202501')
+        self.assertFalse(self.fmt.sequences.exists())
+
     def test_select_required_and_username_authoritative_for_preview_and_batch(self):
         for context in ({}, {'unit': 1}, {'unit': 'Muhasebe'}, {'unit': 'mh'}):
             response = self.client.post(self.url + 'generate/', {'context_data': context}, format='json')

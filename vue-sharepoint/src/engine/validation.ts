@@ -56,6 +56,10 @@ function validateSelect({ key, options }: SegmentConfig['config']) {
 function validateSegment(segment: SegmentConfig) {
   if (!record(segment)) throw new Error('Geçersiz segment.')
   const { type, order = 0, label = '', config = {} } = segment
+  if (segment.description !== undefined &&
+    (typeof segment.description !== 'string' || [...segment.description].length > 200)) {
+    throw new Error('Segment açıklaması en fazla 200 karakter olabilir.')
+  }
   if (!Number.isSafeInteger(order) || !record(config) || typeof label !== 'string' || [...label].length > 100) {
     throw new Error('Geçersiz segment yapılandırması.')
   }

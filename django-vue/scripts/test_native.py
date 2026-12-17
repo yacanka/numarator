@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import ipaddress
 import http.cookiejar
 import io
@@ -445,7 +447,7 @@ class HTTPSIntegrationTests(unittest.TestCase):
                     else:
                         self.fail('HTTPS did not become ready: ' + log.read_text())
                     for path in ('/', '/formats/00000000-0000-0000-0000-000000000001/edit',
-                                 '/login', '/documents/123', '/assets/app.js', '/static/admin/css/base.css'):
+                                 '/login', '/production', '/documents/123', '/assets/app.js', '/static/admin/css/base.css'):
                         with opener.open(url + path, timeout=5) as response:
                             self.assertEqual(response.status, 200)
                             self.assertIn('max-age=', response.headers['Strict-Transport-Security'])
@@ -506,9 +508,14 @@ class HTTPSIntegrationTests(unittest.TestCase):
                     with opener.open(request, timeout=5) as response:
                         self.assertEqual(response.status, 200)
                     if browser:
+                        # Trust only the disposable fixture key in Chrome. Per-request
+                        # certificate overrides can exhaust retries for concurrent SPA assets.
+                        public_key = x509.load_pem_x509_certificate(cert.read_bytes()).public_key()
+                        spki = public_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+                        pin = base64.b64encode(hashlib.sha256(spki).digest()).decode('ascii')
                         subprocess.run(
                             ['node', str(ROOT / 'frontend/test-support/browser.cjs')],
-                            env={**env, 'BASE': url, 'TEST_PASSWORD': password}, check=True, timeout=90,
+                            env={**env, 'BASE': url, 'TEST_PASSWORD': password, 'TEST_CERT_PIN': pin}, check=True, timeout=90,
                         )
                 finally:
                     server.terminate()

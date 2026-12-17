@@ -4,10 +4,13 @@ const { chromium } = require('playwright-core')
 
 async function run() {
   const app = process.env.BASE
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--ignore-certificate-errors-spki-list=' + process.env.TEST_CERT_PIN],
+  })
   try {
     const context = await browser.newContext({
-      ignoreHTTPSErrors: true, viewport: { width: 1366, height: 830 }, locale: 'tr-TR',
+      viewport: { width: 1366, height: 830 }, locale: 'tr-TR',
     })
     await context.route('**/*', route =>
       new URL(route.request().url()).origin === app ? route.continue() : route.abort())
@@ -19,7 +22,7 @@ async function run() {
     await p.goto(app + '/login')
     const icon = await p.locator('link[rel=icon]').getAttribute('href')
     assert.match(icon, /numarator-.*\.svg$/)
-    assert.ok((await context.request.get(new URL(icon, app).href)).ok())
+    assert.ok((await context.request.get(new URL(icon, app).href, { ignoreHTTPSErrors: true })).ok())
     await p.locator('input').first().fill('native-regression')
     await p.locator('input').nth(1).fill(process.env.TEST_PASSWORD)
     await p.getByRole('button', { name: 'Login' }).click()
@@ -54,7 +57,7 @@ async function run() {
     await modal.getByRole('button', { name: 'Kapat', exact: true }).click()
     await p.getByRole('button', { name: 'Göster', exact: true }).click()
     assert.equal(await p.getByLabel('Davet bağlantısı').inputValue(), invitation)
-    const viewer = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 812 } })
+    const viewer = await browser.newPage({ viewport: { width: 375, height: 812 } })
     viewer.setDefaultTimeout(10000)
     viewer.on('pageerror', error => errors.push(error.message))
     const registration = await viewer.goto(invitation)
@@ -71,6 +74,9 @@ async function run() {
     await viewer.locator('input').nth(1).fill(process.env.TEST_PASSWORD)
     await viewer.getByRole('button', { name: 'Login' }).click()
     await viewer.getByText('Toplam Format', { exact: true }).waitFor()
+    assert.equal(await viewer.getByRole('link', { name: 'Üretim' }).count(), 0)
+    await viewer.goto(app + '/production')
+    await viewer.waitForURL(app + '/')
     await viewer.goto(app + '/formats/new')
     await viewer.waitForURL('**/formats')
     await viewer.getByText('FIRST', { exact: true }).first().waitFor()
@@ -185,6 +191,23 @@ async function run() {
     await p.getByText('Muhasebe (MH)', { exact: true }).click()
     await modal.getByRole('button', { name: '1 Numara Oluştur' }).click()
     await modal.getByText('MHnative-regression0001', { exact: true }).waitFor()
+    await modal.getByRole('button', { name: 'Kapat' }).click()
+    await p.locator('.segment-item').first().getByText('Düzenle').click()
+    await modal.getByPlaceholder('Üretim sırasında gösterilecek açıklama (isteğe bağlı)').fill('Birim seçin.')
+    await modal.getByRole('button', { name: 'Uygula' }).click()
+    await p.getByRole('button', { name: 'Kaydet' }).click()
+    await p.getByText('Format güncellendi').waitFor()
+    await p.getByRole('link', { name: 'Üretim', exact: true }).click()
+    await p.waitForURL('**/production')
+    await p.reload()
+    await p.getByRole('button', { name: 'Birim Belgesi formatını seç' }).click()
+    await p.getByText('Birim seçin.', { exact: true }).waitFor()
+    await p.getByRole('radio', { name: /Muhasebe/ }).check()
+    assert.equal(await p.locator('output').textContent(), 'MHnative-regression####')
+    await p.getByRole('button', { name: 'Numara Üret' }).click()
+    await p.getByText('MHnative-regression0002', { exact: true }).waitFor()
+    await p.getByRole('button', { name: 'Belgeyi aç' }).click()
+    await p.getByText('Belge bilgileri', { exact: true }).waitFor()
 
     await p.setViewportSize({ width: 375, height: 812 })
     await p.goto(app + '/documents')

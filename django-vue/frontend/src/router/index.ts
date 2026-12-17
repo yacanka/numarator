@@ -29,6 +29,12 @@ const router = createRouter({
           meta: { title: 'Dashboard', permission: 'dashboard.view' },
         },
         {
+          path: 'production',
+          name: 'Production',
+          component: () => import('@/views/ProductionView.vue'),
+          meta: { title: 'Üretim', permission: 'numbers.generate' },
+        },
+        {
           path: 'formats',
           name: 'Formats',
           component: () => import('@/views/FormatsView.vue'),

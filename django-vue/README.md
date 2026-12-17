@@ -56,6 +56,16 @@ güvenli bir kanaldan paylaşın. Alıcı bağlantıya sahip olduğu için kayı
 ayrıca e-posta doğrulaması yapılmaz. Alıcının erişebildiği HTTPS adresinden davet
 oluşturun. `localhost` bağlantıları başka bir bilgisayarda sunucunuza ulaşmaz.
 
+**Üretim** menüsünde aktif bir format seçin. Liste seçenekleri ve düzenlenebilir
+alanlar sırayla açılır. Önceki adımın başlığına tıklayarak girişinizi değiştirebilirsiniz.
+Önizlemede sayaç ve kontrol basamağı için `#`, rastgele karakterler için `X` görünür.
+**Numara Üret** bir belge oluşturur. **Aynı formatla tekrar** son girişlerinizi
+korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
+**Format Yönetimi → Oluştur** seçeneğini kullanın.
+
+Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
+bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
+
 **Belgeler** ekranında mevcut sayfadan en fazla 100 kayıt seçebilirsiniz.
 **Toplu İşlemler** menüsü numaraları liste sırasıyla kopyalar veya onayla durumlarını
 değiştirir. Bir kayıt değişmişse tüm güncelleme geri alınır ve liste yenilenir.

@@ -8,6 +8,7 @@ import {
 } from 'naive-ui'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
 import { useFormatPages } from '@/composables/useFormatPages'
+import { documentStatusOptions, useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useFormatsStore } from '@/stores/formats'
 import { useAuthStore } from '@/stores/auth'
@@ -54,23 +55,12 @@ const pagination = ref({ page: 1, pageSize: 20, itemCount: 0 })
 let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined
 let latestFetchId = 0
 
-const documentStatusOptions = [
-  { label: 'Aktif', value: 'active' },
-  { label: 'Kullanıldı', value: 'used' },
-  { label: 'İptal', value: 'cancelled' },
-  { label: 'Süresi Doldu', value: 'expired' },
-]
+const { allowedStatuses, maySetStatus } = useDocumentStatuses()
 
 const statusOptions = [
   { label: 'Tümü', value: 'all' },
   ...documentStatusOptions,
 ]
-
-function maySetStatus(status: string) {
-  return auth.can(status === 'cancelled' ? 'numbers.cancel' : 'numbers.status')
-}
-
-const allowedStatuses = computed(() => documentStatusOptions.filter(item => maySetStatus(item.value)))
 
 function rowStatusOptions(row: GeneratedDocument) {
   return documentStatusOptions.filter(item => item.value === row.status || maySetStatus(item.value))

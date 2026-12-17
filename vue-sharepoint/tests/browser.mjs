@@ -175,6 +175,53 @@ try {
     },{site,id:integration.id})
     assert.deepEqual(replay,['K-00002','K-00002',true])
     assert.equal((await history(s)).pagination.count,2)
+    await saveFormat(s,'create',undefined,{
+      code:'BIRIM',name:'Birim yazısı',status:'active',description:'Birim ve proje koduna göre yazışma',
+      segments_config:[
+        {type:'select',order:0,label:'Birim',description:'Yazıyı gönderen birimi seçin.',config:{
+          key:'unit',options:['Muhasebe','Satış','Finans','Arşiv','Depo','Dağıtım','Hukuk'].map((label,i)=>({label,code:'B'+i})),
+        }},
+        {type:'separator',order:1,config:{}},
+        {type:'context',order:2,label:'Proje',config:{key:'job',default:'gen',max_length:3}},
+        {type:'separator',order:3,config:{}},
+        {type:'sequence',order:4,config:{padding:4}},
+      ],
+    })
+    await nav('Üretim')
+    await button('Birim yazısı formatını seç').click()
+    await shown('Yazıyı gönderen birimi seçin.')
+    await page.locator('.n-step').getByText('Proje',{exact:true}).waitFor()
+    await page.locator('.n-step').last().click()
+    await button('Devam et').click()
+    await shown('Listeden bir seçenek belirleyin.')
+    await page.getByPlaceholder('Seçenek ara').fill('huku')
+    await page.getByRole('radio',{name:/Hukuk/}).check()
+    assert.equal(await page.locator('output').textContent(),'B6-GEN-####')
+    await button('Devam et').click()
+    const field = page.getByPlaceholder('Değer girin')
+    assert.equal(await field.inputValue(),'gen')
+    await field.fill('abc')
+    assert.equal(await page.locator('output .active').textContent(),'ABC')
+    await page.locator('.n-step').first().press('Enter')
+    await page.getByRole('radio',{name:/Muhasebe/}).check()
+    await button('Devam et').click()
+    assert.equal(await field.inputValue(),'abc')
+    assert.equal((await history(s)).pagination.count,2)
+    await button('Numara Üret').click()
+    await shown('B0-ABC-0001')
+    await shown('Bu belgeye henüz dosya eklenmedi.')
+    await page.locator('.status .n-base-selection').click()
+    await page.locator('.n-base-select-option').filter({hasText:'Kullanıldı'}).click()
+    await button('Durumu kaydet').click()
+    await shown('Belge durumu · Kullanıldı')
+    await button('Aynı formatla tekrar').click()
+    assert.ok(await page.getByRole('radio',{name:/Muhasebe/}).isChecked())
+    await button('Devam et').click()
+    assert.equal(await field.inputValue(),'abc')
+    assert.equal((await history(s)).pagination.count,3)
+    await button('Formatlara dön').click()
+    await button('Birim yazısı formatını seç').waitFor()
+    console.log('Guided generation, editable defaults, backward navigation, status and repeat passed.')
     await page.setViewportSize({width:390,height:844})
     await page.goto(classic+'#/documents')
     await page.locator('.document-card').first().waitFor()
@@ -261,6 +308,19 @@ try {
     await nav('Belgeler')
     await page.locator('.document-card').first().waitFor()
     console.log('Passed generation, CSV, exact validation, XLSX, attachments, editing, accounts, integration, settings, recovery and mobile UI.')
+    await button('Menüyü aç').click()
+    await nav('Üretim')
+    await page.getByPlaceholder('Format adı veya kodu').fill('EVRAK')
+    await button('Güncel Evrak formatını seç').click()
+    assert.match(await page.locator('output').textContent(),/^EVR-\d{4}-#####$/)
+    assert.equal(await page.locator('.n-step').count(),0)
+    await button('Numara Üret').click()
+    await page.getByText(/^EVR-\d{4}-00005$/).waitFor()
+    await page.locator('input[type=file]').setInputFiles(file)
+    await button('belge.png dosyasını indir').waitFor()
+    await button('Belgeyi aç').click()
+    await shown('Belge bilgileri')
+    await button('belge.png dosyasını indir').waitFor()
   }
   assert.deepEqual(errors,[])
 } catch(error) {

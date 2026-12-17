@@ -36,12 +36,30 @@ function setup(context: any, file: string, count = 101) {
       can: (grant: string) => ['formats.view', 'formats.activate', 'formats.delete', 'categories.view'].includes(grant),
     }) },
     '@/api/client': { apiClient }, './client': { apiClient },
+    '@/api/attachments': { attachmentsApi: {} },
     'vue-router': { RouterLink: 'a', useRouter: () => ({ push() {} }), useRoute: () => ({ query: {} }) },
   })
   const view = harness.mount(file, {}, [createPinia()])
   context.after(view.unmount)
   return { ...view, formats, pages, messages: harness.messages }
 }
+
+test('production pages keep the active filter when paging, searching and returning from a format', async context => {
+  const view = setup(context, '@/views/ProductionView.vue', 202)
+  await flushPromises()
+  view.formats[200].status = 'draft'
+  view.state.changePage(11)
+  await flushPromises()
+  assert.equal(view.state.visible.map((item: any) => item.id).join(','), 'format-202')
+  view.state.query = 'FORMAT_20'
+  await new Promise(resolve => setTimeout(resolve, 350))
+  assert.equal(view.state.page, 1)
+  assert.equal(view.state.visible.map((item: any) => item.id).join(','), 'format-20,format-200,format-202')
+  view.state.showCatalog()
+  await flushPromises()
+  assert.equal(view.state.total, 3)
+  assert.deepEqual(view.pages, [1, 3, 1, 1])
+})
 
 test('removing the last matching format returns to the previous valid batch', async context => {
   const view = setup(context, '@/views/FormatsView.vue', 201)

@@ -28,6 +28,7 @@ export interface SegmentConfig {
   config: Record<string, any>
   order: number
   label?: string
+  description?: string
 }
 
 export type SegmentType =
@@ -61,6 +62,7 @@ export interface FormatCategory {
 }
 
 export interface DocumentFormat {
+  revision?: string
   id: string
   code: string
   name: string
@@ -77,6 +79,7 @@ export interface DocumentFormat {
   example_output: string
   total_generated: number
   preview: string
+  preview_dates?: Record<string, string>
   current_sequence?: number
   tags: string[]
   created_at: string

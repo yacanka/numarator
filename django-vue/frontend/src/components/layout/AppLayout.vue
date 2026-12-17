@@ -8,7 +8,7 @@ import {
   NBreadcrumb, NBreadcrumbItem, NTag,
 } from 'naive-ui'
 import {
-  GridOutline, DocumentTextOutline, SettingsOutline,
+  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
   BarChartOutline, LogOutOutline, PersonOutline,
   ChevronDownOutline, KeyOutline, PeopleOutline,
 } from '@vicons/ionicons5'
@@ -33,6 +33,11 @@ const menuOptions = computed(() => [
     label: 'Dashboard',
     key: '/',
     icon: () => h(NIcon, null, { default: () => h(BarChartOutline) }),
+  }] : []),
+  ...(authStore.can('numbers.generate') ? [{
+    label: 'Üretim',
+    key: '/production',
+    icon: () => h(NIcon, null, { default: () => h(BarcodeOutline) }),
   }] : []),
   ...(authStore.can('formats.view') ? [{
     label: 'Format Yönetimi',
@@ -204,7 +209,7 @@ nav a {
   padding: 0 14px;
   text-decoration: none;
 }
-nav a:hover, nav .router-link-active, .account:hover { background: rgb(24 144 255 / 14%); }
+nav a:hover, nav .router-link-exact-active, .account:hover { background: rgb(24 144 255 / 14%); }
 .account { border: none; background: transparent; cursor: pointer; font: inherit; }
 .account-name { max-width: min(40vw, 230px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 nav a:focus-visible, .account:focus-visible { outline: 2px solid #1677d2; }

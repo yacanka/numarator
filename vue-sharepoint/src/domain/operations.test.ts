@@ -118,6 +118,27 @@ test('bulk status verifies every source, hides partial updates, updates counts o
   assert.equal(r.cancellation_reason,'')
 })
 
+test('guided generation checks the selected revision before allocating a number', async () => {
+  const {s, f} = await setup()
+  const changed = (await saveFormat(s, 'edit', f.id, {name:'Güncel'}))!
+  await assert.rejects(issue(s, f.id, {expected_revision:f.revision}), {status:409})
+  assert.equal((await history(s)).pagination.count, 0)
+  const [doc] = await issue(s, f.id, {expected_revision:changed.revision})
+  assert.equal(doc.document_number, 'Ö-00001')
+})
+
+test('segment descriptions survive copying and versioning without reserving a sequence', async () => {
+  const {s, f} = await setup()
+  const field = {type:'context' as const, order:0, description:'Proje kodunu girin.', config:{key:'project'}}
+  await saveFormat(s, 'edit', f.id, {segments_config:[field, f.segments_config[1]]})
+  const copy = (await saveFormat(s, 'duplicate', f.id))!
+  assert.equal(copy.segments_config[0].description, field.description)
+  const [version] = await versions(s, f.id)
+  assert.deepEqual(version.segments_config[0], field)
+  assert.equal((await history(s)).pagination.count, 0)
+  assert.equal((await issue(s, f.id, {context_data:{project:'doc'}}))[0].document_number, 'DOC00001')
+})
+
 test('catalog, versions, stale edits, filters and cross-format collisions',async()=>{
   const {s,f,category} = await setup()
   assert.equal((await categoryList(s))[0].id,category.id)

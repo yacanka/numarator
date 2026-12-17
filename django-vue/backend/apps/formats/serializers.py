@@ -1,9 +1,10 @@
 # apps/formats/serializers.py
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from .models import DocumentFormat, FormatCategory, FormatSequence, FormatVersion
-from .engine.segments import SEGMENT_REGISTRY, SegmentConfig, get_segment_class
+from .engine.segments import SEGMENT_REGISTRY, DateSegment, SegmentConfig, get_segment_class
 
 
 def validate_format_segments(segments, period):
@@ -60,6 +61,7 @@ class SegmentConfigSerializer(serializers.Serializer):
     config = serializers.DictField(default=dict)
     order = serializers.IntegerField(default=0)
     label = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    description = serializers.CharField(max_length=200, required=False, allow_blank=True)
 
     def validate(self, attrs):
         seg_type = attrs['type']
@@ -132,6 +134,8 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
     total_generated = serializers.IntegerField(read_only=True)
     preview = serializers.SerializerMethodField()
     current_sequence = serializers.SerializerMethodField()
+    preview_dates = serializers.SerializerMethodField()
+    revision = serializers.CharField(read_only=True)
 
     class Meta:
         model = DocumentFormat
@@ -141,7 +145,7 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
             'segments_config',
             'sequence_reset_period', 'sequence_start', 'sequence_step',
             'validation_regex', 'example_output',
-            'total_generated', 'preview', 'current_sequence',
+            'total_generated', 'preview', 'current_sequence', 'preview_dates', 'revision',
             'tags', 'created_at', 'updated_at', 'created_by',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
@@ -153,9 +157,21 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
         except Exception:
             return None
 
+    @extend_schema_field(serializers.DictField(child=serializers.CharField()))
+    def get_preview_dates(self, obj):
+        """Resolve date tokens on one server clock without issuing a number."""
+        context = {'timestamp': timezone.now()}
+        values = {}
+        for segment in obj.segments_config:
+            if segment.get('type') != 'date':
+                continue
+            pattern = segment.get('config', {}).get('format', 'YYYY')
+            if isinstance(pattern, str) and pattern in DateSegment.formats:
+                values[pattern] = DateSegment(SegmentConfig(format=pattern)).generate(context)
+        return values
+
     @extend_schema_field(serializers.IntegerField())
     def get_current_sequence(self, obj):
-        from django.utils import timezone
         from .engine.generator import DocumentNumberGenerator
         from .models import FormatSequence
 
@@ -261,6 +277,9 @@ def validate_required_format_context(document_format, context_data):
 
 class GenerateDocumentSerializer(serializers.Serializer):
     """Input for generating a document number"""
+    expected_revision = serializers.CharField(
+        required=False, max_length=64, help_text='Reject generation if the selected format definition has changed.'
+    )
     context_data = serializers.DictField(
         required=False,
         default=dict,

@@ -10,6 +10,7 @@ import { relations } from './relations.ts'
 
 export type Issue = {
   count?:number
+  expected_revision?:number
   context_data?:Record<string,unknown>
   metadata?:Record<string,unknown>
   external_reference?:string
@@ -49,13 +50,16 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
   if (typeof external_reference!=='string' || external_reference.length>200) fail('Dış referans geçersiz.')
   checkSize(context_data,8192)
   checkSize(metadata,16384)
-  const keys = await transact(s,'issue',{formatId,count,context_data,metadata,external_reference,channel},async now=>{
+  const {expected_revision} = input
+  const keys = await transact(s,'issue',{formatId,count,context_data,metadata,external_reference,channel,expected_revision},async now=>{
     const snap = await gate(db)
     const [format,sequence,stats] = await Promise.all([
       byKey(db,'Formats',formatId),counter(db,snap,formatId,now),counts(db,snap),
     ])
     const f = visible<import('../types/index.ts').DocumentFormat & {deleted?:boolean}>(format,snap)
     if (!f || f.deleted || f.status!=='active') return fail('Yalnızca aktif formatlardan numara üretilebilir.',409)
+    if (expected_revision !== undefined && expected_revision !== f.revision)
+      return fail('Format değişti. Formatı yeniden seçin.',409)
     await relations(db).verify('Formats',format!)
     const value = sequence.current(f.sequence_reset_period)
     const step = BigInt(f.sequence_step)

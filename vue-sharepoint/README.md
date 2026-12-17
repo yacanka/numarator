@@ -34,13 +34,23 @@ Yerel `dialog.showModal()` uygulamayı sayfanın üst katmanında açar. Shadow 
 | --- | --- |
 | Panel | Toplam, aktif, kullanılan ve iptal edilen sayılar, bugün, pazartesiyle başlayan hafta, ay, son 12 ayın etkinliği ve ilk 10 format |
 | Formatlar | Arama, filtre, ekleme, düzenleme, kopyalama, etkinleştirme, devre dışı bırakma, arşiv, sürüm geçmişi, kategori yönetimi ve önizleme |
-| Üretim | Sabit metin, tarih, sayaç, seçim, kullanıcı kodu, rastgele değer, kontrol basamağı, dinamik alan ve ayraç. Her istekte 1–100 numara |
+| Üretim | Adım adım tek numara üretimi ve canlı önizleme. Format Yönetimi üzerinden tek seferde 1–100 numara |
 | Belgeler | Detay, tam numara doğrulama, arama, durum, tarih, kategori ve format filtreleri, kopyalama, CSV, Excel ve 100 belgeye kadar toplu durum değişikliği |
 | Ekler | Belge başına birden çok ek, aynı isimle ayrı dosyalar, özgün adla indirme, dosya başına 25 MiB, PDF, DOCX, XLSX, PPTX, PNG ve JPEG. Site sınırı daha düşük olabilir |
 | Kullanıcılar | Windows hesabına rol atama, rol düzenleme, devretme, pasifleştirme, profil ve görünüm tercihleri. Parola ve davet işlemlerini kurum yönetir. Uygulamadan çıkış Windows oturumunu kapatmaz |
 | Entegrasyon | Aynı sitede kullanıcının yetkileriyle çalışan ES modülü, TypeScript kaynağı ve bildirimleri. Django anahtarları, sunucusuz çalışan bu sürüme taşınmaz |
 
 Tarih hesapları İstanbul saatini ve REST yanıtındaki sunucu saatini kullanır. Haftalar ISO takvimine göre hesaplanır. Sayaçlar kayıpsız ondalık metinle saklanır. Dönem değişikliklerinde ilgili dönemin en yüksek değerinden devam edilir. Belge numarası 200 karakterle sınırlıdır. Kullanıcı kodu, SharePoint'in döndürdüğü kullanıcı adıdır ve etki alanı içerebilir. Tarayıcı, doğrulama desenlerinde bazı karmaşık tekrarları, ileri/geri bakışları ve geri başvuruları reddeder. Mevcut özel desenleri yeniden kullanmadan önce sınayın.
+
+**Üretim** menüsünde aktif bir format seçin. Liste seçenekleri ve düzenlenebilir
+alanlar sırayla açılır. Önceki adımın başlığına tıklayarak girişinizi değiştirebilirsiniz.
+Önizlemede sayaç ve kontrol basamağı için `#`, rastgele karakterler için `X` görünür.
+**Numara Üret** bir belge oluşturur. **Aynı formatla tekrar** son girişlerinizi
+korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
+**Format Yönetimi → Oluştur** seçeneğini kullanın.
+
+Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
+bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 
 ## Veri ve yetki sınırları
 

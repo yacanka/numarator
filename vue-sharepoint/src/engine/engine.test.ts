@@ -13,6 +13,15 @@ const sequence = segment('sequence')
 const options = [{ label: 'Muhasebe', code: 'MH' }, { label: 'İnsan Kaynakları', code: 'IK' }]
 const select = segment('select', { key: 'unit', options })
 
+test('optional segment guidance is bounded and never changes a number', () => {
+  const field = { ...select, description: 'ü'.repeat(200) }
+  validateFormat(definition(field))
+  assert.equal(renderNumber(definition(field), { unit: 'MH' }, '', 1n, now), 'MH')
+  for (const description of ['a'.repeat(201), null, {}]) {
+    assert.throws(() => validateFormat(definition({ ...field, description })), /açıklama/)
+  }
+})
+
 test('Istanbul calendar and ISO week years use local midnight on both sides of the new year', () => {
   assert.deepEqual(dateValues(now), {
     YYYY: '2024', YY: '24', MM: '12', DD: '30', YYYYMMDD: '20241230', DDMMYYYY: '30122024',

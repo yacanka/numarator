@@ -93,6 +93,11 @@ function handleSave() {
         />
       </n-form-item>
 
+      <n-form-item label="Segment Kısa Açıklaması">
+        <n-input v-model:value="localSegment.description" type="textarea" :rows="2"
+          :maxlength="200" show-count placeholder="Üretim sırasında gösterilecek açıklama (isteğe bağlı)" />
+      </n-form-item>
+
       <n-divider>Segment Konfigürasyonu</n-divider>
 
       <!-- Static -->

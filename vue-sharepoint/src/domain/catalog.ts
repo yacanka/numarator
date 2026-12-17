@@ -1,7 +1,7 @@
 import type { DocumentFormat, FormatCategory } from '../types/index.ts'
 import type { Row, Store } from '../sharepoint/store.ts'
 import { odataString } from '../sharepoint/store.ts'
-import { renderNumber, validateFormat } from '../engine/index.ts'
+import { dateValues, renderNumber, validateFormat } from '../engine/index.ts'
 import { byKey, fail, lists, page, requireGrant, type Session } from './schema.ts'
 import { change, consistent, gate, transact, visible } from './publication.ts'
 import { counter, counts } from './counters.ts'
@@ -60,7 +60,7 @@ export async function detail(s:Session,id:string) {
   return consistent(s.db,async snap=>{
     const f = requireFormat((await catalog(s.db,snap)).formats,id)
     const now = s.db.now()
-    return {...f,preview:renderNumber(f,{},s.user.username,0n,now,true),
+    return {...f,preview:renderNumber(f,{},s.user.username,0n,now,true),preview_dates:dateValues(now),
       current_sequence:(await counter(s.db,snap,id,now)).current(f.sequence_reset_period)}
   })
 }

@@ -18,6 +18,7 @@ export interface FormatFilters {
 }
 
 export interface GenerateParams {
+  expected_revision?: number
   context_data?: Record<string, any>
   metadata?: Record<string, any>
   count?: number
