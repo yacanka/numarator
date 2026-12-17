@@ -1,5 +1,6 @@
 import { Zip, ZipDeflate, strToU8 } from 'fflate'
-import type { ExportRow } from './index.ts'
+import type { ExportRow, ReportStatus } from './index.ts'
+import { systemStatuses } from '../domain/statusDefinitions.ts'
 
 const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const sheetNS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
@@ -11,13 +12,6 @@ const columns = [
   ['Kullanım', 23], ['İptal', 23], ['İptal gerekçesi', 44], ['Dış referans', 27],
 ] as const
 
-const statuses = {
-  active: { label: 'Aktif', fill: 'D8F5EB', color: '075644' },
-  used: { label: 'Kullanıldı', fill: 'DFEDFF', color: '164880' },
-  cancelled: { label: 'İptal Edildi', fill: 'FFE2DF', color: '902C22' },
-  expired: { label: 'Süresi Doldu', fill: 'FFF0CC', color: '805000' },
-}
-
 const styles = {
   title: { fill: '142F4C', color: 'FFFFFF', bold: true, size: 17 },
   subtitle: { fill: '142F4C', color: 'BCE1EE' },
@@ -25,28 +19,42 @@ const styles = {
   heading: { fill: '106B76', color: 'FFFFFF', bold: true },
   odd: { fill: 'FFFFFF', color: '18344E' },
   even: { fill: 'F1F6FA', color: '18344E' },
-  ...statuses,
 }
-const styleIds = Object.fromEntries(Object.keys(styles).map((name, i) => [name, i + 1]))
+const styleIds = Object.fromEntries([...Object.keys(styles), 'oddDate', 'evenDate'].map((name, i) => [name, i + 1]))
+type StatusStyles = Map<string, { label: string; style: number }>
 
-function styleSheet() {
+function foreground(fill: string) {
+  const [r, g, b] = [0, 2, 4].map(i => {
+    const c = parseInt(fill.slice(i, i + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '000000' : 'FFFFFF'
+}
+
+function styleSheet(definitions: readonly ReportStatus[]) {
+  const statuses: StatusStyles = new Map()
   const fonts = ['<font><sz val="11"/><name val="Calibri"/></font>']
   const fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>']
   const formats = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>']
-  for (const [name, style] of Object.entries(styles)) {
-    const center = name in statuses
-    const bold = center || 'bold' in style
-    const size = 'size' in style ? style.size : 11
+  function add(style: { fill: string; color: string; size?: number; bold?: boolean }, center = false) {
+    const bold = center || style.bold
+    const size = style.size ?? 11
     fonts.push(`<font>${bold ? '<b/>' : ''}<sz val="${size}"/><color rgb="FF${style.color}"/><name val="Calibri"/></font>`)
     fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="FF${style.fill}"/></patternFill></fill>`)
     const align = center ? 'horizontal="center"' : 'horizontal="left" indent="1"'
     formats.push(`<xf numFmtId="0" fontId="${fonts.length - 1}" fillId="${fills.length - 1}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment ${align} vertical="center"/></xf>`)
   }
+  for (const style of Object.values(styles)) add(style)
   for (const name of ['odd', 'even']) {
-    styleIds[name + 'Date'] = formats.length
     formats.push(formats[styleIds[name]].replace('numFmtId="0"', 'numFmtId="164" applyNumberFormat="1"'))
   }
-  return `<styleSheet xmlns="${sheetNS}">
+  for (const { code, color, name } of definitions) {
+    if (!/^#[a-f0-9]{6}$/i.test(color)) throw new Error('Geçersiz durum rengi.')
+    const fill = color.slice(1).toUpperCase()
+    statuses.set(code, { label: name, style: formats.length })
+    add({ fill, color: foreground(fill) }, true)
+  }
+  const xml = `<styleSheet xmlns="${sheetNS}">
     <numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy hh:mm:ss"/></numFmts>
     <fonts count="${fonts.length}">${fonts.join('')}</fonts>
     <fills count="${fills.length}">${fills.join('')}</fills>
@@ -55,9 +63,9 @@ function styleSheet() {
     <cellXfs count="${formats.length}">${formats.join('')}</cellXfs>
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
   </styleSheet>`
+  return { statuses, xml }
 }
 
-const styleXml = styleSheet()
 const zone = 'Europe/Istanbul'
 const clock = new Intl.DateTimeFormat('en-GB', {
   timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -74,12 +82,12 @@ function serialDate(value: string | null) {
   return days < 61 ? days - 1 : days
 }
 
-function filterSummary(filters: Record<string, unknown>, first?: ExportRow) {
+function filterSummary(filters: Record<string, unknown>, statuses: StatusStyles, first?: ExportRow) {
   const status = filters.status as ExportRow['status']
   const values = [
     ['Format', filters.format_id && (first?.format_code ?? filters.format_id)],
     ['Kategori', filters.category && (first?.category_name ?? filters.category)],
-    ['Durum', statuses[status]?.label ?? status],
+    ['Durum', statuses.get(status)?.label ?? status],
     ['Arama', filters.search], ['Başlangıç', filters.date_from],
     ['Bitiş', filters.date_to], ['Kullanıcı No', filters.generated_by],
   ]
@@ -93,15 +101,16 @@ function escapeText(value: string) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r/g, '&#13;')
 }
 
-function cell(ref: string, style: string, value: string | number | null) {
-  const start = `<c r="${ref}" s="${styleIds[style]}"`
+function cell(ref: string, style: string | number, value: string | number | null) {
+  const start = `<c r="${ref}" s="${typeof style === 'number' ? style : styleIds[style]}"`
   if (value == null || value === '') return `${start}/>`
   if (typeof value === 'number') return `${start}><v>${value}</v></c>`
   // Explicit inline strings prevent formula execution and preserve leading zeros.
   return `${start} t="inlineStr"><is><t xml:space="preserve">${escapeText(value)}</t></is></c>`
 }
 
-function documentRow(doc: ExportRow, row: number) {
+function documentRow(doc: ExportRow, row: number, statuses: StatusStyles) {
+  const status = statuses.get(doc.status)
   const style = row % 2 ? 'odd' : 'even'
   const dateStyle = style + 'Date'
   const sequence = String(doc.sequence_value)
@@ -110,7 +119,7 @@ function documentRow(doc: ExportRow, row: number) {
     cell('B' + row, style, doc.category_name) +
     cell('C' + row, style, doc.format_code) +
     cell('D' + row, style, doc.format_name) +
-    cell('E' + row, doc.status, statuses[doc.status].label) +
+    cell('E' + row, status?.style ?? style, status?.label ?? doc.status) +
     cell('F' + row, style, /^(0|[1-9]\d{0,14})$/.test(sequence) ? Number(sequence) : sequence) +
     cell('G' + row, style, doc.generated_by_username) +
     cell('H' + row, dateStyle, serialDate(doc.generated_at)) +
@@ -150,7 +159,7 @@ function footer(last: number) {
   </worksheet>`
 }
 
-function manifest(count: number) {
+function manifest(count: number, styleXml: string) {
   const names = Array.from({ length: count }, (_, i) => i ? `Belgeler ${i + 1}` : 'Belgeler')
   const sheets = names.map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="sheet${i + 1}"/>`)
   const titles = names.map((name, i) => `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${name}'!$1:$4</definedName>`)
@@ -191,15 +200,18 @@ export class Workbook {
   private filters: Record<string, unknown>
   private now: Date
   private maxRows: number
+  private styles: ReturnType<typeof styleSheet>
 
-  constructor(filters: Record<string, unknown>, now: Date, maxRows = 1_048_576 - 4) {
+  constructor(filters: Record<string, unknown>, now: Date, maxRows = 1_048_576 - 4,
+    definitions: readonly ReportStatus[] = systemStatuses) {
     this.filters = filters
     this.now = now
     this.maxRows = maxRows
+    this.styles = styleSheet(definitions)
   }
 
   private open(first?: ExportRow) {
-    if (!this.start) this.start = header(this.now, filterSummary(this.filters, first))
+    if (!this.start) this.start = header(this.now, filterSummary(this.filters, this.styles.statuses, first))
     this.sheet = new ZipDeflate(`xl/worksheets/sheet${++this.sheets}.xml`, { level: 1 })
     this.zip.add(this.sheet)
     this.sheet.push(strToU8(this.start))
@@ -217,7 +229,7 @@ export class Workbook {
         this.open()
         xml = ''
       }
-      xml += documentRow(doc, ++this.row)
+      xml += documentRow(doc, ++this.row, this.styles.statuses)
       if (xml.length >= 262144) {
         this.sheet.push(strToU8(xml))
         xml = ''
@@ -229,7 +241,7 @@ export class Workbook {
   finish(): Blob {
     if (!this.sheets) this.open()
     this.sheet.push(strToU8(footer(this.row)), true)
-    for (const [name, xml] of Object.entries(manifest(this.sheets))) {
+    for (const [name, xml] of Object.entries(manifest(this.sheets, this.styles.xml))) {
       const part = new ZipDeflate(name)
       this.zip.add(part)
       part.push(strToU8(xml), true)

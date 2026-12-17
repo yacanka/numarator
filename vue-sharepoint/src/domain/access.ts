@@ -1,7 +1,7 @@
 import type { CurrentUser, SharePointClient, SiteUser } from '../sharepoint/client.ts'
 import { SpError, type Row, type Store } from '../sharepoint/store.ts'
 import type { User, UserProfileUpdate } from '../types/index.ts'
-import { byKey, create, decode, encode, fail, groups, hash, lists, page, type Session } from './schema.ts'
+import { byKey, create, decode, encode, fail, groups, hash, lists, normalized, page, type Session } from './schema.ts'
 
 const grants: Record<string, string> = {
   'dashboard.view': 'Paneli görüntüle',
@@ -18,8 +18,8 @@ const grants: Record<string, string> = {
   'formats.edit': 'Format düzenle',
   'formats.delete': 'Format sil',
   'formats.activate': 'Format durumunu değiştir',
-  'categories.view': 'Kategorileri görüntüle',
-  'categories.manage': 'Kategorileri yönet',
+  'categories.view': 'Kategorileri ve belge durumlarını görüntüle',
+  'categories.manage': 'Kategorileri ve belge durumlarını yönet',
 }
 
 const requires: Record<string, string[]> = {
@@ -66,10 +66,6 @@ export async function seedAccess(db: Store): Promise<void> {
     { code: 'format_manager', name: 'Format yöneticisi', is_default: false, permissions: Object.keys(grants) },
   ], { Title: 'Rol kataloğu' })
   await syncRoles(db)
-}
-
-function normalized(name: string) {
-  return name.normalize('NFC').toLowerCase().replace(/\u0307/g, '').trim().replace(/\s+/g, ' ')
 }
 
 function validateCatalog(roles: Role[]) {

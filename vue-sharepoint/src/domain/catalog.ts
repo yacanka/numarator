@@ -18,7 +18,7 @@ export async function catalog(db:Store,snapshot:Row,includeDeleted=false) {
   const categories = new Map<string,Category>()
   for (const row of cats) {
     const c = visible<Category>(row,snapshot)
-    if (c && (includeDeleted || !c.deleted)) categories.set(c.id,c)
+    if (c && (includeDeleted || !c.deleted)) categories.set(c.id,{...c,format_count:0,document_count:0})
   }
   const formats = new Map<string,Format>()
   for (const row of rows) {
@@ -26,6 +26,10 @@ export async function catalog(db:Store,snapshot:Row,includeDeleted=false) {
     if (!f || (f.deleted && !includeDeleted)) continue
     const cat = f.category && categories.get(f.category)
     const category = cat && !cat.deleted ? cat : undefined
+    if (category && !f.deleted) {
+      category.format_count = (category.format_count??0)+1
+      category.document_count = (category.document_count??0)+(stats.value.formats[f.id]??0)
+    }
     formats.set(f.id,{...f,category:category?.id??null,category_name:category?.name,
       category_color:category?.color,total_generated:stats.value.formats[f.id]??0})
   }
@@ -73,24 +77,61 @@ export async function versions(s:Session,id:string) {
 function verifyRevision(current?:number,expected?:number) {
   if (expected!==undefined && current!==expected) fail('Kayıt değişti. Sayfayı yenileyin.',409)
 }
-export async function saveCategory(s:Session,id:string|undefined,input:Partial<Category>,remove=false) {
+function versionChange(next:Format,action:string,username:string) {
+  return change('FormatVersions',next.id+':'+next.revision,{
+    version:next.revision,created_at:next.updated_at,created_by:username,action,config:next,segments_config:next.segments_config,
+  },undefined,{NumFormat:next.id})
+}
+
+async function* moveFormats(s:Session,formats:Map<string,Format>,snap:Row,source:string,target:string|null,now:Date) {
+  for (const f of formats.values()) {
+    if (f.deleted || f.category!==source) continue
+    const row = await byKey(s.db,'Formats',f.id)
+    const current = visible<Format>(row,snap)
+    if (!row || !current || current.category!==source || current.revision!==f.revision) {
+      return fail('Bağlı format değişti. Sayfayı yenileyin.',409)
+    }
+    const next = {...current,category:target,updated_at:now.toISOString(),revision:(current.revision??0)+1}
+    yield change('Formats',f.id,next,row)
+    yield versionChange(next,'edit',s.user.username)
+  }
+}
+
+type CategoryInput = Partial<Category> & {
+  replacement?:string|null; expected_format_count?:number; expected_document_count?:number
+}
+export async function saveCategory(s:Session,id:string|undefined,input:CategoryInput,remove=false) {
   requireGrant(s.user,'categories.manage')
+  if (remove && !id) fail('Silinecek kategoriyi seçin.')
   const key = id || crypto.randomUUID()
   let result:Category|undefined
-  await transact(s,'category',{key,input,remove},async()=>{
-    const {categories,formats} = await catalog(s.db,await gate(s.db),true)
+  await transact(s,'category',{key,input,remove},async now=>{
+    const snap = await gate(s.db)
+    const {categories,formats} = await catalog(s.db,snap,true)
     const previous = categories.get(key)
     if (id && (!previous || previous.deleted)) fail('Kategori bulunamadı.',404)
     verifyRevision(previous?.revision,input.revision)
-    const {name,code,color,icon,order} = {name:'',code:'',color:'#1890ff',icon:'',order:0,...previous,...input}
-    if (!name.trim() || name.length>100 || !/^[A-Z0-9_]{1,50}$/.test(code) ||
-      !/^#[0-9a-f]{6}$/i.test(color) || !Number.isSafeInteger(order)) fail('Kategori alanlarını kontrol edin.')
+    const {name,code,color,icon,order} = {name:'',code:'',color:'#1890ff',icon:'',order:0,...previous,...(remove?{}:input)}
+    if (typeof name!=='string' || !name.trim() || name.length>100 || typeof code!=='string' || !/^[A-Z0-9_]{1,50}$/.test(code) ||
+      typeof icon!=='string' || typeof color!=='string' || !/^#[0-9a-f]{6}$/i.test(color) || !Number.isSafeInteger(order)) {
+      fail('Kategori alanlarını kontrol edin.')
+    }
     if ([...categories.values()].some(c=>c.id!==key && !c.deleted && (c.code===code || c.name===name.trim())))
       fail('Kategori adı veya kodu kullanılıyor.',409)
-    if (remove && [...formats.values()].some(f=>!f.deleted && f.category===key)) fail('Önce bağlı formatların kategorisini değiştirin.',409)
     result = {id:key,name:name.trim(),code,color,icon,order,deleted:remove,revision:(previous?.revision??0)+1}
     const row = previous ? await byKey(s.db,'Categories',key) : undefined
-    return {keys:[key],changes:[change('Categories',key,result,row)]}
+    const plan = {keys:[key],changes:[change('Categories',key,result,row)]}
+    if (!remove || !previous) return plan
+    const {replacement,expected_format_count,expected_document_count} = input
+    if ((expected_format_count!==undefined && expected_format_count!==previous.format_count) ||
+        (expected_document_count!==undefined && expected_document_count!==previous.document_count)) {
+      fail('Bağlı kayıt sayısı değişti. Listeyi yenileyin.',409)
+    }
+    if (replacement!==undefined && replacement!==null &&
+        (replacement===key || !categories.has(replacement) || categories.get(replacement)?.deleted)) fail('Geçersiz hedef kategori.')
+    if (!previous.format_count) return plan
+    if (replacement===undefined) return fail('Önce bağlı formatlar için bir hedef kategori seçin.',409)
+    return {...plan,transfer:moveFormats(s,formats,snap,key,replacement,now)}
   })
   return result
 }
@@ -131,9 +172,7 @@ export async function saveFormat(s:Session,action:Action,id?:string,input:Partia
     if (!Array.isArray(next.tags)||next.tags.some(t=>typeof t!=='string')) fail('Geçersiz etiketler.')
     validateFormat(next)
     const changes = [change('Formats',key,next,fresh?undefined:await byKey(s.db,'Formats',key))]
-    changes.push(change('FormatVersions',key+':'+next.revision,{
-      version:next.revision,created_at:timestamp,created_by:s.user.username,action,config:next,segments_config:next.segments_config,
-    },undefined,{NumFormat:key}))
+    changes.push(versionChange(next,action,s.user.username))
     return {changes,keys:[key]}
   })
   return action==='delete'?null:detail(s,key)

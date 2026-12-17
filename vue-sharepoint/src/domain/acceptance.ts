@@ -1,4 +1,4 @@
-import { byKey, create, encode, gateKey, lists } from './schema.ts'
+import { byKey, create, encode, gateKey, lists, schemaVersion } from './schema.ts'
 import { SpError, odataString, type Store } from '../sharepoint/store.ts'
 import type { Check } from '../sharepoint/provision.ts'
 
@@ -18,7 +18,7 @@ export type AcceptanceReport = {
 
 /** Check for both seed records without implicitly initializing a SharePoint list. */
 export async function hasBootstrap(db: Store): Promise<boolean> {
-  return (await byKey(db, 'Sequences', gateKey))?.NumSchema==='2' && !!await byKey(db, 'Roles', 'catalog')
+  return (await byKey(db, 'Sequences', gateKey))?.NumSchema===schemaVersion && !!await byKey(db, 'Roles', 'catalog')
 }
 
 async function expectConflict(action: () => Promise<unknown>, status: number) {

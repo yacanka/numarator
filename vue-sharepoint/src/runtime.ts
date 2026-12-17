@@ -1,7 +1,7 @@
 import { SharePointClient } from './sharepoint/client.ts'
 import { SpError, type Store } from './sharepoint/store.ts'
 import { resolveUser, seedAccess } from './domain/access.ts'
-import { initializeGate, type Session } from './domain/schema.ts'
+import { initializeGate, schemaVersion, type Session } from './domain/schema.ts'
 import { gate } from './domain/publication.ts'
 import { upgrade } from './domain/integrity.ts'
 export { checkIntegrity } from './domain/integrity.ts'
@@ -51,6 +51,6 @@ export function session():Promise<Session> {
 export async function connect(target:Store):Promise<Session> {
   if (!(target instanceof SharePointClient)) throw new SpError('Kullanıcı oturumu gerekli.')
   const identity = await target.currentUser()
-  if ((await gate(target)).NumSchema!=='2') throw new SpError('Lookup yükseltmesi gerekli. Sistem ekranını açın.',503)
+  if ((await gate(target)).NumSchema!==schemaVersion) throw new SpError('Liste yükseltmesi gerekli. Sistem ekranını açın.',503)
   return {db:target,user:await resolveUser(target,identity)}
 }

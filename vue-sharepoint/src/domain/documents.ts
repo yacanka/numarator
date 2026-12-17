@@ -4,7 +4,9 @@ import { odataString } from '../sharepoint/store.ts'
 import { renderNumber } from '../engine/index.ts'
 import { byKey, hash, fail, lists, requireGrant, type Session } from './schema.ts'
 import { change, consistent, gate, transact, visible, type Change } from './publication.ts'
-import { counts, addCount, counter } from './counters.ts'
+import { counts, addCount, counter, transferCount } from './counters.ts'
+import { lifecycle } from './statusDefinitions.ts'
+import { requireStatus } from './statuses.ts'
 import { catalog, requireFormat } from './catalog.ts'
 import { relations } from './relations.ts'
 
@@ -55,6 +57,7 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
     const snap = await gate(db)
     const [format,sequence,stats] = await Promise.all([
       byKey(db,'Formats',formatId),counter(db,snap,formatId,now),counts(db,snap),
+      requireStatus(db,snap,'active'),
     ])
     const f = visible<import('../types/index.ts').DocumentFormat & {deleted?:boolean}>(format,snap)
     if (!f || f.deleted || f.status!=='active') return fail('Yalnızca aktif formatlardan numara üretilebilir.',409)
@@ -99,24 +102,19 @@ export async function setStatus(s:Session,targets:Target[],status:Status,reason=
   requireGrant(s.user,status==='cancelled'?'numbers.cancel':'numbers.status')
   if (!Array.isArray(targets) || !targets.length || targets.length>100 ||
     new Set(targets.map(t=>documentId(t.id))).size!==targets.length) fail('1–100 farklı belge seçin.')
-  if (!['active','used','cancelled','expired'].includes(status) || typeof reason!=='string' || reason.length>500)
+  if (typeof reason!=='string' || reason.length>500)
     fail('Durumu ve açıklamayı kontrol edin.')
   const keys = await transact(s,'status',{targets,status,reason},async now=>{
     const snap = await gate(s.db)
-    const stats = await counts(s.db,snap)
+    const [stats] = await Promise.all([counts(s.db,snap),requireStatus(s.db,snap,status)])
     const changes:Change[] = []
     for (const target of targets) {
       const row = await s.db.get(lists.Documents,documentId(target.id))
       const doc = readDocument(row,snap)
       if (!doc || (allowed && !allowed.includes(doc.format))) return fail('Belge bulunamadı.',404)
       if (target.expected_status && target.expected_status!==doc.status) fail('Belge durumu değişti. Listeyi yenileyin.',409)
-      stats.value[doc.status]--
-      stats.value[status]++
-      changes.push(change('Documents',row.NumKey,{status,
-        cancelled_at:status==='cancelled'?now.toISOString():null,
-        cancellation_reason:status==='cancelled'?reason:'',
-        used_at:status==='used'?now.toISOString():null,
-      },row))
+      transferCount(stats.value,doc.status,status,1)
+      changes.push(change('Documents',row.NumKey,lifecycle(status,now,reason),row))
     }
     return {changes:[...changes,stats.save()],keys:changes.map(c=>c.key)}
   })

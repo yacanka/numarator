@@ -1,8 +1,10 @@
 import type { ListSpec, FieldSpec } from '../sharepoint/provision.ts'
 import { odataString, SpError, type Store, type Row } from '../sharepoint/store.ts'
 import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
+import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
 export const prefix = 'NUM_Test_'
+export const schemaVersion = '3'
 export const groups = {
   reader: prefix + 'Readers', writer: prefix + 'Operators', designer: prefix + 'Designers',
   uploader: prefix + 'Uploaders', downloader: prefix + 'Downloaders', admin: prefix + 'Admins',
@@ -10,6 +12,7 @@ export const groups = {
 export const names = [
   'Categories','Formats','FormatVersions','Sequences','Documents','Operations',
   'Attachments','Roles','Users','Integrations','AuditLogs','Settings','Profiles',
+  'DocumentStatuses','SavedLists',
 ] as const
 export type Table = typeof names[number]
 export const lists = Object.fromEntries(names.map(t => [t, prefix + t])) as Record<Table,string>
@@ -22,6 +25,7 @@ const link = (name:string,target:Table):FieldSpec => ({
 const projections:Partial<Record<Table,FieldSpec[]>> = {
   Sequences:[text('NumSchema'),indexed('NumFormat')],
   Categories:[indexed('NumCode'),text('NumName'),text('NumStatus')],
+  DocumentStatuses:[indexed('NumCode'),text('NumName'),text('NumStatus')],
   Formats:[indexed('NumCode'),text('NumName'),indexed('NumStatus'),indexed('NumCategory'),link('CategoryLookup','Categories')],
   FormatVersions:[link('FormatLookup','Formats'),text('NumVersion'),text('NumCode')],
   Documents:[link('FormatLookup','Formats'),indexed('NumDocumentNumber'),indexed('NumStatus'),
@@ -36,10 +40,11 @@ const acl: Record<Table, string[]> = {
   Documents:[groups.writer], Operations:[groups.writer,groups.designer],
   Sequences:[groups.writer,groups.designer], AuditLogs:[groups.writer,groups.designer,groups.uploader],
   Attachments:[groups.uploader], Users:[], Roles:[], Integrations:[], Settings:[], Profiles:[groups.reader],
+  DocumentStatuses:[groups.designer], SavedLists:[groups.designer],
 }
 export const schema: ListSpec[] = names.map(table => {
   const fields: FieldSpec[] = [{...indexed('NumKey',true),required:true},note('NumData')]
-  if (['Categories','Formats','FormatVersions','Sequences','Documents','Operations'].includes(table)) {
+  if (['Categories','Formats','FormatVersions','Sequences','Documents','Operations','DocumentStatuses'].includes(table)) {
     fields.push(note('NumNext'),indexed('NumPending'))
   }
   if (table === 'Documents') fields.push(indexed('NumNumber',true),indexed('NumFormat'),
@@ -48,12 +53,16 @@ export const schema: ListSpec[] = names.map(table => {
   if (table === 'Attachments') fields.push(indexed('NumDocument'))
   if (table === 'Operations') fields.push(indexed('NumState'))
   fields.push(...(projections[table]??[]))
-  const read = table === 'Attachments' ? [groups.downloader] :
+  const read = table === 'SavedLists' ? [] : table === 'Attachments' ? [groups.downloader] :
     table === 'AuditLogs' ? [] : [groups.reader]
-  return {title:lists[table],fields,read,write:[...acl[table],groups.admin],attachments:table === 'Attachments'}
+  return {title:lists[table],fields,read,write:[...acl[table],groups.admin],attachments:table === 'Attachments',
+    ownItems:table==='SavedLists'}
 })
 
 export function fail(message: string, status = 400): never { throw new SpError(message, status) }
+export function normalized(name: string) {
+  return name.normalize('NFC').toLowerCase().replace(/\u0307/g, '').trim().replace(/\s+/g, ' ')
+}
 export function requireGrant(user: {is_staff:boolean;permissions?:string[]}, grant:string) {
   if (!user.is_staff && !user.permissions?.includes(grant)) fail('Bu işlem için yetkiniz yok.',403)
 }
@@ -88,8 +97,17 @@ export function create(db:Store,table:Table,key:string,data:unknown,extra:Record
   return db.create(lists[table], {Title:key,NumKey:key,NumData:encode(data),...extra})
 }
 export const gateKey = 'publication'
+export async function seedStatuses(db:Store) {
+  for (const [order,item] of systemStatuses.entries()) {
+    if (await byKey(db,'DocumentStatuses',item.code)) continue
+    const def = {...item,order,revision:1,system:true,deleted:false}
+    await create(db,'DocumentStatuses',item.code,def,statusColumns(def))
+  }
+}
 export async function initializeGate(db:Store,ready=true) {
-  if (!await byKey(db,'Sequences',gateKey)) await create(db,'Sequences',gateKey,{revision:0},{NumSchema:ready?'2':null})
+  if (await byKey(db,'Sequences',gateKey)) return
+  if (ready) await seedStatuses(db)
+  await create(db,'Sequences',gateKey,{revision:0},{NumSchema:ready?schemaVersion:null})
 }
 
 export type Session = {

@@ -2,13 +2,15 @@ import { SpError, type Store, type Row } from '../sharepoint/store.ts'
 import { assertColumns, relations, type Relations } from './relations.ts'
 import { byKey, canonical, create, decode, encode, fail, gateKey, hash, lists, type Session } from './schema.ts'
 
-type Writable = 'Documents'|'Sequences'|'Formats'|'FormatVersions'|'Categories'
+type Writable = 'Documents'|'Sequences'|'Formats'|'FormatVersions'|'Categories'|'DocumentStatuses'
 export type Change = {
   table: Writable; key: string; value: unknown
   previous?: {Id:number;etag:string}
   fields?: Record<string,unknown>
 }
-export type Plan = {changes:Change[]; keys:string[]}
+export type Plan = {changes:Change[]; keys:string[]; transfer?:AsyncIterable<Change>}
+type Manifest = Omit<Plan,'transfer'> & {head?:string}
+type TransferPage = {previous?:string;changes:Change[];operation:string}
 type Intent = { actor:number; username:string; kind:string; digest:string; started:string; phase:'planning'|'staging'|'published' }
 type Receipt = Omit<Intent,'phase'> & {keys:string[]}
 
@@ -121,15 +123,86 @@ async function eachGroup<T>(values:T[],action:(c:T)=>Promise<void>) {
     for(const result of results) if (result.status==='rejected') throw result.reason
   }
 }
-function checkPlan(plan:Plan,intent:Intent) {
+function checkPlan(changes:Change[],intent:Intent,transfer=false) {
   const allowed:Record<string,string[]> = {
     issue:['Documents','Sequences'],status:['Documents','Sequences'],
     format:['Formats','FormatVersions','Sequences'],category:['Categories'],
+    definition:['DocumentStatuses','Sequences'],
   }
-  if(!plan.changes.length || plan.changes.some(c=>!allowed[intent.kind]?.includes(c.table)
+  const transfers:Record<string,string[]> = {category:['Formats','FormatVersions'],definition:['Documents']}
+  const tables = (transfer?transfers:allowed)[intent.kind]
+  if(!changes.length || changes.some(c=>!tables?.includes(c.table)
      || c.key===gateKey || Object.keys(c.fields??{}).some(k=>!['NumFormat','NumDate','NumNumber'].includes(k)))) {
     fail('Geçersiz işlem planı.',409)
   }
+}
+async function preflight(db:Store,changes:Change[],links:Relations) {
+  await eachGroup(changes,async c=>{
+    let row:Row|undefined
+    if (c.previous) {
+      row = await db.get(lists[c.table],c.previous.Id)
+      if (row.NumPending || row.etag!==c.previous.etag || row.NumKey!==c.key) fail('Kayıt değişti.',409)
+      await links.verify(c.table,row)
+    }
+    if (c.table==='Formats' || (!c.previous && c.table!=='FormatVersions'))
+      await links.columns(c.table,c.key,c.value)
+    if (payloadFor(c,row).length>63000) fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')
+  })
+}
+
+// The gate must fit a single Note field, even for transfers affecting every
+// document. Save bounded pages in Operations, addressed by a hash of their
+// contents and predecessor. Until the gate references them they are inert.
+async function prepareTransfer(db:Store,operation:string,intent:Intent,transfer:AsyncIterable<Change>,links:Relations) {
+  let head:string|undefined
+  async function storePage(changes:Change[]):Promise<void> {
+    const data = encode({operation,previous:head,changes})
+    if (data.length>63000) {
+      if (changes.length===1) fail('Aktarım kaydı alan sınırını aşıyor.')
+      const middle = Math.floor(changes.length/2)
+      await storePage(changes.slice(0,middle))
+      return storePage(changes.slice(middle))
+    }
+    checkPlan(changes,intent,true)
+    await preflight(db,changes,links)
+    head = 'transfer:' + await hash(data)
+    const saved = await db.create(lists.Operations,{Title:head,NumKey:head,NumData:data,NumState:'Transfer'})
+    if (saved.NumData!==data || saved.NumKey!==head) fail('Aktarım kaydı doğrulanamadı.',409)
+  }
+  let batch:Change[] = []
+  for await (const c of transfer) {
+    batch.push(c)
+    if (batch.length===100) {
+      await storePage(batch)
+      batch = []
+    }
+  }
+  if (batch.length) await storePage(batch)
+  return head
+}
+async function* pages(db:Store,operation:string,intent:Intent,plan:Manifest) {
+  yield plan.changes
+  let key = plan.head
+  while (key) {
+    const row = await byKey(db,'Operations',key)
+    if (row?.NumState!=='Transfer' || 'transfer:' + await hash(row.NumData) !== key) {
+      return fail('Aktarım parçası doğrulanamadı.',409)
+    }
+    const page = decode<TransferPage>(row.NumData)
+    if (page.operation!==operation) fail('Aktarım işlemi farklı.',409)
+    checkPlan(page.changes,intent,true)
+    yield page.changes
+    key = page.previous
+  }
+}
+async function compact(db:Store,key:string,c:Change,links:Relations) {
+  const row = await byKey(db,c.table,c.key)
+  const payload = payloadFor(c,row)
+  const columns = await links.columns(c.table,c.key,decode(payload))
+  if (row && !row.NumPending && row.NumData===payload) return assertColumns(row,columns)
+  if (!row || row.NumPending!==key || row.NumNext!==payload) fail('Yayımlanan kayıt değiştirildi.',409)
+  const saved = await db.update(lists[c.table],row,{...columns,NumData:row.NumNext,NumNext:null,NumPending:null})
+  assertColumns(saved,columns)
 }
 /** The gate is the only publication point. Compaction and receipt finalization
  * are restartable. Never try another number after an uncertain write. */
@@ -137,31 +210,29 @@ async function finish(db:Store,locked:Row):Promise<string[]> {
   let current = locked
   const intent = pending(current)!
   const key = current.NumPending
-  const plan = decode<Plan>(current.NumNext)
+  const plan = decode<Manifest>(current.NumNext)
   const links = relations(db)
-  checkPlan(plan,intent)
+  checkPlan(plan.changes,intent)
   let op = await byKey(db,'Operations',key)
   if (!op) op = await create(db,'Operations',key,{...intent,keys:plan.keys},{NumState:'Prepared'})
   if (decode(op.NumData).digest!==intent.digest) fail('İşlem özeti farklı.',409)
   if (intent.phase==='staging') {
-    // A version may reference the format created by this very plan.
-    for (const c of plan.changes.filter(c=>c.table==='Formats')) await stage(db,key,c,links)
-    await eachGroup(plan.changes.filter(c=>c.table!=='Formats'),c=>stage(db,key,c,links))
-    await eachGroup(plan.changes,async c=>{await verify(db,key,c,links)})
+    for await (const changes of pages(db,key,intent,plan)) {
+      // A version may reference the format created by this very plan.
+      await eachGroup(changes.filter(c=>c.table==='Formats'),c=>stage(db,key,c,links))
+      await eachGroup(changes.filter(c=>c.table!=='Formats'),c=>stage(db,key,c,links))
+    }
+    for await (const changes of pages(db,key,intent,plan)) {
+      await eachGroup(changes,async c=>{await verify(db,key,c,links)})
+    }
     current = await db.update(lists.Sequences,current,{
       NumData:encode({...intent,phase:'published',revision:version(current)+1}),
     })
   }
   if(current.NumPending!==key || pending(current)?.phase!=='published') fail('İşlem sürümü değişti.',409)
-  await eachGroup(plan.changes,async c=>{
-    const row = await byKey(db,c.table,c.key)
-    const payload = payloadFor(c,row)
-    const columns = await links.columns(c.table,c.key,decode(payload))
-    if (row && !row.NumPending && row.NumData===payload) return assertColumns(row,columns)
-    if (!row || row.NumPending!==key || row.NumNext!==payload) fail('Yayımlanan kayıt değiştirildi.',409)
-    const saved = await db.update(lists[c.table],row,{...columns,NumData:row.NumNext,NumNext:null,NumPending:null})
-    assertColumns(saved,columns)
-  })
+  for await (const changes of pages(db,key,intent,plan)) {
+    await eachGroup(changes,c=>compact(db,key,c,links))
+  }
   if (!await byKey(db,'AuditLogs',key)) {
     await create(db,'AuditLogs',key,{actor:intent.actor,kind:intent.kind,started:intent.started,count:plan.keys.length})
   }
@@ -192,24 +263,15 @@ export async function transact(session:Session,kind:string,request:unknown,
   const lock = await reserve(session,key,intent)
   if (Array.isArray(lock)) return lock
   if (lock.NumPending!==key || pending(lock)?.phase!=='planning') fail('İşlem kilidi değişti.',409)
-  let plan:Plan
   let encoded:string
   try {
-    plan = await prepare(db.now())
-    checkPlan(plan,intent)
+    const {changes,keys,transfer} = await prepare(db.now())
+    checkPlan(changes,intent)
     const links = relations(db)
-    await eachGroup(plan.changes,async c=>{
-      if (c.previous) {
-        const row = await db.get(lists[c.table],c.previous.Id)
-        if (row.etag!==c.previous.etag || row.NumKey!==c.key) fail('Kayıt değişti.',409)
-        await links.verify(c.table,row)
-      }
-      if (c.table==='Formats' || (!c.previous && c.table!=='FormatVersions'))
-        await links.columns(c.table,c.key,c.value)
-    })
-    encoded = encode(plan)
-    if (encoded.length>63000 || plan.changes.some(c=>encode(c.value).length>63000))
-      fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')
+    await preflight(db,changes,links)
+    const head = transfer ? await prepareTransfer(db,key,intent,transfer,links) : undefined
+    encoded = encode({changes,keys,head})
+    if (encoded.length>63000) fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')
   } catch(ex) {
     await db.update(lists.Sequences,lock,idle(version(lock)))
     throw ex

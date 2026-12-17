@@ -1,11 +1,12 @@
 import { type Row, type Store, SpError } from '../sharepoint/store.ts'
 import { checkRoles } from './access.ts'
-import { counts } from './counters.ts'
+import { counts, statusTotals } from './counters.ts'
 import { gate } from './publication.ts'
 import { assertColumns, attachmentColumns, relations } from './relations.ts'
-import { decode, fail, hash, lists, type Table } from './schema.ts'
+import { decode, fail, hash, lists, schemaVersion, seedStatuses, type Table } from './schema.ts'
+import { statusCatalog } from './statuses.ts'
 
-const tables: Table[] = ['Categories','Formats','FormatVersions','Sequences','Documents','Attachments']
+const tables: Table[] = ['Categories','DocumentStatuses','Formats','FormatVersions','Sequences','Documents','Attachments']
 
 // Keep memory bounded, even for installations above the list-view threshold.
 async function* windows(db:Store,table:Table) {
@@ -16,15 +17,21 @@ async function* windows(db:Store,table:Table) {
   }
 }
 
-async function inspect(db:Store,backfill:boolean) {
+async function inspect(db:Store,install:boolean) {
   const start = await gate(db)
   if (start.NumPending) fail('Önce bekleyen işlemi mevcut uygulama sürümünde tamamlayın.',409)
-  if (start.NumSchema && start.NumSchema!=='2') fail('Desteklenmeyen şema sürümü.',409)
+  const backfill = install && !start.NumSchema
+  if (start.NumSchema!==schemaVersion) {
+    if (!install || (start.NumSchema && start.NumSchema!=='2')) fail('Desteklenmeyen şema sürümü.',409)
+    await seedStatuses(db)
+  }
   await checkRoles(db)
   const links = relations(db)
   const totals = (await counts(db,start)).value
   const outstanding = {...totals.formats}
-  const statuses:Record<string,number> = {active:totals.active,cancelled:totals.cancelled,used:totals.used,expired:totals.expired}
+  const statuses = statusTotals(totals)
+  const definitions = await statusCatalog(db,start)
+  if (Object.keys(statuses).some(code=>!definitions.has(code))) fail('Durum tanımı eksik.',409)
   let checked = 0
   let updated = 0
 
@@ -80,14 +87,13 @@ async function inspect(db:Store,backfill:boolean) {
   if ([...Object.values(statuses),...Object.values(outstanding)].some(value=>value!==0))
     fail('Belge toplamları format veya durum sayaçlarıyla eşleşmiyor.',409)
   if ((await gate(db)).etag!==start.etag) fail('Denetim sırasında veri değişti. Yeniden deneyin.',409)
-  if (backfill) await db.update(lists.Sequences,start,{NumSchema:'2'})
+  if (install && start.NumSchema!==schemaVersion) await db.update(lists.Sequences,start,{NumSchema:schemaVersion})
   return {checked,updated}
 }
 
 export function checkIntegrity(db:Store) {
   return inspect(db,false)
 }
-export async function upgrade(db:Store) {
-  const current = await gate(db)
-  return inspect(db,!current.NumSchema)
+export function upgrade(db:Store) {
+  return inspect(db,true)
 }

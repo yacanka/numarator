@@ -7,6 +7,7 @@ import { consistent, gate, version } from './publication.ts'
 import { catalog } from './catalog.ts'
 import { total } from './counters.ts'
 import { readDocument } from './documents.ts'
+import { statusCatalog } from './statuses.ts'
 
 export type Filters = {
   format_id?:string; category?:string|number; status?:string; search?:string; generated_by?:number
@@ -105,8 +106,10 @@ export function history(s:Session,filters:Filters={},signal?:AbortSignal,allowed
 export async function report(s:Session,filters:Filters,signal:AbortSignal) {
   requireGrant(s.user,'documents.export')
   const snap = await gate(s.db)
-  const source = await catalog(s.db,snap)
-  const file = await exportWorkbook(scan(s,snap,source,filters,signal),filters,signal,s.db.now())
+  const [source,definitions] = await Promise.all([catalog(s.db,snap),statusCatalog(s.db,snap)])
+  const statuses = [...definitions.values()].map(({code,name,color})=>({code,name,color}))
+  const category = source.categories.get(String(filters.category))?.name ?? filters.category
+  const file = await exportWorkbook(scan(s,snap,source,filters,signal),{...filters,category},signal,s.db.now(),statuses)
   if (version(snap)!==version(await gate(s.db))) fail('Dışa aktarma sırasında veriler değişti. Raporu yenileyin.',409)
   return file
 }

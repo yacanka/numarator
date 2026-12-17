@@ -1,4 +1,4 @@
-import type { GeneratedDocument } from '../types/index.ts'
+import type { DocumentStatus, GeneratedDocument } from '../types/index.ts'
 
 export { validateAttachment } from './attachments.ts'
 
@@ -12,8 +12,9 @@ export type ExportRow = Pick<GeneratedDocument,
   sequence_value: number | string
 }
 
+export type ReportStatus = Pick<DocumentStatus, 'code' | 'name' | 'color'>
 export type WorkbookMessage =
-  | { type: 'start'; filters: Record<string, unknown>; now: Date }
+  | { type: 'start'; filters: Record<string, unknown>; now: Date; statuses?: ReportStatus[] }
   | { type: 'append'; rows: ExportRow[] }
   | { type: 'finish' }
 
@@ -45,6 +46,7 @@ export async function exportWorkbook(
   filters: Record<string, unknown>,
   signal: AbortSignal,
   now: Date,
+  statuses?: ReportStatus[],
 ): Promise<Blob> {
   signal.throwIfAborted()
   const worker = new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' })
@@ -75,7 +77,7 @@ export async function exportWorkbook(
   }
 
   async function write() {
-    await send({ type: 'start', filters: { ...filters }, now })
+    await send({ type: 'start', filters: { ...filters }, now, statuses })
     let batch: ExportRow[] = []
     for await (const row of rows) {
       signal.throwIfAborted()

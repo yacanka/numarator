@@ -1,4 +1,4 @@
-# Numaratör 1.2.2 · SharePoint Server 2019
+# Numaratör 1.3.0 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -16,12 +16,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v1.2.2.zip'
+$zip = 'Numarator_SP2019_v1.3.0.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.2.2'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.3.0'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -46,7 +46,12 @@ Numaratör sayfanın tamamını kaplar. Sayfada geri dönüş düğmesi veya kap
 
 **HTTP 200 ve uyarı.** Kurulum durduğunda uygulama durumu yeniden okur. Bir GET isteğinin 200 dönmesi eksik sütun veya izin bulunmasıyla uyumludur. Denetim sonucunun ilk satırındaki işlem adını ve ilgili POST yanıtını kontrol edin. Yazma sonucu belirsizse tekrar KUR çalıştırmadan önce **Yeniden denetle** ile durumu doğrulayın. Liste veya grupları silmeyin.
 
-**1.1.0 kurulu ve şema 2 hazırsa** uygulama dosyalarını ve eski betiği yedekleyin. Bekleyen işlemleri tamamlayıp açık sekmeleri kapatın. Yeni klasörü yukarıdaki aynı konuma yükleyin, eski betiği bu paketteki ile değiştirin ve sayfayı yayımlayın. Yeniden KUR gerekmez. Sistem durumunu, eski kayıtları ve Excel indirmeyi doğrulayın.
+### 1.1.x veya 1.2.x sürümünden şema 3'e geçiş
+
+1. Entegrasyonların yazmalarını durdurun. Önceki sürümde bekleyen işlemleri tamamlayın, eski sekmeleri kapatın. Listeleri, izinleri ve uygulama dosyalarını birlikte yedekleyin.
+2. Uygulamayı, istemci modülünü ve klasik sayfa betiğini aynı ZIP'ten güncelleyin. İlk kurulum hesabıyla `#/system` adresine girin ve **Yeniden denetle** seçeneğini kullanın.
+3. **KUR** yazarak kurulumu tamamlayın. Şema 3 için `NUM_Test_SavedLists` ve `NUM_Test_DocumentStatuses` listeleri ve dört sistem durumu oluşturulur. Kişisel listelerde okuma ve yazma yalnızca kendi öğelerine ayarlanır. Başarısız denetim varsa önce sebebini giderin. Kesintide aynı hesapla devam edin.
+4. **İlişkileri denetle** çalıştırın. İki ayrı kullanıcıyla kişisel listelerin ayrılığını, eski belge durumlarını ve Excel raporunu doğrulayın. Eski istemcileri çalıştırmayın. Geri dönüş gerekiyorsa listeleri ve uygulamayı aynı yedekten geri yükleyin.
 
 ### 1.0.x sürümünden şema yükseltmesi
 

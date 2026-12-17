@@ -5,7 +5,7 @@ let book: Workbook
 self.onmessage = ({ data }: MessageEvent<WorkbookMessage>) => {
   switch (data.type) {
     case 'start':
-      book = new Workbook(data.filters, data.now)
+      book = new Workbook(data.filters, data.now, undefined, data.statuses)
       break
     case 'append':
       book.append(data.rows)

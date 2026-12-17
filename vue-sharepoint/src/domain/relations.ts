@@ -1,5 +1,6 @@
 import type { Row, Store } from '../sharepoint/store.ts'
 import { byKey, decode, fail, lists, type Table } from './schema.ts'
+import { isStatusCode, statusColumns } from './statusDefinitions.ts'
 
 type Columns = Record<string,string|number|null>
 const label = (value:string) => value.slice(0,255).replace(/[\uD800-\uDBFF]$/,'')
@@ -32,6 +33,9 @@ export function relations(db:Store) {
   }
   async function columns(table:Table,key:string,data:any):Promise<Columns> {
     switch (table) {
+      case 'DocumentStatuses':
+        if (!isStatusCode(key) || data.code!==key) return fail('Durum kodu farklı · '+key,409)
+        return statusColumns(data)
       case 'Categories':
       case 'Formats': {
         if (data.id!==key) return fail('Kayıt anahtarı farklı · '+key,409)

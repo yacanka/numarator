@@ -33,6 +33,10 @@ function validateSelect({ key, options }: SegmentConfig['config']) {
   if (typeof key !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) || reserved.includes(key)) {
     throw new Error('Geçerli bir seçim anahtarı girin.')
   }
+  validateOptions(options)
+}
+
+export function validateOptions(options: unknown) {
   if (!Array.isArray(options) || !integer(options.length, 1, 100)) {
     throw new Error('1 ile 100 arasında seçenek ekleyin.')
   }

@@ -4,6 +4,10 @@ import { Worker as NodeWorker } from 'node:worker_threads'
 import { strFromU8, unzipSync } from 'fflate'
 import { exportWorkbook, type ExportRow, validateAttachment } from './index.ts'
 import { Workbook } from './workbook.ts'
+import { createDemo } from '../demo/seed.ts'
+import { report, history } from '../domain/queries.ts'
+import { saveStatus, statusList } from '../domain/statuses.ts'
+import { setStatus } from '../domain/documents.ts'
 
 const now = new Date('2026-03-01T21:00:00Z')
 const record: ExportRow = {
@@ -80,6 +84,24 @@ test('empty result creates a valid sheet with labels and an empty filter', async
   assert.match(sheet, /Format = original/)
   assert.match(sheet, /<autoFilter ref="A4:L4"/)
   assert.doesNotMatch(sheet, /<row r="5"/)
+})
+
+test('workbook and empty filter summaries use the published status names and colors', async () => {
+  const s = await createDemo()
+  const signal = new AbortController().signal
+  const [active] = await statusList(s)
+  await saveStatus(s, active.code, { ...active, name: 'Açık', color: '#654321' })
+  const custom = await saveStatus(s, undefined, { name: '=Özel & <değer>', color: '#123456' })
+  await setStatus(s, [(await history(s)).data[0]], custom.code)
+  const file = await unpack(await report(s, {}, signal))
+  const sheet = file('worksheets/sheet1')
+  assert.match(sheet, /Açık/)
+  assert.match(sheet, /=Özel &amp; &lt;değer&gt;/)
+  assert.doesNotMatch(sheet, /<f[ >]/)
+  assert.match(file('styles'), /FF123456/)
+  assert.match(file('styles'), /FF654321/)
+  const empty = await unpack(await report(s, {status: custom.code, search: 'MISSING'}, signal))
+  assert.match(empty('worksheets/sheet1'), /Durum = =Özel &amp; &lt;değer&gt;/)
 })
 
 test('rollover repeats the filter summary and header without dropping rows', async () => {

@@ -4,6 +4,8 @@ import { canonical, fail, hash, requireGrant, type Session } from '../domain/sch
 import { categoryList, detail, formatList, saveCategory, saveFormat, versions } from '../domain/catalog.ts'
 import { documentDetail, issue, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
 import { history, report, statistics } from '../domain/queries.ts'
+import { savedLists, saveList } from '../domain/savedLists.ts'
+import { statusList, saveStatus } from '../domain/statuses.ts'
 import { renderNumber, segmentTypes } from '../engine/index.ts'
 
 type Config = {params?:any;signal?:AbortSignal;responseType?:string;timeout?:number}
@@ -60,6 +62,12 @@ async function invoke<T>(method:string,path:string,input:any={},signal?:AbortSig
     switch(resource) {
       case 'formats': result = await formats(s,method,id,action,input); break
       case 'documents': result = await documents(s,id,action,input,signal); break
+      case 'saved-lists':
+        result = success(method==='get'?await savedLists(s):await saveList(s,id||undefined,input,method==='delete'))
+        break
+      case 'document-statuses':
+        result = success(method==='get'?await statusList(s):await saveStatus(s,id||undefined,input,method==='delete'))
+        break
       case 'categories':
         result = success(method==='get'?await categoryList(s):await saveCategory(s,id||undefined,input,method==='delete'))
         break
