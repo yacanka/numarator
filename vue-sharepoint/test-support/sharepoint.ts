@@ -52,6 +52,10 @@ export function server() {
     if (path === 'web') return reply({ EffectiveBasePermissions: { Low: '4294967295', High: '2147483647' } })
     if (path === 'web/currentuser') return reply({ Id: 1, LoginName: 'owner', Title: 'Site sahibi', PrincipalType: 1 })
     if (path === 'web/currentuser/groups') return rows([])
+    if (path === 'web/lists' && request.method === 'GET') {
+      const filter = searchParams.get('$filter')
+      return rows(tables.filter(t => filter === `Title eq '${t.meta.Title}'`).map(t => t.meta))
+    }
     if (path.startsWith('web/lists/getbytitle(')) {
       const table = tables.find(t => path === `web/lists/getbytitle('${t.meta.Title}')`)
       return table ? reply(table.meta) : new Response(null, { status: 404 })

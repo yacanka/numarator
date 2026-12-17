@@ -16,7 +16,7 @@ const categoryId = 'ab234567-89ab-cdef-0123-456789abcdef'
 const categories = 'NUM_Test_Categories'
 type Entity = Record<string, any>
 
-function site() {
+function site(missingListStatus = 404, discoveryFailure = 0) {
   const state = {
     owner: true, denyRole: false, failField: false, writes: [] as string[], gets: [] as string[],
     list: undefined as Entity | undefined, members: [] as number[], groups: [] as Entity[],
@@ -46,7 +46,18 @@ function site() {
       if (write) state.levels.push({ ...body, Id: 60 })
       return collection(state.levels)
     }
-    if (path.startsWith('web/sitegroups/getbyname')) return send(state.groups.find(g => path.includes(g.Title)))
+    if (!write && (path === 'web/sitegroups' || path === 'web/lists')) {
+      if (discoveryFailure) return new Response(null, { status: discoveryFailure })
+      const filter = new URL(String(url)).searchParams.get('$filter')
+      const title = filter?.match(/^Title eq '(NUM_Test_\w+)'$/)?.[1]
+      if (!title) return new Response(null, { status: 400 })
+      const rows = path === 'web/sitegroups' ? state.groups : [state.list, state.target.list]
+      return collection(rows.filter(row => row?.Title === title))
+    }
+    if (path.startsWith('web/sitegroups/getbyname')) {
+      const group = state.groups.find(g => path.includes(g.Title))
+      return group ? send(group) : new Response('Group cannot be found', { status: 500 })
+    }
     if (path === 'web/sitegroups' && write) {
       state.groups.push({ ...body, Id: state.groups.length + 4 })
       return send(body)
@@ -66,7 +77,8 @@ function site() {
         ListItemEntityTypeFullName: 'SP.Data.NUM_Test_FormatsListItem' }
       return send(table.list)
     }
-    if (path.startsWith('web/lists/getbytitle')) return send(table.list)
+    if (path.startsWith('web/lists/getbytitle')) return table.list ? send(table.list)
+      : new Response('List does not exist', { status: missingListStatus })
     if (path.endsWith('/breakroleinheritance(copyRoleAssignments=false,clearSubscopes=false)') && write) {
       table.assignments.set(1, 50)
       table.list!.HasUniqueRoleAssignments = true
@@ -101,6 +113,41 @@ function site() {
   })
   return { state, client }
 }
+
+test('fresh sites with missing group 500 and list 400 or 404 can install safely', async () => {
+  for (const status of [400,404]) {
+    const { client, state } = site(status)
+    const checks = await audit(client, schema)
+    assert.deepEqual(state.writes, [])
+    assert.ok(!state.gets.some(path => /\/(getbyname|getbytitle)\(/.test(path)))
+    assert.ok((await provision(client, schema, 'KUR')).every(check => check.ok))
+    assert.equal(state.writes[0], 'web/roledefinitions')
+    assert.equal(checks.filter(check => check.missing).length, 4)
+    assert.ok(checks.every(check => check.ok || check.missing))
+  }
+})
+
+test('collection errors never authorize creating missing objects', async () => {
+  for (const status of [400,403,404,500]) {
+    const { client, state } = site(404,status)
+    const checks = await audit(client, schema)
+    assert.deepEqual(checks.filter(check => check.missing).map(check => check.name), ['NUM_Test_AddEdit'])
+    assert.equal(checks.filter(check => !check.ok && check.message.includes('HTTP ' + status)).length, 3)
+    await assert.rejects(provision(client, schema, 'KUR'), { status })
+    await assert.rejects(provision(client, [{ ...schema[0], read: [], write: [] }], 'KUR'), { status })
+    assert.deepEqual(state.writes, [])
+  }
+})
+
+test('ambiguous group titles stop installation before the first write', async () => {
+  const { client, state } = site()
+  const group = { Title: schema[0].read[0], Description: marker, AllowMembersEditMembership: false, AutoAcceptRequestToJoinLeave: false }
+  state.groups = [{ ...group, Id: 4 }, { ...group, Id: 5 }]
+  const check = (await audit(client, schema)).find(check => check.name === group.Title)
+  assert.ok(check && !check.ok && !check.missing)
+  await assert.rejects(provision(client, schema, 'KUR'), /birden fazla/i)
+  assert.deepEqual(state.writes, [])
+})
 
 test('audit is read-only and installation requires valid scope, owner, confirmation and collision-free names', async () => {
   const { client, state } = site()

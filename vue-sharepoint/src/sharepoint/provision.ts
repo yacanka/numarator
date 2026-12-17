@@ -1,6 +1,6 @@
-import { checkName, groupInfo, guid, listInfo, marker } from './catalog.ts'
+import { checkName, findGroupInfo, findListInfo, guid, listInfo, marker } from './catalog.ts'
 import type { SharePointClient } from './client.ts'
-import { createMissingAccess, grant, missingRoles, optional, roles, type Access } from './permissions.ts'
+import { createMissingAccess, grant, missingRoles, roles, type Access } from './permissions.ts'
 import type { Entity, SharePointRest } from './rest.ts'
 import { SpError } from './store.ts'
 
@@ -23,7 +23,7 @@ export type ListSpec = {
   read: string[]
   write: string[]
 }
-export type Check = { name: string; ok: boolean; message: string }
+export type Check = { name: string; ok: boolean; missing?: boolean; message: string }
 type Info = Awaited<ReturnType<typeof listInfo>>
 type ListMap = Map<string, Info>
 
@@ -130,6 +130,10 @@ async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access:
   return { fields, grants }
 }
 
+function missing(name: string, message: string): Check {
+  return { name, ok: false, missing: true, message }
+}
+
 function failure(name: string, error: unknown): Check {
   return { name, ok: false, message: error instanceof SpError ? error.message : 'Kurulum denetimi tamamlanamadı.' }
 }
@@ -145,15 +149,20 @@ export async function audit(client: SharePointClient, lists: ListSpec[]): Promis
     checks.push({ name: 'Oturum', ok: account.isOwner, message: account.isOwner
       ? 'Site izinlerini yönetebilir.' : 'Tüm liste izinlerini denetlemek için site yöneticisi gerekli.' })
     access = { levels: await roles(rest), groups: new Map() }
-    const ok = !!access.levels.write
-    checks.push({ name: 'NUM_Test_AddEdit', ok, message: ok
-      ? 'Ekleme ve düzenleme izni doğrulandı.' : 'Silme yetkisi içermeyen özel yazma düzeyi eksik.' })
+    checks.push(access.levels.write
+      ? { name: 'NUM_Test_AddEdit', ok: true, message: 'Ekleme ve düzenleme izni doğrulandı.' }
+      : missing('NUM_Test_AddEdit', 'Silme yetkisi içermeyen özel yazma düzeyi eksik.'))
   } catch (error) {
     return [...checks, failure('Site izinleri', error)]
   }
   for (const name of names) {
     try {
-      access.groups.set(name, await groupInfo(rest, name))
+      const id = await findGroupInfo(rest, name)
+      if (id === undefined) {
+        checks.push(missing(name, 'Grup henüz oluşturulmamış.'))
+        continue
+      }
+      access.groups.set(name, id)
       checks.push({ name, ok: true, message: 'Grup ve üyelik ayarları doğrulandı.' })
     } catch (error) {
       checks.push(failure(name, error))
@@ -162,7 +171,9 @@ export async function audit(client: SharePointClient, lists: ListSpec[]): Promis
   const existing: ListMap = new Map()
   for (const { title } of lists) {
     try {
-      existing.set(title, await listInfo(rest, title))
+      const info = await findListInfo(rest, title)
+      if (info) existing.set(title, info)
+      else checks.push(missing(title, 'Liste henüz oluşturulmamış.'))
     } catch (error) {
       checks.push(failure(title, error))
     }
@@ -257,12 +268,12 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
   const access: Access = { levels: await roles(rest), groups: new Map() }
   // Resolve every name before the first mutation. A collision is never an invitation to adopt a list.
   for (const name of names) {
-    const id = await optional(() => groupInfo(rest, name))
+    const id = await findGroupInfo(rest, name)
     if (id) access.groups.set(name, id)
   }
   const existing = new Map<string, Info>()
   for (const { title } of lists) {
-    const info = await optional(() => listInfo(rest, title))
+    const info = await findListInfo(rest, title)
     if (info) existing.set(title, info)
   }
   client.clearSchema()

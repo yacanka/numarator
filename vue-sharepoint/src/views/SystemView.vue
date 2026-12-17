@@ -26,7 +26,9 @@ const report = ref<AcceptanceReport>()
 const snapshot = shallowRef<Row>()
 const intent = computed(() => snapshot.value && pending(snapshot.value))
 const canRecover = ref(false)
-const failed = computed(() => checks.value.filter(check => !check.ok).length)
+const missing = computed(() => checks.value.filter(check => check.missing).length)
+const failed = computed(() => checks.value.filter(check => !check.ok && !check.missing).length)
+const incomplete = computed(() => missing.value > 0 || failed.value > 0)
 const phases = { planning: 'Planlama', staging: 'Kayıtları hazırlama', published: 'Yayımlama sonrası tamamlama' }
 
 function live() {
@@ -72,7 +74,7 @@ async function health() {
     owner.value = (await db.currentUser()).isOwner
     if (owner.value) {
       checks.value = await audit(db, schema)
-      if (failed.value) return
+      if (incomplete.value) return
     }
     ready.value = true
     initialized.value = await hasBootstrap(db)
@@ -92,7 +94,7 @@ function install() {
     setupCode.value = ''
     ready.value = initialized.value = false
     checks.value = await provision(db, schema, confirmation)
-    if (failed.value) return
+    if (incomplete.value) return
     ready.value = true
     await bootstrap(db)
     initialized.value = await hasBootstrap(db)
@@ -172,16 +174,18 @@ onMounted(inspect)
       <p v-else>Denetim yalnızca oturumu, liste ayarlarını, izinleri ve başlangıç kayıtlarını okur.</p>
       <div class="actions">
         <n-button :disabled="!!busy" @click="inspect">Yeniden denetle</n-button>
-        <n-tag v-if="failed" type="warning">{{ failed }} denetim başarısız</n-tag>
+        <n-tag v-if="missing" type="warning">{{ missing }} kurulum öğesi eksik</n-tag>
+        <n-tag v-if="failed" type="error">{{ failed }} denetim başarısız</n-tag>
         <n-tag v-else-if="initialized || (demo && snapshot)" type="success">Hazır</n-tag>
         <n-tag v-else-if="ready && !busy" type="warning">Başlangıç kayıtları eksik</n-tag>
       </div>
       <p v-if="!demo && !owner && !busy && !error">Kurulum ve izin denetimi için site yöneticisi gerekli.</p>
-      <details v-if="checks.length" :open="!!failed" class="results">
+      <details v-if="checks.length" :open="incomplete" class="results">
         <summary>Denetim sonuçları ({{ checks.length }})</summary>
         <ul>
           <li v-for="check in checks" :key="check.name">
-            <n-text :type="check.ok ? 'success' : 'error'">{{ check.ok ? 'Geçti' : 'Uyarı' }}</n-text>
+            <n-text v-if="check.missing" type="warning">Eksik</n-text>
+            <n-text v-else :type="check.ok ? 'success' : 'error'">{{ check.ok ? 'Geçti' : 'Uyarı' }}</n-text>
             <strong>{{ check.name }}</strong>
             <span>{{ check.message }}</span>
           </li>

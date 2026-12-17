@@ -15,10 +15,20 @@ export function guid(value: string): string {
   return id
 }
 
-export async function listInfo(rest: SharePointRest, title: string, signal?: AbortSignal) {
-  const meta = await rest.get(`web/lists/getbytitle('${checkName(title)}')`
-    + '?$select=Id,Title,Description,BaseTemplate,ListItemEntityTypeFullName,EnableAttachments,HasUniqueRoleAssignments,ItemCount'
-    + (title === 'NUM_Test_Profiles' ? ',ReadSecurity,WriteSecurity' : ''), signal)
+// Only a successful empty collection proves absence. Direct lookups can fail with 400 or 500.
+async function findByTitle(rest: SharePointRest, collection: 'lists' | 'sitegroups', title: string, select: string,
+  signal?: AbortSignal): Promise<Entity | undefined> {
+  const rows = await rest.all(`web/${collection}?$select=${select}&$filter=Title%20eq%20'${checkName(title)}'`, 2, signal)
+  if (rows.length > 1) throw new SpError(`${title} adıyla birden fazla sonuç bulundu.`)
+  return rows[0]
+}
+
+function listSelect(title: string) {
+  return 'Id,Title,Description,BaseTemplate,ListItemEntityTypeFullName,EnableAttachments,HasUniqueRoleAssignments,ItemCount'
+    + (title === 'NUM_Test_Profiles' ? ',ReadSecurity,WriteSecurity' : '')
+}
+
+function verifyList(title: string, meta: Entity) {
   const suffix = typeof meta.Description === 'string' && meta.Description.startsWith(marker)
     ? meta.Description.slice(marker.length) : ''
   const installer = /^; installer=[1-9]\d*$/.test(suffix) ? checkId(Number(suffix.split('=')[1])) : undefined
@@ -28,12 +38,33 @@ export async function listInfo(rest: SharePointRest, title: string, signal?: Abo
   return { path: `web/lists(guid'${guid(meta.Id)}')`, installer, meta }
 }
 
-export async function groupInfo(rest: SharePointRest, title: string) {
-  const group = await rest.get(`web/sitegroups/getbyname('${checkName(title)}')?$select=Id,Title,Description,AllowMembersEditMembership,AutoAcceptRequestToJoinLeave`)
+export async function listInfo(rest: SharePointRest, title: string, signal?: AbortSignal) {
+  const meta = await rest.get(`web/lists/getbytitle('${checkName(title)}')?$select=${listSelect(title)}`, signal)
+  return verifyList(title, meta)
+}
+
+export async function findListInfo(rest: SharePointRest, title: string, signal?: AbortSignal) {
+  const meta = await findByTitle(rest, 'lists', title, listSelect(title), signal)
+  return meta && verifyList(title, meta)
+}
+
+const groupSelect = 'Id,Title,Description,AllowMembersEditMembership,AutoAcceptRequestToJoinLeave'
+
+function verifyGroup(title: string, group: Entity) {
   if (group.Title !== title || group.Description !== marker || group.AllowMembersEditMembership !== false
       || group.AutoAcceptRequestToJoinLeave !== false)
     throw new SpError('Grup adı, kurulum işareti veya üyelik güvenliği doğrulanamadı.')
   return checkId(group.Id)
+}
+
+export async function groupInfo(rest: SharePointRest, title: string) {
+  const group = await rest.get(`web/sitegroups/getbyname('${checkName(title)}')?$select=${groupSelect}`)
+  return verifyGroup(title, group)
+}
+
+export async function findGroupInfo(rest: SharePointRest, title: string) {
+  const group = await findByTitle(rest, 'sitegroups', title, groupSelect)
+  return group && verifyGroup(title, group)
 }
 
 export function listFields(rest: SharePointRest, path: string, signal?: AbortSignal) {
@@ -55,7 +86,12 @@ export type Table = Awaited<ReturnType<typeof loadTable>>
 
 /** Field titles may be localized. Use InternalName in the app and EntityPropertyName over REST. */
 export async function loadTable(rest: SharePointRest, title: string, signal?: AbortSignal) {
-  const { meta, path } = await listInfo(rest, title, signal)
+  // The publication gate is read before routing to setup, even on an empty site.
+  const info = title === 'NUM_Test_Sequences'
+    ? await findListInfo(rest, title, signal)
+    : await listInfo(rest, title, signal)
+  if (!info) throw new SpError('Sayaç listesi henüz kurulmadı. Sistem ekranını açın.', 404)
+  const { meta, path } = info
   if (meta.HasUniqueRoleAssignments !== true)
     throw new SpError('Liste izinleri ayrılmamış. Önce kurulumu denetleyin.')
   if (title === 'NUM_Test_Profiles' && (meta.ReadSecurity !== 2 || meta.WriteSecurity !== 2))

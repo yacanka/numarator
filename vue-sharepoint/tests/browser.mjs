@@ -5,7 +5,7 @@ import { build } from 'vite'
 import { chromium } from 'playwright'
 import { unzipSync, strFromU8 } from 'fflate'
 import { server } from '../test-support/sharepoint.ts'
-import { initializeGate } from '../src/domain/schema.ts'
+import { groups, initializeGate, schema } from '../src/domain/schema.ts'
 import { resolveUser, seedAccess } from '../src/domain/access.ts'
 import { saveFormat } from '../src/domain/catalog.ts'
 import { history } from '../src/domain/queries.ts'
@@ -38,6 +38,15 @@ try {
     const files = unzipSync(await readFile('package/Numarator_SP2019_v'+version+'.zip'))
     const {db,web:site,fetcher} = server()
     let denied = true
+    const freshSite = new Map([
+      ['web/roledefinitions',{results:[
+        {Id:20,RoleTypeKind:2,BasePermissions:{Low:'138612833',High:'176'}},
+        {Id:50,RoleTypeKind:5},
+      ]}],
+      ['web/associatedownergroup',{Id:3}],
+      ['web/sitegroups',{results:[]}],
+      ['web/lists',{results:[]}],
+    ])
     const remote = []
     const assets = []
     const apiCalls = []
@@ -65,6 +74,8 @@ try {
         apiCalls.push({url,headers:route.request().headers()})
         if (denied) return route.fulfill({status:403,contentType:'application/json',body:'{}'})
         const req = route.request()
+        const path = new URL(url).pathname.split('/_api/')[1]
+        if (req.method()==='GET' && freshSite.has(path)) return route.fulfill({json:{d:freshSite.get(path)}})
         const res = await fetcher(url,{method:req.method(),headers:req.headers(),body:req.postData()})
         return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()})
       }
@@ -92,6 +103,23 @@ try {
     const sdk = await page.evaluate(async url=>Object.keys(await import(url)),site+'/SiteAssets/Numarator/client/numarator.js')
     assert.deepEqual(sdk,['createNumarator'])
     console.log('Production ZIP loaded on HTTPS subsite. Denied REST requests cause no writes or demo fallback.')
+    denied=false
+    expectingDenial=false
+    await button('Yeniden denetle').click()
+    const missing = schema.length + Object.keys(groups).length + 1
+    await shown(missing+' kurulum öğesi eksik')
+    assert.equal(await page.getByText('Eksik',{exact:true}).count(),missing)
+    assert.equal(await page.getByText(/denetim başarısız/).count(),0)
+    assert.ok(await button('Kurulumu başlat').isDisabled())
+    assert.ok(remote.every(method=>method==='GET'))
+    const beforeLanding = apiCalls.length
+    await page.goto(classic+'?fresh=1#/')
+    await shown(missing+' kurulum öğesi eksik')
+    assert.ok(apiCalls.slice(beforeLanding).every(({url})=>!url.includes('/getbytitle(') && !url.includes('/getbyname(')),
+      'first visit must not address a missing list or group directly')
+    assert.ok(remote.every(method=>method==='GET'))
+    freshSite.clear()
+    console.log('Fresh site audit reports missing lists, groups and role without writes.')
     await seedAccess(db)
     await initializeGate(db)
     const s = {db,user:await resolveUser(db,await db.currentUser())}
@@ -102,8 +130,6 @@ try {
     })
     const integration = await registerIntegration(s,{name:'Deneme',all_formats:false,allowed_formats:[f.id],
       scopes:['numbers:read','numbers:generate'],expires_at:null})
-    denied=false
-    expectingDenial=false
     await page.goto(classic+'#/')
     await nav('Format Yönetimi')
     await shown('Kabul formatı')

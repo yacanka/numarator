@@ -5,15 +5,6 @@ import { SpError } from './store.ts'
 
 const roleName = 'NUM_Test_AddEdit'
 
-export async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await read()
-  } catch (error) {
-    if (error instanceof SpError && error.status === 404) return undefined
-    throw error
-  }
-}
-
 export async function roles(rest: SharePointRest) {
   const definitions = await rest.all('web/roledefinitions?$select=Id,Name,Description,RoleTypeKind,BasePermissions')
   const owners = await rest.get('web/associatedownergroup?$select=Id')
