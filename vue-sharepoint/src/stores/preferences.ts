@@ -1,6 +1,7 @@
 // src/stores/preferences.ts
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { applicationRoot } from '../host.ts'
 import type { InterfaceDensity, ThemePreference } from '@/types'
 
 const THEME_STORAGE_KEY = 'numarator_theme'
@@ -25,7 +26,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
 
   watch(theme, (nextTheme) => {
     localStorage.setItem(THEME_STORAGE_KEY, nextTheme)
-    const root = document.getElementById('numarator-app')
+    const root = applicationRoot()
     if (root) root.dataset.theme = nextTheme
   }, { immediate: true })
 

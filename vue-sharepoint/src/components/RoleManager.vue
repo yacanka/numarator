@@ -114,7 +114,7 @@ async function save() {
         <n-input v-model:value="name" :maxlength="80" placeholder="Örn. Belge sorumlusu" />
       </n-form-item>
       <n-text v-if="!readOnly" depth="3">Gerekli izinler otomatik seçilir. Bir izni kaldırdığınızda ona bağlı izinler de kaldırılır.</n-text>
-      <div v-if="editing && !readOnly"><n-text depth="3">Değişiklikler bu roldeki kullanıcıların SharePoint gruplarına da uygulanır.</n-text></div>
+      <div v-if="editing && !readOnly"><n-text depth="3">Değişiklikler bu roldeki kullanıcıların erişim gruplarına da uygulanır.</n-text></div>
       <div class="sections">
         <section v-for="section in sections" :key="section.title">
           <strong>{{ section.title }}</strong>
@@ -134,7 +134,7 @@ async function save() {
     <n-space v-if="removing" vertical size="large">
       <div><strong>{{ removing.name }}</strong> rolü kaldırılacak.</div>
       <template v-if="transfer">
-        <div>{{ removing.user_count }} kullanıcı seçilen role aktarılacak. SharePoint grupları güncellenecek.
+        <div>{{ removing.user_count }} kullanıcı seçilen role aktarılacak. Erişim grupları güncellenecek.
           <strong v-if="removing.is_default">Bu rol ayrıca varsayılan rol olacak.</strong>
         </div>
         <n-select v-model:value="replacement" placeholder="Hedef rol seçin" :options="targets" :disabled="saving" />

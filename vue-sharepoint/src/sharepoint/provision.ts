@@ -131,7 +131,7 @@ async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access:
 }
 
 function failure(name: string, error: unknown): Check {
-  return { name, ok: false, message: error instanceof SpError ? error.message : 'SharePoint denetimi tamamlanamadı.' }
+  return { name, ok: false, message: error instanceof SpError ? error.message : 'Kurulum denetimi tamamlanamadı.' }
 }
 
 /** Read-only. Does not refresh a digest, create objects or change existing permissions. */

@@ -3,7 +3,9 @@
 import { computed } from 'vue'
 import { NConfigProvider, NDialogProvider, NMessageProvider, darkTheme } from 'naive-ui'
 import { usePreferencesStore } from '@/stores/preferences'
+import { sharePointRoot } from '@/host'
 
+const shadow = sharePointRoot()
 const preferencesStore = usePreferencesStore()
 const activeTheme = computed(() => preferencesStore.isDarkTheme ? darkTheme : null)
 const themeOverrides = {
@@ -17,6 +19,8 @@ const themeOverrides = {
 
 <template>
   <n-config-provider
+    :style-mount-target="shadow"
+    :preflight-style-disabled="!!shadow"
     :theme="activeTheme"
     :theme-overrides="themeOverrides"
     :component-size="preferencesStore.componentSize"

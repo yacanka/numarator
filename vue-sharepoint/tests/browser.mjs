@@ -34,34 +34,60 @@ try {
     return {name:file.suggestedFilename(),bytes:await readFile(await file.path())}
   }
   if (process.argv.includes('--release')) {
-    const files = unzipSync(await readFile('package/Numarator_SP2019_v1.1.0.zip'))
+    const {version} = JSON.parse(await readFile('package.json','utf8'))
+    const files = unzipSync(await readFile('package/Numarator_SP2019_v'+version+'.zip'))
     const {db,web:site,fetcher} = server()
     let denied = true
     const remote = []
+    const assets = []
+    const apiCalls = []
+    const classic = site+'/SitePages/Test.aspx'
+    const dialog = page.getByRole('dialog',{name:'Numaratör',exact:true})
+    async function checkShell() {
+      assert.equal(await page.title(),'Numaratör')
+      assert.deepEqual(await dialog.boundingBox(),{x:0,y:0,...page.viewportSize()})
+      assert.ok(await dialog.evaluate(d=>d.matches(':modal')))
+      assert.doesNotMatch(await dialog.innerText(),/SharePoint|Numaratör’ü aç/i)
+      assert.ok(await page.locator('#ribbon').evaluate(ribbon=>{
+        ribbon.focus()
+        return document.activeElement!==ribbon && document.elementFromPoint(innerWidth-10,10)?.id==='numarator-host'
+      }),'the classic page must not intercept keyboard or pointer input')
+    }
     await page.route('**/*',async route=>{
       const url = route.request().url()
-      if (url===site+'/SitePages/Test.aspx') return route.fulfill({contentType:'text/html',body:
-        '<!doctype html><meta charset="utf-8"><script>window._spPageContextInfo={webAbsoluteUrl:"'+site+'"}</script>'+
-        strFromU8(files['ScriptEditor.html'])})
+      if (url.split('?')[0]===classic) return route.fulfill({contentType:'text/html',body:
+        '<!doctype html><meta charset="utf-8"><script>window._spPageContextInfo={webAbsoluteUrl:"'+site+'/"}</script>'+
+        '<style>button {color: red !important; min-width: 430px} #ribbon {position:fixed;right:0;z-index:2147483647}</style>'+
+        '<form><button id="ribbon" type="button">Düzenle</button><div style="transform:translateZ(0);overflow:hidden;height:80px">'+
+        strFromU8(files['ScriptEditor.html'])+'</div></form>'})
       if (url.startsWith(site+'/_api/')) {
         remote.push(route.request().method())
+        apiCalls.push({url,headers:route.request().headers()})
         if (denied) return route.fulfill({status:403,contentType:'application/json',body:'{}'})
         const req = route.request()
         const res = await fetcher(url,{method:req.method(),headers:req.headers(),body:req.postData()})
         return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()})
       }
-      const path = url.slice(site.length+1)
+      const path = url.slice(site.length+1).split('?')[0]
+      assets.push(path)
       if (!url.startsWith(site+'/SiteAssets/') || !files[path]) {
         errors.push('Unexpected URL '+url)
         return route.abort()
       }
       return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:Buffer.from(files[path])})
     })
-    await page.goto(site+'/SitePages/Test.aspx')
+    await page.goto(classic+'?x=1&awc=off#/system')
     await shown('Sistem durumu')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await checkShell()
+    assert.ok((await button('Uygulamaya dön').boundingBox()).width<250)
     await page.getByText(/HTTP 403 .*Erişim reddedildi/).waitFor()
+    assert.deepEqual(assets,['SiteAssets/Numarator/numarator.js'])
+    assert.deepEqual(files['Script-Editor.txt'],files['ScriptEditor.html'])
     assert.ok(remote.length>0)
     assert.ok(remote.every(method=>method==='GET'))
+    assert.ok(apiCalls.some(call=>call.url.startsWith(site+'/_api/web/currentuser?')))
     assert.equal(await page.getByText('Giden Evrak').count(),0)
     const sdk = await page.evaluate(async url=>Object.keys(await import(url)),site+'/SiteAssets/Numarator/client/numarator.js')
     assert.deepEqual(sdk,['createNumarator'])
@@ -78,12 +104,42 @@ try {
       scopes:['numbers:read','numbers:generate'],expires_at:null})
     denied=false
     expectingDenial=false
-    await page.goto(site+'/SitePages/Test.aspx#/')
+    await page.goto(classic+'#/')
     await nav('Format Yönetimi')
     await shown('Kabul formatı')
+    const previous = [assets.length,remote.length]
+    await page.keyboard.press('Escape')
+    await checkShell()
+    await shown('Kabul formatı')
+    assert.deepEqual([assets.length,remote.length],previous,'Escape must retain the same instance')
+    await button('Kullanıcı menüsü').click()
+    await shown('Profil')
+    await page.keyboard.press('Escape')
+    await page.getByText('Profil',{exact:true}).waitFor({state:'hidden'})
+    await dialog.waitFor()
+    await button('Kullanıcı menüsü').click()
+    await shown('Profil')
+    await page.getByText('Kabul formatı',{exact:true}).first().click()
+    await page.getByText('Profil',{exact:true}).waitFor({state:'hidden'})
+    await page.locator('.n-select').first().click()
+    await page.locator('.n-base-select-option').filter({hasText:'Aktif'}).click()
+    await shown('Kabul formatı')
+    await button('Oluştur').click()
+    await button('1 Numara Oluştur').waitFor()
+    await page.keyboard.press('Escape')
+    await button('1 Numara Oluştur').waitFor({state:'hidden'})
+    await dialog.waitFor()
+    await page.keyboard.press('Escape')
+    await checkShell()
     await button('Oluştur').click()
     await button('1 Numara Oluştur').click()
     await page.locator('.generated-item').filter({hasText:'K-00001'}).waitFor()
+    assert.ok(apiCalls.some(call=>call.url===site+'/_api/contextinfo'))
+    assert.ok(apiCalls.some(({headers})=>headers['x-http-method']==='MERGE' && headers['if-match'] && headers['x-requestdigest']))
+    await button('Belgelerde Göster').click()
+    await button('Excel indir').click()
+    const xlsx = unzipSync((await download('Raporu indir (.xlsx)')).bytes)
+    assert.ok(Object.entries(xlsx).some(([name,bytes])=>name.startsWith('xl/worksheets/') && strFromU8(bytes).includes('K-00001')))
     const replay = await page.evaluate(async ({site,id})=>{
       const {createNumarator} = await import(site+'/SiteAssets/Numarator/client/numarator.js')
       const api = createNumarator(site,id)
@@ -93,6 +149,19 @@ try {
     },{site,id:integration.id})
     assert.deepEqual(replay,['K-00002','K-00002',true])
     assert.equal((await history(s)).pagination.count,2)
+    await page.setViewportSize({width:390,height:844})
+    await page.goto(classic+'#/documents')
+    await page.locator('.document-card').first().waitFor()
+    assert.deepEqual(await dialog.boundingBox(),{x:0,y:0,...page.viewportSize()})
+    await button('Menüyü aç').click()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor()
+    await button('Menüyü aç').click()
+    await nav('Format Yönetimi')
+    await shown('Kabul formatı')
+    await page.keyboard.press('Escape')
+    await checkShell()
+    console.log('Full-page isolation, menus, nested Esc, mobile navigation and XLSX passed.')
     console.log('Production app and standalone client share one REST counter. Replay and validation passed.')
   } else {
     // An isolated in-memory bundle exercises relative imports and the worker.

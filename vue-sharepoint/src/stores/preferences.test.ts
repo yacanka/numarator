@@ -36,6 +36,7 @@ for (const scenario of cases) {
         setItem: (key: string, value: string) => storage.set(key, value),
       },
       document: { getElementById(id: string) {
+        if (id === 'numarator-host') return null
         assert.equal(id, 'numarator-app')
         return { dataset }
       } },

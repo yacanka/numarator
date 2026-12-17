@@ -87,7 +87,7 @@ async function save() {
       tab.value = 'users'
     }
     editor.value = false
-    message.success('Kullanıcı ve SharePoint grup üyelikleri güncellendi.')
+    message.success('Kullanıcı ve erişim grubu üyelikleri güncellendi.')
     await load(account ? page.value : 1)
   } catch (error: any) {
     message.error(error.response?.data?.error?.message || 'İşlem tamamlanamadı. Listeyi yenileyin.')
@@ -108,7 +108,7 @@ async function save() {
     <n-space align="center" justify="space-between">
       <div>
         <h1>Kullanıcılar</h1>
-        <n-text depth="3">Windows hesaplarının uygulama rollerini ve SharePoint grup üyeliklerini yönetin.</n-text>
+        <n-text depth="3">Windows hesaplarının uygulama rollerini ve erişim grubu üyeliklerini yönetin.</n-text>
       </div>
       <n-button v-if="canManage" type="primary" :disabled="saving || loading || !!failure || !catalog.roles.length"
         @click="open()">Kullanıcı ekle</n-button>
@@ -161,7 +161,7 @@ async function save() {
   <n-modal v-model:show="editor" preset="card" :title="editing ? 'Kullanıcıyı düzenle' : 'Kullanıcı ekle'"
     :style="{ width: 'min(470px, calc(100vw - 32px))' }" :mask-closable="false" :closable="!saving" :close-on-esc="!saving">
     <n-form :disabled="saving" @submit.prevent="save">
-      <n-form-item label="Windows veya SharePoint hesabı">
+      <n-form-item label="Kurumsal hesap">
         <n-input v-model:value="login" placeholder="ETKİALANI\kullanıcı" :maxlength="255" :disabled="!!editing" />
       </n-form-item>
       <n-form-item label="Rol"><n-select v-model:value="role" :options="roleOptions" /></n-form-item>

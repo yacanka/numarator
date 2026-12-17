@@ -1,4 +1,4 @@
-# Numaratör 1.1.0 · SharePoint Server 2019
+# Numaratör 1.2.0 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -16,25 +16,33 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v1.1.0.zip'
+$zip = 'Numarator_SP2019_v1.2.0.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.1.0'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.2.0'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
 
 ## Klasik sayfaya ekleme
 
-1. Arşivdeki `SiteAssets/Numarator/` klasörünü alt klasörleriyle birlikte hedef sitenin `SiteAssets` kitaplığında aynı yola yükleyin. Örneğin hedef sitenin yolu `/sites/arsiv` ise dosyalar `/sites/arsiv/SiteAssets/Numarator/` altında olmalıdır. Uygulama, alt modülleri ve Excel raporunu oluşturan Web Worker dosyasını göreli yollardan yükler. Dosya adlarını, içeriklerini ve klasör yapısını koruyun.
-2. Kitaplıkta teslim veya onay süreci varsa tamamlayın. Okuma yetkili bir hesapla `assets/` altındaki CSS ve JavaScript dosyalarının erişilebilir olduğunu doğrulayın. `client/numarator.js` diğer uygulamalara yönelik ayrı istemcidir. Sayfa yükleyicisi bu dosyayı otomatik çalıştırmaz.
+1. Arşivdeki `SiteAssets/Numarator/` klasörünü alt klasörleriyle birlikte hedef sitenin `SiteAssets` kitaplığına yükleyin. Örneğin hedef sitenin yolu `/sites/arsiv` ise uygulama dosyası `/sites/arsiv/SiteAssets/Numarator/numarator.js` olmalıdır. Sürüm klasörü eklemeyin.
+2. Kitaplıkta teslim veya onay süreci varsa tamamlayın. Okuma yetkili bir hesapla `numarator.js` ve Excel raporları için `assets/` altındaki Worker dosyasına erişimi doğrulayın. `client/numarator.js` diğer uygulamalara yönelik ayrı istemcidir.
 3. Aynı sitede Numaratör için bir klasik sayfa açın veya oluşturun. Sayfayı düzenleyin, **Betik Düzenleyicisi** web bölümünü bir kez ekleyin ve **Kod parçasını düzenle** seçeneğini açın.
-4. ZIP kökündeki `ScriptEditor.html` dosyasını UTF-8 metin olarak açın. İçeriğinin tamamını yapıştırıp kaydedin. Sayfanın teslim veya yayımlama işlemlerini tamamlayın. Kullanıcıları bu sayfaya yönlendirin. `index.html` dosyasını doğrudan açmak SharePoint sayfa bağlamını sağlamaz.
+4. ZIP kökündeki `Script-Editor.txt` dosyasını UTF-8 metin olarak açın. İçeriğinin tamamını yapıştırıp kaydedin. `ScriptEditor.html` aynı kodu içerir. Sayfaya yalnızca birini ekleyin. Sayfanın teslim veya yayımlama işlemlerini tamamlayın. Kullanıcıları bu sayfaya yönlendirin. `index.html` dosyasını doğrudan açmak SharePoint sayfa bağlamını sağlamaz.
 5. Sayfayı yenileyin. Yükleyici adresi `window._spPageContextInfo.webAbsoluteUrl` değerinden alır ve sayfayla aynı protokol, sunucu adı ve bağlantı noktasını gerektirir. Hedef adres HTTPS olmalıdır. Sayfanın URL'sine `#/system` ekleyerek **Sistem durumu** ekranını açın.
 
+## Tam sayfa ve yönetici erişimi
+
+Numaratör sayfanın tamamını kaplar. Sayfada geri dönüş düğmesi veya kapatma kısayolu bulunmaz. Esc yalnızca iç menü ve pencereleri kapatır. Tarayıcının adres çubuğu ve yetki denetimleri korunur. Sayfayı güncellemek için site yöneticisi sayfa kitaplığından düzenleme moduna girer. Betik, klasik düzenleme alanları etkin olduğunda uygulamayı başlatmaz. İlk dağıtımdan önce ayrı bir deneme sayfasında düzenleme ve sürüm geri yükleme yolunu doğrulayın.
+
 ## Mevcut kurulumu güncelleme
+
+**1.1.0 kurulu ve şema 2 hazırsa** uygulama dosyalarını ve eski betiği yedekleyin. Bekleyen işlemleri tamamlayıp açık sekmeleri kapatın. Yeni klasörü yukarıdaki aynı konuma yükleyin, eski betiği bu paketteki ile değiştirin ve sayfayı yayımlayın. Yeniden KUR gerekmez. Sistem durumunu, eski kayıtları ve Excel indirmeyi doğrulayın.
+
+### 1.0.x sürümünden şema yükseltmesi
 
 1. **1.0.x sürümünden geçerken** önce mevcut uygulamada bekleyen üretim ve rol eşitleme işlemlerini tamamlayın. Listeleri, izinleri, eski betiği ve uygulama klasörünü yedekleyin. Yükseltmeyi önce test kopyasında deneyin. Büyük listelerde indeks veya Lookup eklenmesi çiftlik eşiklerine takılırsa SharePoint yöneticisiyle bakım zamanı planlayın.
 2. Eski sekmeleri kapatın ve entegrasyonlar dahil bütün yazmaları durdurun. Yeni dosyaları doğrudan `SiteAssets/Numarator/` içine yükleyin. Aynı ZIP'in `ScriptEditor.html` içeriğini kullanın. İstemci adresi `SiteAssets/Numarator/client/numarator.js` olmalıdır.
@@ -55,7 +63,7 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 | Belirti | Kontrol |
 | --- | --- |
 | Site bilgisi veya HTTPS hatası | Hedef siteye ait klasik sayfayı doğrudan HTTPS ile açın. Sayfa bağlamındaki web adresini kontrol edin. |
-| Uygulama yüklenemedi | Tarayıcı ağ panelinde CSS ve JS isteklerinin doğru sürüme gittiğini, dosya yerine oturum açma HTML'i dönmediğini, MIME türlerini ve okuma izinlerini kontrol edin. Giriş modülünün ve CSS dosyalarının bütünlük özetleri betik parçasıyla eşleşmelidir. |
+| Uygulama yüklenemedi | Tarayıcı ağ panelinde `numarator.js` isteğinin doğru siteye gittiğini, dosya yerine oturum açma HTML'i dönmediğini, MIME türünü ve okuma izinlerini kontrol edin. Gömülü stilleri de içeren modülün bütünlük özeti betik parçasıyla eşleşmelidir. |
 | Excel indirilemiyor | `assets/` altındaki Web Worker dosyasının erişimini ve sayfa ilkesinin bu dosyayı yüklemeye izin verdiğini doğrulayın. |
 | Yazma yanıtı alınamadı | Yeni bir numara istemeden önce **Sistem durumu → İşlem kurtarma** bölümünü inceleyin. Başka sekmede süren işlem olmadığını doğrulayın. İşlemi başlatan kişi veya site sahibi **KURTAR** ile kaydedilmemiş planı iptal edebilir ya da hazırlanmış işlemi tamamlayabilir. |
 | Ek yükleme kesildi | Önce ek listesini yenileyin. Kayıt görünmüyorsa aynı hesapla aynı belgeye aynı dosyayı seçin. İstemci, bekleyen kaydın adını ve SHA-256 özetini doğrulayarak tamamlamayı dener. |

@@ -5,6 +5,12 @@
   gap: 12px;
 }
 #numarator-app .filter-row > * { max-width: 100%; min-width: 0; }
+
+/* Teleported menus must sit above the fixed application, including in a transformed Web Part. */
+#numarator-overlays {
+  position: relative;
+  z-index: 2000;
+}
 @media (max-width: 800px) {
   #numarator-app .filter-row > * { flex: 1 1 100%; }
 }

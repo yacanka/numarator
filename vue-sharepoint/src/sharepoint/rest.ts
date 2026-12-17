@@ -5,15 +5,15 @@ export type Entity = Record<string, any>
 const verbose = 'application/json;odata=verbose'
 const hints: Record<number, string> = {
   400: 'Alanları, benzersiz değerleri ve sorguyu kontrol edin.',
-  401: 'SharePoint oturumu doğrulanamadı.',
+  401: 'Kullanıcı oturumu doğrulanamadı.',
   403: 'Erişim reddedildi. İzinleri ve oturumu kontrol edin.',
   404: 'Site, liste veya kayıt bulunamadı.',
   409: 'Başka bir değişiklikle veya benzersiz bir değerle çakışma var.',
   412: 'Kayıt değişti. Son sürümü inceleyin.',
   413: 'Gönderilen veri çok büyük.',
   429: 'İstek sınırına ulaşıldı. Daha sonra yeniden deneyin.',
-  500: 'SharePoint işlemi tamamlayamadı. Liste eşiğini ve sütunları kontrol edin.',
-  503: 'SharePoint geçici olarak kullanılamıyor.',
+  500: 'Sunucu işlemi tamamlayamadı. Liste eşiğini ve sütunları kontrol edin.',
+  503: 'Sunucu geçici olarak kullanılamıyor.',
 }
 
 export function uncertain(message: string, status = 0) {
@@ -22,7 +22,7 @@ export function uncertain(message: string, status = 0) {
 
 export function checkId(id: unknown): number {
   if (typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id > 2147483647)
-    throw new SpError('Geçerli bir SharePoint kimliği gerekiyor.')
+    throw new SpError('Geçerli bir kayıt kimliği gerekiyor.')
   return id
 }
 
@@ -38,11 +38,11 @@ function apiRoot(webUrl: string): string {
   try {
     url = new URL(webUrl, origin)
   } catch {
-    throw new SpError('SharePoint site adresi geçersiz.')
+    throw new SpError('Sunucu adresi geçersiz.')
   }
   if (!webUrl.trim() || url.protocol !== 'https:' || (origin && url.origin !== origin)
       || url.username || url.password || url.search || url.hash || /[\\?#]/.test(webUrl))
-    throw new SpError('Aynı kaynaktaki SharePoint site adresini kullanın.')
+    throw new SpError('Aynı kaynaktaki sunucu adresini kullanın.')
   return url.href.replace(/\/+$/, '') + '/_api/'
 }
 
@@ -85,7 +85,7 @@ export class SharePointRest {
   }
 
   now(): Date {
-    if (this.offset === undefined) throw new SpError('SharePoint sunucu saati doğrulanamadı. HTTP Date başlığını denetleyin.')
+    if (this.offset === undefined) throw new SpError('Geçerli sunucu saati doğrulanamadı. HTTP Date başlığını denetleyin.')
     return new Date(Date.now() + this.offset)
   }
 
@@ -93,7 +93,7 @@ export class SharePointRest {
     const { signal, method = 'GET', body } = options
     const writing = method === 'POST' && path !== 'contextinfo'
     const url = new URL(this.root + path)
-    if (!url.href.startsWith(this.root)) throw new SpError('Geçersiz SharePoint yolu.')
+    if (!url.href.startsWith(this.root)) throw new SpError('Geçersiz sunucu yolu.')
     signal?.throwIfAborted()
     const controller = new AbortController()
     const cancel = () => controller.abort()
@@ -124,9 +124,9 @@ export class SharePointRest {
       return await decode(response)
     } catch (error) {
       if (error instanceof SpError) throw error
-      if (writing) throw uncertain('SharePoint yanıtı alınamadı.')
+      if (writing) throw uncertain('Sunucu yanıtı alınamadı.')
       signal?.throwIfAborted()
-      throw new SpError('SharePoint yanıtı okunamadı. Bağlantıyı ve oturumu kontrol edin.')
+      throw new SpError('Sunucu yanıtı okunamadı. Bağlantıyı ve oturumu kontrol edin.')
     } finally {
       clearTimeout(timeout)
       signal?.removeEventListener('abort', cancel)
@@ -157,7 +157,7 @@ export class SharePointRest {
       const limit = Math.min((top ?? Infinity) - result.length, 500)
       const page = await this.get(`${path}${separator}$top=${limit}${token}`, signal)
       if (!Array.isArray(page.results) || !page.results.every(isEntity))
-        throw new SpError('SharePoint kayıt dizisi bekleniyordu.')
+        throw new SpError('Sunucudan kayıt dizisi bekleniyordu.')
       // Some collection endpoints ignore $top. Never discard rows between pages.
       for (const row of page.results) {
         result.push(row)
@@ -177,7 +177,7 @@ export class SharePointRest {
       const info = data.GetContextWebInformation
       const value = info?.FormDigestValue
       if (typeof value !== 'string' || !value.trim() || /[\r\n]/.test(value))
-        throw new SpError('SharePoint form digest alınamadı.')
+        throw new SpError('Form doğrulama anahtarı alınamadı.')
       const lifetime = Number(info.FormDigestTimeoutSeconds)
       if (Number.isFinite(lifetime) && lifetime > 60)
         this.digest = { value, expires: Date.now() + (lifetime - 60) * 1000 }

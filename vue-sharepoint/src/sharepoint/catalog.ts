@@ -11,7 +11,7 @@ export function checkName(name: string) {
 export function guid(value: string): string {
   const id = String(value).replace(/^\{(.+)\}$/, '$1')
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id))
-    throw new SpError('SharePoint liste kimliği doğrulanamadı.')
+    throw new SpError('Liste kimliği doğrulanamadı.')
   return id
 }
 

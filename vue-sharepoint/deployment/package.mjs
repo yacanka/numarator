@@ -3,9 +3,11 @@ import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { strFromU8, strToU8, zipSync } from 'fflate'
+import { launchNumarator } from './launcher.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+const sri = bytes => 'sha384-' + createHash('sha384').update(bytes).digest('base64')
 
 // Vite emits relative URLs because the SharePoint web can be a subsite.
 // Pick only entry tags, never modulepreload links or the separate client.
@@ -28,70 +30,37 @@ function entryAssets(dist) {
     }
     const path = url.slice(2)
     if (!dist[path]?.length) throw new Error('Vite giriş dosyası eksik.')
-    const integrity = 'sha384-' + createHash('sha384').update(dist[path]).digest('base64')
-    return { path, integrity }
+    return { path, integrity: sri(dist[path]) }
   }
 }
 
 function fragment(prefix, { styles, main }) {
-  return `<div id="numarator-app"><span role="status">Numaratör yükleniyor…</span></div>
+  const args = [prefix, styles, main].map(value => JSON.stringify(value)).join(', ')
+  return `<div id="numarator-host"></div>
 <script>
-(function () {
-  'use strict'
-  const root = document.getElementById('numarator-app')
-  if (!root || root.dataset.numaratorLoader) return
-  root.dataset.numaratorLoader = 'started'
-
-  function fail(message) {
-    root.setAttribute('role', 'alert')
-    root.textContent = message
-  }
-
-  const context = window._spPageContextInfo
-  const raw = context && context.webAbsoluteUrl
-  if (typeof raw !== 'string' || !raw.trim()) {
-    fail('SharePoint site bilgisi bulunamadı. Klasik site sayfasını açın.')
-    return
-  }
-
-  let web
-  try {
-    const site = new URL(raw)
-    if (site.protocol !== 'https:' || site.origin !== window.location.origin ||
-        site.username || site.password || /[?#\\\\]/.test(raw)) throw new Error()
-    web = site.href.replace(/\\/+$/, '')
-  } catch {
-    fail('SharePoint site adresi sayfayla aynı kaynaktan ve HTTPS üzerinden olmalı.')
-    return
-  }
-
-  root.dataset.webUrl = web
-  const base = web + '/${prefix}/'
-  function load(asset, isStyle) {
-    return new Promise((resolve, reject) => {
-      const element = document.createElement(isStyle ? 'link' : 'script')
-      element.integrity = asset.integrity
-      element.onload = resolve
-      element.onerror = reject
-      if (isStyle) {
-        element.rel = 'stylesheet'
-        element.href = base + asset.path
-      } else {
-        element.type = 'module'
-        element.src = base + asset.path
-      }
-      document.head.appendChild(element)
-    })
-  }
-
-  const styles = ${JSON.stringify(styles)}
-  const main = ${JSON.stringify(main)}
-  Promise.all(styles.map(style => load(style, true)))
-    .then(() => load(main, false))
-    .catch(() => fail('Numaratör yüklenemedi. SiteAssets dosyalarını, sürümü ve okuma izinlerini doğrulayın.'))
-})()
+;(${launchNumarator.toString()})(${args})
 </script>
 `
+}
+
+// Inline scoped Vue styles into the fixed-name production entry. The original
+// stylesheet remains available to dist/index.html outside the classic page.
+function prepareEntry(dist) {
+  const entry = entryAssets(dist)
+  const path = entry.main.path
+  if (path !== 'numarator.js') return entry
+  const css = entry.styles.map(style => strFromU8(dist[style.path])).join('\n')
+  const inject = `{
+  const shadow = document.getElementById('numarator-host')?.shadowRoot
+  if (shadow) {
+    const style = document.createElement('style')
+    style.textContent = ${JSON.stringify(css)}
+    shadow.appendChild(style)
+  }
+}\n`
+  const bytes = strToU8(inject + strFromU8(dist[path]))
+  dist[path] = bytes
+  return { styles: [], main: { path: path + '?v=' + sha256(bytes).slice(0,16), integrity: sri(bytes) } }
 }
 
 /** Package already-built bytes, with stable entry ordering and timestamps. */
@@ -102,12 +71,15 @@ export function buildArchive({ version, dist, readme, guide, examples = {} }) {
   }
   if (!readme?.length || !guide?.length) throw new Error('Kurulum belgeleri eksik.')
   const prefix = 'SiteAssets/Numarator'
+  const distribution = { ...dist }
+  const snippet = strToU8(fragment(prefix, prepareEntry(distribution)))
   const files = {
-    'ScriptEditor.html': strToU8(fragment(prefix, entryAssets(dist))),
+    'ScriptEditor.html': snippet,
+    'Script-Editor.txt': snippet,
     'README.md': readme,
     'KURULUM.md': guide,
   }
-  for (const [directory, source] of [[prefix, dist], ['examples', examples]]) {
+  for (const [directory, source] of [[prefix, distribution], ['examples', examples]]) {
     for (const [name, data] of Object.entries(source)) {
       if (name.split('/').some(part => !part || part.startsWith('.') || /[\\:\x00-\x1f]/.test(part))) {
         throw new Error('Geçersiz paket yolu.')

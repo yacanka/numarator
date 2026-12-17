@@ -20,7 +20,13 @@ npm audit
 
 Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
 
-`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.1.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.2.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+
+## Tam sayfa çalışma
+
+Klasik sayfada `ScriptEditor.html` veya aynı içeriğe sahip `Script-Editor.txt` kullanılır. Yükleyici HTTPS site adresini doğrular, ardından tek uygulama modülünü bütünlük kontrolüyle yükler. Paketleme sırasında Vue stilleri modüle gömülür. Excel çalışanı yalnızca rapor istendiğinde yüklenir. `client/numarator.js` ayrı entegrasyon istemcisidir.
+
+Yerel `dialog.showModal()` uygulamayı sayfanın üst katmanında açar. Shadow DOM, sayfanın stilleriyle uygulamanın stillerini ayırır. Vue pencere ve menüleri aynı katmana taşır. Naive UI olaylarını bu katmanda dinlemek için `evtd` uyarlaması kullanılır. Esc iç pencereleri kapatabilir, ana ekranı kapatmaz. Bu görünüm erişim yetkilerini değiştirmez.
 
 ## İşlev ve uyumluluk
 

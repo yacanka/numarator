@@ -137,7 +137,7 @@ function matches(row: Row, fields: Record<string, unknown>) {
 }
 
 function invalidRoleLink(): never {
-  fail('Rol kaydı, UUID veya SharePoint bağlantısı doğrulanamadı. Kurulumu denetleyin.', 409)
+  fail('Rol kaydı, UUID veya grup bağlantısı doğrulanamadı. Kurulumu denetleyin.', 409)
 }
 
 function verifyRoleRow(row: Row | undefined, role: Role, key: string, retired = false) {
@@ -280,7 +280,7 @@ export async function updateProfile({ db, user }: Session, profile: UserProfileU
 
 async function assignedRole(db: Store, identity: CurrentUser): Promise<Role> {
   if (identity.isOwner === true) return admin
-  const denied = 'Etkin bir kullanıcı ataması ve eşleşen SharePoint grupları gerekli.'
+  const denied = 'Etkin bir kullanıcı ataması ve eşleşen erişim grupları gerekli.'
   const row = await byKey(db, 'Users', String(identity.Id)) ?? fail(denied, 403)
   const data = assignment(row)
   if (data.id !== identity.Id || data.username !== identity.LoginName || !data.is_active || data.pending) {
@@ -300,7 +300,7 @@ async function assignedRole(db: Store, identity: CurrentUser): Promise<Role> {
 /** Only the authenticated SharePoint identity supplies login, membership and site ownership. */
 export async function resolveUser(db: Store, identity: CurrentUser): Promise<User> {
   if (!Number.isSafeInteger(identity.Id) || identity.Id < 1 || !identity.LoginName?.trim()
-    || !Array.isArray(identity.Groups)) fail('SharePoint oturumu doğrulanamadı.', 403)
+    || !Array.isArray(identity.Groups)) fail('Kullanıcı oturumu doğrulanamadı.', 403)
   const role = await assignedRole(db, identity)
   const row = await profileRow(db, identity.Id)
   const [first, ...last] = (identity.Title || identity.LoginName).trim().split(/\s+/)
@@ -322,7 +322,7 @@ function directory(session: Session): Directory {
   if (!session.user.is_superuser) fail('Grup yönetimi için site sahibi yetkisi gerekli.', 403)
   const db = session.db as Store & Partial<Directory>
   if (typeof db.ensureUser !== 'function' || typeof db.changeGroup !== 'function') {
-    fail('SharePoint grup işlemleri kullanılamıyor.', 503)
+    fail('Grup işlemleri kullanılamıyor.', 503)
   }
   return db as Store & Directory
 }
@@ -369,7 +369,7 @@ async function applyAssignment(
   const { db } = session
   const client = directory(session)
   if (!Number.isSafeInteger(target.Id) || target.Id < 1 || !target.LoginName?.trim()) {
-    fail('SharePoint kullanıcı hesabı doğrulanamadı.')
+    fail('Kullanıcı hesabı doğrulanamadı.')
   }
   if (target.Id === session.user.id) fail('Kendi erişiminizi değiştiremezsiniz.', 403)
   if (typeof active !== 'boolean') fail('Geçersiz hesap durumu.')
@@ -406,7 +406,7 @@ async function applyAssignment(
 export async function assignAccount(session: Session, login: string, code: string, version: string) {
   const client = directory(session)
   if (typeof login !== 'string' || !login.trim() || login.length > 255 || /[\x00-\x1f]/.test(login)) {
-    fail('Geçerli bir SharePoint kullanıcı adı girin.')
+    fail('Geçerli bir kurumsal kullanıcı adı girin.')
   }
   const { row, roles } = await catalog(session.db)
   checkVersion(row, version)

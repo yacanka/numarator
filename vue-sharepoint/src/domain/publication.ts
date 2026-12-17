@@ -209,7 +209,7 @@ export async function transact(session:Session,kind:string,request:unknown,
     })
     encoded = encode(plan)
     if (encoded.length>63000 || plan.changes.some(c=>encode(c.value).length>63000))
-      fail('İşlem SharePoint alan sınırını aşıyor. Veri boyutunu azaltın.')
+      fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')
   } catch(ex) {
     await db.update(lists.Sequences,lock,idle(version(lock)))
     throw ex

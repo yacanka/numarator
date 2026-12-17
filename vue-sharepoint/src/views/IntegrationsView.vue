@@ -48,7 +48,7 @@ onMounted(()=>run(refresh))
 <template>
   <n-space vertical size="large">
     <n-card title="Yeni entegrasyon">
-      <p>Entegrasyon kimliği, uygulamanın erişebileceği işlemleri belirler. Her işlem oturum açan SharePoint kullanıcısının yetkileriyle çalışır.</p>
+      <p>Entegrasyon kimliği, uygulamanın erişebileceği işlemleri belirler. Her işlem oturum açan kullanıcının yetkileriyle çalışır.</p>
       <n-form @submit.prevent="run(save)">
         <n-form-item label="Uygulama adı">
           <n-input v-model:value="name" placeholder="Ör. AW Center" :maxlength="100" />

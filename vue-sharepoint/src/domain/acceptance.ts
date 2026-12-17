@@ -28,7 +28,7 @@ async function expectConflict(action: () => Promise<unknown>, status: number) {
     if (error instanceof SpError && !error.uncertain && error.status === status) return
     throw error
   }
-  throw new SpError('SharePoint, reddedilmesi gereken bir yazmayı kabul etti.')
+  throw new SpError('Sunucu, reddedilmesi gereken bir yazmayı kabul etti.')
 }
 
 /** Creates durable probe items only. The report contains no identity, URLs, headers or document content. */
@@ -64,7 +64,7 @@ export async function acceptance(db: ProbeStore, confirmation: string): Promise<
     const item = await create(db, 'Attachments', key, { probe: true }, { NumDocument: 'probe' })
     report.attachmentId = item.Id
     const name = "Numaratör'ün sınaması.txt"
-    const data = 'SharePoint 2019 • ' + key
+    const data = 'Numaratör • ' + key
     await db.attach(lists.Attachments, item.Id, name, new Blob([data], { type: 'text/plain' }))
     const files = await db.attachmentNames(lists.Attachments, item.Id)
     if (!files.includes(name) || await (await db.download(lists.Attachments, item.Id, name)).text() !== data)

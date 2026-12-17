@@ -46,6 +46,24 @@ test('upgrading changes the archive name but preserves the site path', () => {
   assert.doesNotMatch(strFromU8(entries['ScriptEditor.html']), /Numarator\/2\.0\.0\//)
 })
 
+test('the production module embeds scoped styles and pins the combined bytes in both snippets', () => {
+  const dist = { ...fixture.dist,
+    'index.html': strToU8(strFromU8(fixture.dist['index.html']).replace('assets/app-123.js','numarator.js')),
+    'numarator.js': strToU8('export const ready = true'),
+  }
+  const archive = buildArchive({ ...fixture, dist })
+  const files = unzipSync(archive.bytes)
+  const module = files[prefix + 'numarator.js']
+  const snippet = strFromU8(files['ScriptEditor.html'])
+  assert.deepEqual(files['Script-Editor.txt'],files['ScriptEditor.html'])
+  assert.ok(strFromU8(module).includes(strFromU8(dist['assets/style-456.css'])))
+  assert.ok(strFromU8(module).endsWith(strFromU8(dist['numarator.js'])))
+  assert.ok(snippet.includes('numarator.js?v=' + hash(module).slice(0,16)))
+  assert.ok(snippet.includes('sha384-' + createHash('sha384').update(module).digest('base64')))
+  assert.doesNotMatch(snippet,/style-456|awc=off|SharePoint’e dön/)
+  assert.deepEqual(archive.bytes, buildArchive({ ...fixture, dist }).bytes)
+})
+
 test('fail closed for incomplete or non-local builds', () => {
   for (const file of ['index.html', 'client/numarator.js', 'assets/style-456.css', 'assets/app-123.js']) {
     assert.throws(() => buildArchive({ ...fixture, dist: { ...fixture.dist, [file]: new Uint8Array() } }))
@@ -62,26 +80,46 @@ test('fail closed for incomplete or non-local builds', () => {
 const fragment = strFromU8(unzipSync(buildArchive(fixture).bytes)['ScriptEditor.html'])
 const script = fragment.match(/<script>([\s\S]+)<\/script>/)[1]
 
-async function launch(web, errorTag) {
+async function launch(web, errorTag, editing = false) {
   const calls = []
-  const root = { dataset: {}, setAttribute(key, value) { this[key] = value } }
-  const document = {
-    getElementById(id) { assert.equal(id, 'numarator-app'); return root },
-    createElement: tag => ({ tag }),
-    head: { appendChild(element) {
+  const nodes = []
+  const container = {
+    appendChild(element) {
+      if (!['link','script'].includes(element.tag)) return
       calls.push(element)
       if (element.tag === errorTag) element.onerror()
       else element.onload()
-    } },
+    },
   }
-  const window = { location: { origin: 'https://site.test' }, _spPageContextInfo: web && { webAbsoluteUrl: web } }
+  const host = { attachShadow() { return this.shadowRoot = container } }
+  const document = {
+    getElementById(id) { assert.equal(id, 'numarator-host'); return host },
+    querySelector() { return editing ? {value:'1'} : null },
+    createElement(tag) {
+      const element = {
+        tag, style: {}, dataset: {}, append() {}, showModal() {},
+        addEventListener(name, fn) { this['on'+name] = fn },
+        setAttribute(key, value) { this[key] = value },
+      }
+      nodes.push(element)
+      return element
+    },
+    head: container,
+  }
+  const window = { location: new URL('https://site.test/page.aspx'), _spPageContextInfo: web && { webAbsoluteUrl: web } }
   runInNewContext(script, { window, document, URL })
   await new Promise(resolve => setImmediate(resolve))
-  return { root, calls }
+  return { root:nodes.find(node=>node.id==='numarator-app'), calls }
 }
 
+test('a classic page already in edit mode remains editable', async () => {
+  const { root, calls } = await launch('https://site.test', undefined, true)
+  assert.equal(root,undefined)
+  assert.deepEqual(calls,[])
+})
+
 test('subsite loader requests only the stylesheet and module using verified local bytes', async () => {
-  assert.match(fragment, /id="numarator-app"/)
+  assert.match(fragment, /id="numarator-host"/)
   assert.doesNotMatch(fragment, /\beval\(|\bfetch\(|XMLHttpRequest/)
   for (const web of ['https://site.test', 'https://site.test/sites/alt']) {
     const { root, calls } = await launch(web + '/')
@@ -102,7 +140,7 @@ test('missing context, cross-origin, HTTP, credentials and query strings stop be
     const { root, calls } = await launch(web)
     assert.equal(calls.length, 0)
     assert.equal(root.role, 'alert')
-    assert.match(root.textContent, /SharePoint site/)
+    assert.match(root.textContent, /Uygulama adresi/)
   }
 })
 

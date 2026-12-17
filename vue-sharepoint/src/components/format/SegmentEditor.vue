@@ -136,7 +136,7 @@ function handleSave() {
         </n-space>
       </template>
       <n-text v-else-if="localSegment.type === 'user_code'">
-        Uygulama ve entegrasyonlar açık SharePoint oturumundaki kullanıcı adını aynen yazar.
+        Uygulama ve entegrasyonlar oturum açmış hesabın kullanıcı adını aynen yazar.
       </n-text>
       <template v-else-if="localSegment.type === 'sequence'">
         <n-form-item label="Basamak Sayısı (Padding)">

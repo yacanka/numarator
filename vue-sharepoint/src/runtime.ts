@@ -25,12 +25,16 @@ export async function bootstrap(target:Store) {
 export function database():Store {
   if (db) return db
   const web = window._spPageContextInfo?.webAbsoluteUrl
-  if (!web) throw new SpError('SharePoint site bilgisi bulunamadı. Uygulamayı klasik site sayfasından açın.')
+  if (!web) throw new SpError('Sunucu adresi bulunamadı. Numaratör bağlantısını kontrol edin.')
   db = new SharePointClient(web)
   return db
 }
 
-export async function initialize() {
+export async function initialize(web?: string) {
+  if (web) {
+    db = new SharePointClient(web)
+    return
+  }
   if (localOnly && !window._spPageContextInfo &&
     ['localhost','127.0.0.1'].includes(location.hostname)) {
     const {createDemo} = await import('./demo/seed.ts')
@@ -45,7 +49,7 @@ export function session():Promise<Session> {
   return inflight ??= connect(database()).finally(()=>{inflight=undefined})
 }
 export async function connect(target:Store):Promise<Session> {
-  if (!(target instanceof SharePointClient)) throw new SpError('SharePoint oturumu gerekli.')
+  if (!(target instanceof SharePointClient)) throw new SpError('Kullanıcı oturumu gerekli.')
   const identity = await target.currentUser()
   if ((await gate(target)).NumSchema!=='2') throw new SpError('Lookup yükseltmesi gerekli. Sistem ekranını açın.',503)
   return {db:target,user:await resolveUser(target,identity)}

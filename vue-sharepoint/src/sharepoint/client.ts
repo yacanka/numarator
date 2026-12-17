@@ -7,7 +7,7 @@ export type CurrentUser = SiteUser & { Groups: string[]; isOwner: boolean }
 
 function user(raw: Entity): SiteUser {
   if (typeof raw.LoginName !== 'string' || !raw.LoginName || (raw.PrincipalType && raw.PrincipalType !== 1))
-    throw new SpError('SharePoint kullanıcı hesabı doğrulanamadı.')
+    throw new SpError('Kullanıcı hesabı doğrulanamadı.')
   return { Id: checkId(raw.Id), LoginName: raw.LoginName, Title: raw.Title || raw.LoginName, Email: raw.Email }
 }
 
