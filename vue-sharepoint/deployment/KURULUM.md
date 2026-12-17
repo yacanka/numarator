@@ -1,4 +1,4 @@
-# Numaratör 1.2.0 · SharePoint Server 2019
+# Numaratör 1.2.1 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -16,12 +16,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v1.2.0.zip'
+$zip = 'Numarator_SP2019_v1.2.1.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.2.0'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.2.1'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -39,6 +39,8 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 Numaratör sayfanın tamamını kaplar. Sayfada geri dönüş düğmesi veya kapatma kısayolu bulunmaz. Esc yalnızca iç menü ve pencereleri kapatır. Tarayıcının adres çubuğu ve yetki denetimleri korunur. Sayfayı güncellemek için site yöneticisi sayfa kitaplığından düzenleme moduna girer. Betik, klasik düzenleme alanları etkin olduğunda uygulamayı başlatmaz. İlk dağıtımdan önce ayrı bir deneme sayfasında düzenleme ve sürüm geri yükleme yolunu doğrulayın.
 
 ## Mevcut kurulumu güncelleme
+
+**1.2.0 sürümünde ilk kurulum yarıda kaldıysa** mevcut listeleri ve grupları koruyun. Uygulama dosyalarını ve betiği yedekleyip bu paketin dosyalarıyla birlikte güncelleyin. İlk kurulum hesabıyla sayfayı `#/system` adresinde yenileyin. **Yeniden denetle** sonrasında yalnızca **Eksik** öğeler varsa **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. İzin düzeyi, grup ve listeleri elle oluşturmayın. **Hazır** görünüyorsa yeniden kurulum gerekmez. Başarısız denetim varsa önce hatalı satırı ve ilgili ağ isteğini inceleyin.
 
 **1.1.0 kurulu ve şema 2 hazırsa** uygulama dosyalarını ve eski betiği yedekleyin. Bekleyen işlemleri tamamlayıp açık sekmeleri kapatın. Yeni klasörü yukarıdaki aynı konuma yükleyin, eski betiği bu paketteki ile değiştirin ve sayfayı yayımlayın. Yeniden KUR gerekmez. Sistem durumunu, eski kayıtları ve Excel indirmeyi doğrulayın.
 
