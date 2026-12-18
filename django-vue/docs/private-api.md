@@ -8,7 +8,7 @@ Her dış uygulama için ayrı bir API anahtarı oluşturun. Anahtar yönetimi y
 
 ### Arayüzden anahtar oluşturma
 
-1. Admin hesabıyla giriş yapın ve kullanacağınız formatı **Format Yönetimi** ekranından aktif edin.
+1. Admin hesabıyla giriş yapın ve kullanacağınız formatı **Yönetim → Formatlar** ekranından aktif edin.
 2. Sol menüden **API Anahtarları → Yeni API Anahtarı** seçeneğini açın.
 3. Uygulama adını (ör. `AW Center Local`) girin ve ihtiyaç duyduğu yetkileri seçin.
 4. İzin verilecek formatları ad ve kodlarına göre seçin; arayüz UUID değerlerini otomatik gönderir. **Tüm aktif formatlara erişim ver** seçeneği gelecekte aktif edilecek formatları da kapsar.

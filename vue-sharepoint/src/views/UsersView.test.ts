@@ -15,7 +15,7 @@ test('the owner assigns Windows users and can reconcile an account using its dis
   const calls: any[] = []
   const api = {
     roles: async () => ({ data: { data: catalog } }),
-    users: async () => ({ data: { data: [account], pagination: { total_pages: 1 } } }),
+    users: async () => ({ data: { data: [account], defaultDomain: 'SITE', pagination: { total_pages: 1 } } }),
     assign: async (...args: any[]) => calls.push(args),
     update: async (...args: any[]) => calls.push(args),
   }
@@ -31,9 +31,10 @@ test('the owner assigns Windows users and can reconcile an account using its dis
   assert.equal(state.role, 'reader')
   state.login = '  DOMAIN\\new-user '
   await state.save()
-  assert.deepEqual(calls[0], ['DOMAIN\\new-user', 'reader', catalog.version])
+  assert.deepEqual(calls[0], ['DOMAIN\\new-user', 'reader', catalog.version, 'SITE'])
   assert.equal(state.editor, false)
   state.open(account)
+  assert.equal(state.login, 'member')
   state.active = false
   await state.save()
   assert.deepEqual({ ...calls[1][0] }, { id: 8, version: '"9"', role: 'author', is_active: false })
@@ -45,7 +46,7 @@ test('the settings page keeps group controls locked without site owner rights', 
   const harness = createVueHarness({
     '@/api/accounts': { accountsApi: {
       roles: async () => ({ data: { data: catalog } }),
-      users: async () => ({ data: { data: [account], pagination: { total_pages: 1 } } }),
+      users: async () => ({ data: { data: [account], defaultDomain: 'SITE', pagination: { total_pages: 1 } } }),
     } },
     '@/stores/auth': { useAuthStore: () => ({ user: { id: 3, is_superuser: false } }) },
   })

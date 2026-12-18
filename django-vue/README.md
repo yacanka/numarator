@@ -61,7 +61,7 @@ alanlar sırayla açılır. Önceki adımın başlığına tıklayarak girişini
 Önizlemede sayaç ve kontrol basamağı için `#`, rastgele karakterler için `X` görünür.
 **Numara Üret** bir belge oluşturur. **Aynı formatla tekrar** son girişlerinizi
 korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
-**Format Yönetimi → Oluştur** seçeneğini kullanın.
+**Yönetim → Formatlar → Oluştur** seçeneğini kullanın.
 
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
@@ -79,21 +79,31 @@ ayarlarını ilk yüklemeden önce kontrol edin.
 
 ### Kişisel listeler ve segmentler
 
-**Format Yönetimi** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.
+**Yönetim → Formatlar** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.
 Boş listeye 1–100 seçenek ekleyin. Her ad için benzersiz bir kod girin.
 Oklarla hem seçenekleri hem de segmentleri sıralayabilirsiniz.
 
-**Yeni liste olarak kaydet** sıralı adları ve kodları hesabınıza kaydeder. Daha sonra
-**Kayıtlı Listeler** bölümünden seçtiğiniz liste segmente kopyalanır. Segmentin anahtarı,
-etiketi ve açıklaması korunur. Seçenekleri veya sıralamayı değiştirince **Üzerine yaz**
-etkinleşir. Kişisel listeyi değiştirmek veya silmek önceki formatları etkilemez.
+Başlangıçta kapalı olan **Kayıtlı Listeler** bölümünü açın. Yeni bir ad yazıp
+**Ekle** ile seçenekleri hesabınıza kaydedin. Mevcut bir adı yazdığınızda
+**Ekle** devre dışı kalır. Açılır listeden bir kayıt seçtiğinizde seçenekler
+segmente kopyalanır. Segmentin anahtarı, etiketi ve açıklaması korunur.
+Seçenekleri veya sıralamayı değiştirince **Güncelle** etkinleşir. **Sil** yalnızca
+kişisel listeyi kaldırır. Önceki formatlar ve taslaktaki seçenekler korunur.
 Bir formatı görebilen kullanıcılar o formata kopyalanan seçenekleri de görebilir.
 
 **Uygula** segment değişikliklerini taslağa geçirir. **Kaydet** formatı kaydeder.
 Kaydedilmemiş değişikliklerle ayrılırken **Düzenlemeye devam et** taslağı korur.
 Sekmeyi kapatırken veya yenilerken uyarıyı tarayıcı gösterir.
 
+**Belgeler** ekranında numaraya tıklayarak ayrıntıları açabilirsiniz. **Excel indir**
+ile alınan raporda tarih ve saatler Türkiye saatine göre gösterilir.
+
 ### Kategoriler ve Durumlar
+
+**Yönetim** menüsünde yetkilerinize göre **Formatlar**, **Durumlar** ve
+**Kategoriler** sekmeleri görünür. Son açtığınız sekme bu tarayıcıda hesabınız
+için hatırlanır. Kategori eklerken veya düzenlerken bir simge arayıp seçebilir
+ya da **Simgeyi kaldır** ile seçimi temizleyebilirsiniz.
 
 `categories.manage` yetkisiyle kategorileri ve belge durumlarını düzenleyebilirsiniz.
 Yeniden adlandırma mevcut belgelerde ve yeni raporlarda da görünür. Sistem

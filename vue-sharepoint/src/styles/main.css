@@ -1,3 +1,16 @@
+@import './overlays.css';
+
+:host { display: block; min-width: 0; }
+
+/* In window mode only the web part occupies space in the SharePoint page. */
+dialog[data-windowed] {
+  --app-height: max(420px, 78dvh);
+  contain: inline-size;
+  isolation: isolate;
+  box-shadow: 0 0 0 1px rgb(128 128 128 / 25%);
+}
+dialog[data-windowed] > #numarator-app { position: absolute; }
+
 #numarator-app .filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -24,13 +37,18 @@
   line-height: 1.6;
   color: var(--app-text-color);
   margin: 0;
+}
+
+/* Dialogs and dropdowns are siblings of the app root inside the web part. */
+#numarator-app, #numarator-overlays {
   --app-body-bg: #f5f7fb;
   --app-content-bg: #f0f2f5;
   --app-surface-bg: #ffffff;
   --app-text-color: #1f2225;
 }
 
-#numarator-app[data-theme='dark'] {
+#numarator-app[data-theme='dark'],
+#numarator-app[data-theme='dark'] + #numarator-overlays {
   --app-body-bg: #101014;
   --app-content-bg: #18181c;
   --app-surface-bg: #1f1f23;

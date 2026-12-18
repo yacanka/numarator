@@ -2,15 +2,17 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import {
-  NForm, NFormItem, NInput, NSelect, NInputNumber,
+  NForm, NFormItem, NInput, NSelect, NInputNumber, NAutoComplete, NCollapse, NCollapseItem, NIcon,
   NButton, NButtonGroup, NSpace, NText, NDivider, NDynamicInput, NPopconfirm,
 } from 'naive-ui'
+import { AddOutline, SaveOutline, TrashOutline } from '@vicons/ionicons5'
 import { optionsError, useSavedLists } from '@/composables/useSavedLists'
 import { editableSegment } from '@/composables/useFormatGuard'
 import type { ListChoice, SegmentConfig } from '@/types'
 
 const props = defineProps<{
   segment: SegmentConfig
+  userCodeHelp?: string
 }>()
 
 const emit = defineEmits<{
@@ -134,38 +136,39 @@ function handleSave() {
         <n-form-item label="Seçim anahtarı">
           <n-input v-model:value="localSegment.config.key" placeholder="birim" :maxlength="50" />
         </n-form-item>
-        <section class="saved-lists" aria-label="Kayıtlı Listeler">
-          <n-text strong>Kayıtlı Listeler</n-text>
-          <div v-if="loadFailed" role="alert">
-            Listeler alınamadı.
-            <n-button text type="primary" :loading="loadingLists" @click="loadLists">Tekrar dene</n-button>
-          </div>
-          <div v-else class="list-controls">
-            <n-select :value="selectedList?.id ?? null" :options="listOptions" @update:value="selectList"
-              :loading="loadingLists" :disabled="loadingLists || savingList" placeholder="Liste seçin"
-              aria-label="Kayıtlı liste" clearable filterable>
-              <template #empty>Henüz kayıtlı listeniz yok.</template>
-            </n-select>
-            <n-button :disabled="!canOverwrite" :loading="listAction === 'overwrite'" @click="overwriteList">
-              Üzerine yaz
-            </n-button>
-            <n-popconfirm v-if="selectedList" positive-text="Sil" negative-text="Vazgeç" @positive-click="deleteList"
-              style="max-width: min(340px, calc(100vw - 32px)); overflow-wrap: anywhere">
-              <template #trigger>
-                <n-button type="error" secondary :disabled="savingList" :loading="listAction === 'delete'">Sil</n-button>
-              </template>
-              “{{ selectedList.name }}” kayıtlı listelerinizden silinsin mi?
-            </n-popconfirm>
-          </div>
-          <div class="list-controls">
-            <n-input v-model:value="listName" placeholder="Yeni liste adı" :maxlength="100"
-              :disabled="savingList" :input-props="{ 'aria-label': 'Yeni liste adı' }" @keyup.enter="createList" />
-            <n-button :disabled="!canCreate" :loading="listAction === 'create'" @click="createList">
-              Yeni liste olarak kaydet
-            </n-button>
-          </div>
-          <n-text depth="3">Listeler hesabınıza kaydedilir. Değişiklikler önceki formatları etkilemez.</n-text>
-        </section>
+        <n-collapse class="saved-lists">
+          <n-collapse-item title="Kayıtlı Listeler" name="saved">
+            <div v-if="loadFailed" role="alert">
+              Listeler alınamadı.
+              <n-button text type="primary" :loading="loadingLists" @click="loadLists">Tekrar dene</n-button>
+            </div>
+            <div v-else class="list-controls">
+              <n-auto-complete :value="listName ?? ''" @update:value="listName = $event" :options="listOptions" @select="selectList"
+                :get-show="() => true" size="medium" clearable blur-after-select placeholder="Liste seçin veya yazın"
+                :input-props="{ 'aria-label': 'Kayıtlı liste', maxlength: 100 }"
+                :loading="loadingLists" :disabled="loadingLists || savingList">
+                <template #suffix><span aria-hidden="true">▾</span></template>
+              </n-auto-complete>
+              <n-button aria-label="Ekle" :disabled="!canCreate" :loading="listAction === 'create'" @click="createList">
+                <n-icon class="compact-action" :component="AddOutline" /><span class="action-label">Ekle</span>
+              </n-button>
+              <n-button aria-label="Güncelle" :disabled="!canOverwrite" :loading="listAction === 'overwrite'" @click="overwriteList">
+                <n-icon class="compact-action" :component="SaveOutline" /><span class="action-label">Güncelle</span>
+              </n-button>
+              <n-popconfirm :disabled="!selectedList || savingList" positive-text="Sil" negative-text="Vazgeç"
+                @positive-click="deleteList" style="max-width: min(340px, calc(100vw - 32px)); overflow-wrap: anywhere">
+                <template #trigger>
+                  <n-button type="error" secondary aria-label="Sil" :disabled="!selectedList || savingList"
+                    :loading="listAction === 'delete'">
+                    <n-icon class="compact-action" :component="TrashOutline" /><span class="action-label">Sil</span>
+                  </n-button>
+                </template>
+                “{{ selectedList?.name }}” kayıtlı listelerinizden silinsin mi?
+              </n-popconfirm>
+            </div>
+            <n-text depth="3">Listeler hesabınıza kaydedilir. Değişiklikler önceki formatları etkilemez.</n-text>
+          </n-collapse-item>
+        </n-collapse>
         <n-dynamic-input v-model:value="choices" :max="100" :on-create="createChoice" :disabled="savingList"
           :item-style="{ alignItems: 'center', flexWrap: 'wrap', gap: '8px' }" class="choices">
           <template #create-button-default>Seçenek ekle</template>
@@ -196,7 +199,7 @@ function handleSave() {
         <n-text v-else depth="3">Üretimde seçim zorunludur. Numaraya yalnızca seçilen kod yazılır.</n-text>
       </template>
       <n-text v-else-if="localSegment.type === 'user_code'">
-        Oturumdaki kullanıcı adı aynen yazılır. Özel API üzerinden üretimde anahtar sahibinin kullanıcı adı kullanılır.
+        {{ userCodeHelp || 'Oturumdaki kullanıcı adı aynen yazılır.' }}
       </n-text>
       <template v-else-if="localSegment.type === 'sequence'">
         <n-form-item label="Basamak Sayısı (Padding)">
@@ -284,18 +287,31 @@ function handleSave() {
 
 <style scoped>
 .saved-lists {
-  display: grid;
-  gap: 8px;
+  box-sizing: border-box;
   padding: 12px;
   border-radius: 8px;
   background: var(--app-content-bg);
 }
 .list-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
 }
-.list-controls > :first-child { flex: 1 1 180px; min-width: 0; }
+.list-controls > :first-child { min-width: 0; }
+@media (max-width: 520px) {
+  .saved-lists { padding: 8px; }
+  .list-controls { gap: 4px; }
+  .list-controls :deep(.n-button) { padding-inline: 6px; }
+}
+.list-controls .compact-action { display: none; }
+@media (max-width: 374px) {
+  .list-controls .action-label { display: none; }
+  .list-controls .compact-action { display: inline-flex; font-size: 18px; }
+  .list-controls :deep(.n-button) { width: 34px; }
+  .saved-lists { margin-inline: -10px; width: calc(100% + 20px); }
+}
 .choices {
   margin: 16px 0 10px;
   max-height: 38vh;

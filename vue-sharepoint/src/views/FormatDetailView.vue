@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NSpace, NText, useMessage } from 'naive-ui'
+import { creatorName } from '../files/creator'
 import { formatsApi } from '../api/formats'
 import type { DocumentFormat } from '../types'
 
@@ -24,7 +25,7 @@ watch(()=>route.params.id,async(id,_,cleanup)=>{
   <n-space vertical size="large">
     <n-button @click="router.push('/formats')">Formatlara dön</n-button>
     <n-card v-for="r in records" :key="r.version" :title="r.config.name+' · Sürüm '+r.version">
-      <n-text depth="3">{{ r.created_by }} · {{ new Date(r.created_at).toLocaleString('tr-TR') }}</n-text>
+      <n-text depth="3">{{ creatorName(r.created_by) || '—' }} · {{ new Date(r.created_at).toLocaleString('tr-TR') }}</n-text>
       <p>{{ r.config.description }}</p>
       <details>
         <summary>Format ayarları ve segmentler</summary>

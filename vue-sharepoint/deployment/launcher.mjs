@@ -11,10 +11,11 @@ export function launchNumarator(prefix, styles, main) {
     return
   }
 
-  document.title = 'Numaratör'
   const dialog = document.createElement('dialog')
   const root = document.createElement('div')
   root.id = 'numarator-app'
+  root.dataset.pageTitle = document.title
+  document.title = 'Numaratör'
   root.textContent = 'Numaratör yükleniyor…'
   const overlays = document.createElement('div')
   overlays.id = 'numarator-overlays'

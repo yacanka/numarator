@@ -34,11 +34,33 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 4. ZIP kökündeki `Script-Editor.txt` dosyasını UTF-8 metin olarak açın. İçeriğinin tamamını yapıştırıp kaydedin. `ScriptEditor.html` aynı kodu içerir. Sayfaya yalnızca birini ekleyin. Sayfanın teslim veya yayımlama işlemlerini tamamlayın. Kullanıcıları bu sayfaya yönlendirin. `index.html` dosyasını doğrudan açmak SharePoint sayfa bağlamını sağlamaz.
 5. Sayfayı yenileyin. Yükleyici adresi `window._spPageContextInfo.webAbsoluteUrl` değerinden alır ve sayfayla aynı protokol, sunucu adı ve bağlantı noktasını gerektirir. Hedef adres HTTPS olmalıdır. Sayfanın URL'sine `#/system` ekleyerek **Sistem durumu** ekranını açın.
 
-## Tam sayfa ve yönetici erişimi
+## Görünüm ve yönetici erişimi
 
-Numaratör sayfanın tamamını kaplar. Sayfada geri dönüş düğmesi veya kapatma kısayolu bulunmaz. Esc yalnızca iç menü ve pencereleri kapatır. Tarayıcının adres çubuğu ve yetki denetimleri korunur. Sayfayı güncellemek için site yöneticisi sayfa kitaplığından düzenleme moduna girer. Betik, klasik düzenleme alanları etkin olduğunda uygulamayı başlatmaz. İlk dağıtımdan önce ayrı bir deneme sayfasında düzenleme ve sürüm geri yükleme yolunu doğrulayın.
+Numaratör varsayılan olarak tam ekran açılır. Numaratör yöneticileri **Ayarlar → Yönetici ayarları → Pencere** seçeneğiyle uygulamayı web bölümünde kullanabilir. SharePoint üst çubuğu ve yan menü yeniden kullanılabilir. Web bölümünün yüksekliğini otomatik bırakın. Aynı ayardan **Tam ekran** seçeneğine dönebilirsiniz.
+
+Tercih yalnızca seçimi yapan yöneticinin hesabı ve ilgili site için bu tarayıcıda saklanır. Tarayıcı depolamaya izin vermiyorsa seçim sayfa yenilenene kadar geçerlidir.
+
+Esc yalnızca iç menü ve pencereleri kapatır. Tarayıcının adres çubuğu ve yetki denetimleri korunur. Sayfayı güncellemek için site yöneticisi sayfa kitaplığından düzenleme moduna girer. Betik, klasik düzenleme alanları etkin olduğunda uygulamayı başlatmaz. İlk dağıtımdan önce ayrı bir deneme sayfasında düzenleme ve sürüm geri yükleme yolunu doğrulayın.
+
+### Varsayılan domain
+
+**Ayarlar → Yönetici ayarları → Varsayılan domain** alanına Windows etki alanını yazıp **Domaini kaydet** seçeneğini kullanın. Değer site genelinde geçerlidir. Boş kaydetmek otomatik eklemeyi kapatır. Kurulum veya şema değişikliği gerekmez.
+
+Örneğin varsayılan domain FIRMA ise site sahibi kullanıcı eklerken yalnızca ayse yazabilir. SharePoint hesabı `FIRMA\ayse` olarak çözer. Açıkça girilen farklı bir etki alanı, kullanıcı@firma.example veya tam SharePoint hesabı korunur. Hesap atamaları SharePoint kimliği ve tam oturum adıyla doğrulanır. Aynı kısa adı kullanan hesaplar kullanıcı listesinde SharePoint ID ile ayırt edilir.
+
+Yeni belge numaralarında **Kullanıcı kodu** alanı da kısa adı kullanır. Daha önce üretilmiş numaralar değişmez. Bu alanı kullanan formatların önizlemesini ve varsa dış sistemlerin numara desenlerini yükseltmeden önce kontrol edin.
 
 ## Mevcut kurulumu güncelleme
+
+### 1.3.0 kurulumunda liste bağlantılarını etkinleştirme
+
+1. Yazmaları durdurun, bekleyen işlemleri tamamlayın ve siteyi yedekleyin. Önce deneme sitesinde aynı ZIP içindeki `SiteAssets/Numarator/` dosyalarını ve `Script-Editor.txt` içeriğini birlikte güncelleyin.
+2. Site sahibi hesabıyla `#/system` ekranını açın. **Yeniden denetle** yazma yapmaz. **Numaratör** eksikse `KUR` ile tamamlayın. Aynı adlı yabancı bir liste veya değiştirilmiş bir bağlantı varsa kurulumu durdurup inceleyin.
+3. **Site İçeriği → Numaratör** altında 15 Türkçe bağlantıyı doğrulayın. Bağlantı listesi site sahiplerine tam denetim, `NUM_Test_Admins` grubuna okuma izni verir. Kurulum hesabının bu listeye geçici doğrudan izni kaldırılır. Kurulumu site sahipleri grubundaki veya site koleksiyonu yöneticisi olan bir hesapla yapın.
+4. Teknik listeler yerinde kalır ve bağlantılar doğrulandığında gizlenir. Görünürlük değişikliği kesilirse aynı hesapla tekrar denetleyip `KUR` ile sürdürün. Önceki uygulama dosyalarını yüklemek görünürlük değişikliğini geri almaz. Geri dönüşte site sahibi, listelerin önceki görünürlük ayarlarını yedekteki değerlerle karşılaştırmalıdır.
+5. Normal kullanıcıyla bağlantı listesinin ve **Sistem ve kurtarma** menüsünün görünmediğini sınayın. Ataması olmayan bir hesap ana sayfada uyarı görmelidir. Yöneticiler dışındaki kullanıcıları doğrudan `#/system` adresine yönlendirmeyin.
+
+### Önceki kurulumlar
 
 **1.2.0 veya 1.2.1 kurulumu yarıda kaldıysa** mevcut listeleri, grupları ve kayıtları koruyun. Sayfayı, uygulama dosyalarını, verileri ve izinleri yedekleyin. Yazmaları durdurun. Aynı sitede `SiteAssets/Numarator/` içeriğini ve mevcut Betik Düzenleyicisi içindeki kodu aynı ZIP'ten güncelleyin. İlk kurulum hesabıyla sayfayı `#/system` adresinde yenileyin. **Yeniden denetle** sonrasında yalnızca **Eksik** öğeler varsa **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. **Hazır** görünüyorsa yeniden kurulum gerekmez. **Uyarı** varsa önce ilgili satırı inceleyin.
 
@@ -64,10 +86,38 @@ Numaratör sayfanın tamamını kaplar. Sayfada geri dönüş düğmesi veya kap
 ## İlk kurulum ve kabul
 
 1. Site yöneticisi hesabıyla **Yeniden denetle** seçeneğini kullanın. Denetim sonuçlarını inceleyin. İlk kurulumda eksik `NUM_Test_` listeleri, grupları ve izin düzeyi görülebilir. İşaretleri veya izinleri uyuşmayan mevcut nesneler varsa çakışmayı yöneticiyle inceleyin.
-2. Kurulum için **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. Bu işlem eksik liste, alan, dizin, grup, izin düzeyi ve başlangıç kayıtlarını oluşturur. Yeni listelerin izin devralması kesilir. Kurulum hesabı ve site sahipleri tam denetimi korur. `NUM_Test_AddEdit` ekleme ve düzenleme izni verir, silme izni vermez.
+2. Kurulum için **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. Bu işlem eksik liste, alan, dizin, grup, izin düzeyi ve başlangıç kayıtlarını oluşturur. Site İçeriği’nde **Numaratör** bağlantı listesini doğrular ve 15 teknik listeyi gizler. Yeni listelerin izin devralması kesilir. Teknik listelerde kurulum hesabı ve site sahipleri tam denetimi korur. Bağlantı listesinde kurulum hesabının geçici izni kaldırılır. `NUM_Test_AddEdit` ekleme ve düzenleme izni verir, silme izni vermez.
 3. **Hazır** durumunu doğrulayın. Kurulum kesildiyse aynı hesapla yeniden denetleyin. Gerekirse **Başlangıç kayıtlarını tamamla** seçeneğini kullanın. Beklenmeyen yetkileri veya dolu listelerin yapısını otomatik olarak değiştirmeye çalışmayın.
 4. Kabul sınaması için **TEST** yazıp **Sınamayı başlat** seçeneğini kullanın. Bu işlem `NUM_Test_Settings` ve `NUM_Test_Attachments` listelerine kalıcı deneme kayıtları ve küçük bir metin dosyası ekler. Belge numarası üretmeden ETag çakışmasını, anahtar benzersizliğini ve yüklenen dosyanın içeriğini sınar. JSON raporunu indirip sürüm kaydına ekleyin.
 5. **Uygulamaya dön** seçeneğini kullanın. **Kullanıcılar** ekranında deneme hesaplarına gerekli rolleri atayın. İzleyici ve operatör hesaplarıyla ayrı oturumlarda sayfaya erişimi, belge işlemlerini ve ek izinlerini sınayın. Deneme sitesinde iki eşzamanlı oturumla numara üretimini, ardından Excel indirmeyi kontrol edin.
+
+## Numaratör listelerinin görevleri
+
+**Site İçeriği → Numaratör** yöneticiler için bağlantı listesidir. Aşağıdaki 15 teknik listenin her birine `NUM_Test_` öneki eklenir. Örneğin belgeler `NUM_Test_Documents` listesinde tutulur.
+
+| Liste | Görevi |
+| --- | --- |
+| Categories | Formatları kategorilere ayırır. Kategori adı, kodu, rengi ve simgesini saklar. |
+| Formats | Güncel numara kalıbını, alan sırasını, sayaç kurallarını ve formatın etkinliğini tutar. |
+| FormatVersions | Format değişikliklerini sürüm, tarih, işlemi yapan hesap ve o sürümün kurallarıyla saklar. |
+| Sequences | Format sayaçlarını, istatistik toplamlarını ve ortak işlem kilidini tutar. Bekleyen işlem aşaması ve kaydedilen plan burada bulunur. |
+| Documents | Üretilen numaraları, formatı, belge durumunu, üretim zamanını, üreten hesabı ve girilen ek bilgileri tutar. |
+| Operations | Tekrarlanan istekleri tanır, önceki sonuçları bulur ve büyük aktarımların parçalarını saklar. |
+| Attachments | Belgeye bağlı dosyaları, dosya bilgilerini, yükleme durumunu ve SHA-256 özetini saklar. |
+| Roles | Uygulama rollerini ve her rolün izinlerini tanımlar. |
+| Users | SharePoint hesaplarını rollerle eşleştirir. Etkinlik ve grup üyeliği eşitleme durumunu tutar. |
+| Integrations | Entegrasyonların işlem yetkilerini, izinli formatlarını, geçerlilik süresini ve iptal bilgisini tutar. |
+| AuditLogs | İşlem türünü, işlemi başlatan hesabı, zamanı ve etkilenen kayıt sayısını kaydeder. |
+| Settings | Site genelindeki varsayılan domaini ve kurulum kabul sınamasının yazma, eşzamanlı değişiklik ve benzersizlik kontrolleri için deneme kayıtlarını saklar. |
+| Profiles | Kullanıcıların ad, soyad ve e-posta bilgilerini saklar. |
+| DocumentStatuses | Sistem ve kullanıcı tanımlı belge durumlarının adını, rengini ve sırasını tutar. |
+| SavedLists | Format alanlarında yeniden kullanılabilen kişisel seçim listelerini saklar. |
+
+### Tek belge üretiminde istekler
+
+Yerel REST testinde oturum ve liste bilgileri hazırken, daha önce kullanılmış, kategorisiz bir formatta tek belge için 36 okuma ve 13 yazma ölçüldü. Bunların 30'u Sequences, 8'i Documents, 5'i Operations, 3'ü Formats, 2'si AuditLogs ve 1'i DocumentStatuses içindi. İlk açılış, yetki kontrolleri ve ekran yenilemeleri bu ölçüme dahil değildir. Yeni bir sayaç, bağlı kategori veya eşzamanlı işlem sayıyı değiştirebilir.
+
+İşlem önce ortak kilidi alır, numaranın benzersizliğini kontrol eder ve planı kaydeder. Belge, sayaç ve toplamlar hazırlandığında hepsi doğrulanır, ardından tek adımda görünür olur. Uygulama güncellemeleri yeniden okuyup denetler, işlem sonucunu kaydeder ve kilidi bırakır. Toplu üretimde birden çok belge bu adımların bir bölümünü paylaşır.
 
 ## Sorun giderme
 
@@ -76,7 +126,8 @@ Numaratör sayfanın tamamını kaplar. Sayfada geri dönüş düğmesi veya kap
 | Site bilgisi veya HTTPS hatası | Hedef siteye ait klasik sayfayı doğrudan HTTPS ile açın. Sayfa bağlamındaki web adresini kontrol edin. |
 | Uygulama yüklenemedi | Tarayıcı ağ panelinde `numarator.js` isteğinin doğru siteye gittiğini, dosya yerine oturum açma HTML'i dönmediğini, MIME türünü ve okuma izinlerini kontrol edin. Gömülü stilleri de içeren modülün bütünlük özeti betik parçasıyla eşleşmelidir. |
 | Excel indirilemiyor | `assets/` altındaki Web Worker dosyasının erişimini ve sayfa ilkesinin bu dosyayı yüklemeye izin verdiğini doğrulayın. |
-| Yazma yanıtı alınamadı | Yeni bir numara istemeden önce **Sistem durumu → İşlem kurtarma** bölümünü inceleyin. Başka sekmede süren işlem olmadığını doğrulayın. İşlemi başlatan kişi veya site sahibi **KURTAR** ile kaydedilmemiş planı iptal edebilir ya da hazırlanmış işlemi tamamlayabilir. |
+| İşleminiz bekliyor | Önceki işlem sürerken veya yarıda kaldığında uyarı görünür. İsteği yeniden göndermeyin. Kilit açılınca uygulama otomatik devam eder. Bekleme uzarsa yöneticinize bildirin. Beş dakikalık bekleme süresi dolduğunda kilit korunur. Yeniden denemeden önce işlem sonucunu kontrol edin. |
+| Yazma yanıtı alınamadı | Yeni bir numara istemeden önce yöneticinizden **Sistem durumu → İşlem kurtarma** bölümünü incelemesini isteyin. Başka sekmede süren işlem olmadığını doğrulayın. Site sahibi veya doğrulanmış Numaratör yöneticisi **KURTAR** ile kaydedilmemiş planı iptal edebilir ya da hazırlanmış işlemi tamamlayabilir. |
 | Ek yükleme kesildi | Önce ek listesini yenileyin. Kayıt görünmüyorsa aynı hesapla aynı belgeye aynı dosyayı seçin. İstemci, bekleyen kaydın adını ve SHA-256 özetini doğrulayarak tamamlamayı dener. |
 
 ## Önceki sürüme dönüş

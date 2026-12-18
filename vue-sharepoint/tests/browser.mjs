@@ -4,10 +4,12 @@ import { readFile } from 'node:fs/promises'
 import { build } from 'vite'
 import { chromium } from 'playwright'
 import { unzipSync, strFromU8 } from 'fflate'
+import { marker } from '../src/sharepoint/catalog.ts'
 import { server } from '../test-support/sharepoint.ts'
-import { groups, initializeGate, schema } from '../src/domain/schema.ts'
+import { groups, initializeGate, schema, lists, create } from '../src/domain/schema.ts'
 import { resolveUser, seedAccess } from '../src/domain/access.ts'
 import { saveFormat } from '../src/domain/catalog.ts'
+import { gate, recover } from '../src/domain/publication.ts'
 import { history } from '../src/domain/queries.ts'
 import { registerIntegration } from '../src/domain/integration.ts'
 
@@ -22,17 +24,37 @@ try {
   page.on('requestfailed',r=>console.error('Request failed:',new URL(r.url()).origin,r.failure()?.errorText))
   let expectingDenial = process.argv.includes('--release')
   page.on('console',msg=>{
-    if(msg.type()!=='error' || (expectingDenial && msg.text().includes('403 (Forbidden)'))) return
+    if(msg.type()!=='error' || (expectingDenial && /403 \(Forbidden\)|503 \(Service Unavailable\)/.test(msg.text()))) return
     errors.push(msg.text().slice(0,200))
   })
   const button = name=>page.getByRole('button',{name,exact:true})
   const nav = name=>page.getByRole('link',{name,exact:true}).click()
   const shown = name=>page.getByText(name,{exact:true}).first().waitFor()
-  const definitions = 'Kategoriler ve Durumlar'
+  const managementTab = name=>page.locator('.n-tabs').getByText(name,{exact:true}).click()
+  async function checkDocumentList() {
+    const total = page.locator('.document-total')
+    await total.waitFor()
+    assert.equal(await total.evaluate(el=>getComputedStyle(el).whiteSpace),'nowrap')
+    const link = page.locator('a.number').first()
+    await link.waitFor()
+    assert.deepEqual(await link.evaluate(el=>{
+      const style = getComputedStyle(el)
+      return [style.textDecorationLine,style.fontSize,style.fontWeight]
+    }),['none','16px','700'])
+  }
   const choose = name=>page.locator('.n-base-select-option').filter({hasText:name}).click()
   async function checkListEditor() {
-    await nav('Format Yönetimi')
+    await nav('Yönetim')
+    await managementTab('Formatlar')
     await button('Yeni Format').click()
+    const trigger = page.locator('.segment-palette-item').first()
+    await trigger.hover()
+    const tooltip = page.locator('.n-tooltip').first()
+    await tooltip.waitFor()
+    const box = await tooltip.boundingBox()
+    assert.ok(box.width > 0 && box.width <= 320 && box.x >= 0 && box.x + box.width <= page.viewportSize().width,
+      'Segment tooltip must fit its content and stay inside the viewport')
+    await page.mouse.move(0,0)
     const addList = async()=>{
       await page.locator('.segment-palette-item').getByText('Seçim Listesi',{exact:true}).click()
       assert.equal(await page.locator('.segment-list input').count(),0)
@@ -48,26 +70,49 @@ try {
     await button('1. seçenekten sonra ekle').click()
     await page.getByLabel('2. seçenek adı',{exact:true}).fill('Planlama')
     await page.getByLabel('2. seçenek kodu',{exact:true}).fill('pl')
-    await page.getByPlaceholder('Yeni liste adı').fill('Bölümler')
-    await button('Yeni liste olarak kaydet').click()
-    await shown('Bölümler')
-    assert.ok(await button('Üzerine yaz').isDisabled())
+    const saved = page.locator('.saved-lists')
+    const listName = saved.getByLabel('Kayıtlı liste',{exact:true})
+    const toggle = saved.getByText('Kayıtlı Listeler',{exact:true})
+    assert.ok(await listName.isHidden())
+    await toggle.click()
+    await listName.waitFor()
+    assert.ok(await saved.getByRole('button',{name:'Ekle',exact:true}).isDisabled())
+    assert.ok(await saved.getByRole('button',{name:'Sil',exact:true}).isDisabled())
+    const desktop = page.viewportSize()
+    await page.setViewportSize({width:320,height:720})
+    await listName.fill('Bölümler')
+    const controls = saved.locator('.list-controls')
+    assert.ok(await controls.evaluate(row=>{
+      const boxes = [...row.children].map(child=>child.getBoundingClientRect())
+      return row.scrollWidth <= row.clientWidth && boxes[0].width >= 120 &&
+        boxes.every(box=>Math.abs(box.y-boxes[0].y)<4)
+    }),'List controls must stay on one line at 320px')
+    await page.setViewportSize(desktop)
+    await saved.getByRole('button',{name:'Ekle',exact:true}).click()
+    await shown('Liste kaydedildi.')
+    assert.equal(await listName.inputValue(),'Bölümler')
+    assert.ok(await saved.getByRole('button',{name:'Ekle',exact:true}).isDisabled())
+    assert.ok(await button('Güncelle').isDisabled())
     await button('1. seçeneği aşağı taşı').click()
     assert.equal(await name.inputValue(),'Planlama')
-    assert.ok(await button('Üzerine yaz').isEnabled())
+    assert.ok(await button('Güncelle').isEnabled())
     await button('1. seçeneği aşağı taşı').click()
-    assert.ok(await button('Üzerine yaz').isDisabled())
+    assert.ok(await button('Güncelle').isDisabled())
     await name.fill('Satış ofisi')
-    await button('Üzerine yaz').click()
-    await page.locator('.saved-lists button:disabled').filter({hasText:'Üzerine yaz'}).waitFor()
+    await button('Güncelle').click()
+    await page.locator('.saved-lists button:disabled').filter({hasText:'Güncelle'}).waitFor()
     await button('Uygula').click()
     await addList()
-    await page.locator('.saved-lists .n-base-selection').click()
+    assert.ok(await listName.isHidden())
+    await toggle.click()
+    await listName.click()
     await choose('Bölümler')
     assert.equal(await name.inputValue(),'Satış ofisi')
     await page.locator('.saved-lists').getByRole('button',{name:'Sil',exact:true}).click()
     await page.locator('.n-popconfirm').getByRole('button',{name:'Sil',exact:true}).click()
-    await page.locator('.saved-lists').getByRole('button',{name:'Sil',exact:true}).waitFor({state:'hidden'})
+    await shown('Liste silindi. Segmentteki seçenekler korundu.')
+    assert.ok(await saved.getByRole('button',{name:'Sil',exact:true}).isDisabled())
+    assert.equal(await listName.inputValue(),'')
     await page.locator('.n-popconfirm').waitFor({state:'hidden'})
     assert.equal(await name.inputValue(),'Satış ofisi')
     await name.focus()
@@ -90,9 +135,11 @@ try {
   if (process.argv.includes('--release')) {
     const {version} = JSON.parse(await readFile('package.json','utf8'))
     const files = unzipSync(await readFile('package/Numarator_SP2019_v'+version+'.zip'))
-    const {db,web:site,fetcher} = server()
+    const login = 'i:0#.w|DOMAIN\\owner'
+    const {db,web:site,fetcher} = server(login)
     let denied = true
-    const freshSite = new Map([
+    let offline = false
+    const siteOverrides = new Map([
       ['web/roledefinitions',{results:[
         {Id:20,RoleTypeKind:2,BasePermissions:{Low:'138612833',High:'176'}},
         {Id:50,RoleTypeKind:5},
@@ -105,6 +152,20 @@ try {
     const assets = []
     const apiCalls = []
     const classic = site+'/SitePages/Test.aspx'
+    async function checkWindow() {
+      const frame = await dialog.boundingBox()
+      assert.ok(frame.x >= 200 && frame.y >= 56 && frame.width < page.viewportSize().width)
+      assert.equal(await dialog.evaluate(d=>d.matches(':modal')),false)
+      assert.equal(await page.title(),'Ekip sitesi')
+      await page.locator('#quick-launch').click()
+      assert.ok(await page.locator('#quick-launch').evaluate(el=>document.activeElement===el))
+      await page.locator('#ribbon').click()
+      await button('Kullanıcı menüsü').click()
+      await shown('Profil')
+      await page.keyboard.press('Escape')
+      await page.getByText('Profil',{exact:true}).waitFor({state:'hidden'})
+      await dialog.waitFor()
+    }
     const dialog = page.getByRole('dialog',{name:'Numaratör',exact:true})
     async function checkShell() {
       assert.equal(await page.title(),'Numaratör')
@@ -118,18 +179,23 @@ try {
     }
     await page.route('**/*',async route=>{
       const url = route.request().url()
+      const windowPage = new URL(url).searchParams.has('classic-page')
       if (url.split('?')[0]===classic) return route.fulfill({contentType:'text/html',body:
-        '<!doctype html><meta charset="utf-8"><script>window._spPageContextInfo={webAbsoluteUrl:"'+site+'/"}</script>'+
+        '<!doctype html><meta charset="utf-8"><title>Ekip sitesi</title><script>window._spPageContextInfo={webAbsoluteUrl:"'+site+'/"}</script>'+
         '<style>button {color: red !important; min-width: 430px} #ribbon {position:fixed;right:0;z-index:2147483647}</style>'+
-        '<form><button id="ribbon" type="button">Düzenle</button><div style="transform:translateZ(0);overflow:hidden;height:80px">'+
+        '<form><button id="ribbon" type="button">Düzenle</button>'+
+        (windowPage ? '<a href="#/settings" id="quick-launch" style="position:absolute;top:90px;left:10px">Site içeriği</a>'+
+          '<div style="margin-left:200px;padding-top:60px;transform:translateZ(0)">' :
+          '<div style="transform:translateZ(0);overflow:hidden;height:80px">')+
         strFromU8(files['ScriptEditor.html'])+'</div></form>'})
       if (url.startsWith(site+'/_api/')) {
         remote.push(route.request().method())
         apiCalls.push({url,headers:route.request().headers()})
+        if (offline) return route.fulfill({status:503,contentType:'application/json',body:'{}'})
         if (denied) return route.fulfill({status:403,contentType:'application/json',body:'{}'})
         const req = route.request()
         const path = new URL(url).pathname.split('/_api/')[1]
-        if (req.method()==='GET' && freshSite.has(path)) return route.fulfill({json:{d:freshSite.get(path)}})
+        if (req.method()==='GET' && siteOverrides.has(path)) return route.fulfill({json:{d:siteOverrides.get(path)}})
         const res = await fetcher(url,{method:req.method(),headers:req.headers(),body:req.postData()})
         return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()})
       }
@@ -142,12 +208,14 @@ try {
       return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:Buffer.from(files[path])})
     })
     await page.goto(classic+'?x=1&awc=off#/system')
-    await shown('Sistem durumu')
+    await shown('Erişim yetkiniz bulunmuyor.')
+    assert.equal(new URL(page.url()).hash,'#/')
+    assert.equal(await page.getByText('Sistem durumu',{exact:true}).count(),0)
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await checkShell()
-    assert.ok((await button('Uygulamaya dön').boundingBox()).width<250)
-    await page.getByText(/HTTP 403 .*Erişim reddedildi/).waitFor()
+    assert.ok((await button('Tekrar dene').boundingBox()).width<250)
+    assert.equal(await page.getByText('Toplam Belge',{exact:true}).count(),0)
     assert.deepEqual(assets,['SiteAssets/Numarator/numarator.js'])
     assert.deepEqual(files['Script-Editor.txt'],files['ScriptEditor.html'])
     assert.ok(remote.length>0)
@@ -158,9 +226,16 @@ try {
     assert.deepEqual(sdk,['createNumarator'])
     console.log('Production ZIP loaded on HTTPS subsite. Denied REST requests cause no writes or demo fallback.')
     denied=false
+    offline=true
+    await button('Tekrar dene').click()
+    await shown('Bağlantı kurulamadı. Bağlantınızı kontrol edip tekrar deneyin.')
+    assert.equal(await page.getByText('Sistem durumu',{exact:true}).count(),0)
+    offline=false
     expectingDenial=false
+    await button('Tekrar dene').click()
+    await shown('Sistem durumu')
     await button('Yeniden denetle').click()
-    const missing = schema.length + Object.keys(groups).length + 1
+    const missing = schema.length + Object.keys(groups).length + 2
     await shown(missing+' kurulum öğesi eksik')
     assert.equal(await page.getByText('Eksik',{exact:true}).count(),missing)
     assert.equal(await page.getByText(/denetim başarısız/).count(),0)
@@ -172,10 +247,51 @@ try {
     assert.ok(apiCalls.slice(beforeLanding).every(({url})=>!url.includes('/getbytitle(') && !url.includes('/getbyname(')),
       'first visit must not address a missing list or group directly')
     assert.ok(remote.every(method=>method==='GET'))
-    freshSite.clear()
+    siteOverrides.clear()
     console.log('Fresh site audit reports missing lists, groups and role without writes.')
     await seedAccess(db)
     await initializeGate(db)
+    siteOverrides.set('web/currentuser',{Id:12,LoginName:'unassigned',Title:'Test',PrincipalType:1})
+    siteOverrides.set('web',{EffectiveBasePermissions:{Low:'138612833',High:'176'}})
+    for (const target of ['#/','#/system','#/documents']) {
+      await page.goto(classic+'?first='+encodeURIComponent(target)+target)
+      await shown('Erişim yetkiniz bulunmuyor.')
+      assert.equal(new URL(page.url()).hash,'#/')
+      assert.equal(await page.getByText('Sistem durumu',{exact:true}).count(),0)
+      assert.equal(await page.getByText('Toplam Format',{exact:true}).count(),0)
+      assert.equal(await button('Kullanıcı menüsü').count(),0)
+    }
+    assert.ok(remote.every(method=>method==='GET'))
+    const roles = await db.rows(lists.Roles)
+    async function signIn(id,role,group) {
+      const name = role+'-test'
+      const linked = roles.find(row=>row.NumCode===role)
+      await create(db,'Users',String(id),{id,username:name,display_name:name,role,
+        is_active:true,pending:false,memberships:[group]},{
+        Title:name,NumLogin:name,NumRoleCode:role,NumRole:linked.NumKey,RoleLookupId:linked.Id,
+      })
+      siteOverrides.set('web/currentuser',{Id:id,LoginName:name,Title:name,PrincipalType:1})
+      siteOverrides.set('web/currentuser/groups',{results:[{Title:group,Description:marker}]})
+    }
+    await signIn(7,'viewer',groups.reader)
+    await page.goto(classic+'?viewer=1#/system')
+    await shown('Sistem ve kurtarma için yönetici yetkisi gerekli.')
+    await shown('Toplam Format')
+    assert.equal(new URL(page.url()).hash,'#/')
+    assert.equal(await page.getByRole('link',{name:'Sistem ve kurtarma'}).count(),0)
+    assert.equal(await button('Kurulumu başlat').count(),0)
+    await button('Kullanıcı menüsü').click()
+    await page.getByText('Uygulamadan çık',{exact:true}).click()
+    await button('Tekrar giriş yap').waitFor()
+    assert.equal(new URL(page.url()).hash,'#/')
+    await signIn(8,'admin',groups.admin)
+    await page.goto(classic+'?app-admin=1#/system')
+    await shown('Bekleyen işlem yok.')
+    assert.equal(await button('Kurulumu başlat').count(),0)
+    assert.equal(await button('Sınamayı başlat').count(),0)
+    assert.ok(remote.every(method=>method==='GET'))
+    console.log('Access home, outage, viewer, logout and application administrator passed.')
+    siteOverrides.clear()
     const s = {db,user:await resolveUser(db,await db.currentUser())}
     const f = await saveFormat(s,'create',undefined,{
       code:'KABUL',name:'Kabul formatı',status:'active',segments_config:[
@@ -185,7 +301,7 @@ try {
     const integration = await registerIntegration(s,{name:'Deneme',all_formats:false,allowed_formats:[f.id],
       scopes:['numbers:read','numbers:generate'],expires_at:null})
     await page.goto(classic+'#/')
-    await nav('Format Yönetimi')
+    await nav('Yönetim')
     await shown('Kabul formatı')
     const previous = [assets.length,remote.length]
     await page.keyboard.press('Escape')
@@ -194,6 +310,8 @@ try {
     assert.deepEqual([assets.length,remote.length],previous,'Escape must retain the same instance')
     await button('Kullanıcı menüsü').click()
     await shown('Profil')
+    assert.ok((await page.locator('.n-dropdown-menu').first().boundingBox()).width < 360,
+      'The account menu must not stretch across the SharePoint web part')
     await page.keyboard.press('Escape')
     await page.getByText('Profil',{exact:true}).waitFor({state:'hidden'})
     await dialog.waitFor()
@@ -212,14 +330,42 @@ try {
     await page.keyboard.press('Escape')
     await checkShell()
     await button('Oluştur').click()
+    // Simulate another user's interrupted planning step while the generation modal is open.
+    const idleGate = await gate(db)
+    const blocked = await db.update(lists.Sequences,idleGate,{
+      NumPending:'other-request',
+      NumData:JSON.stringify({phase:'planning',actor:19,username:'other-operator',kind:'issue',
+        revision:JSON.parse(idleGate.NumData).revision,started:db.now().toISOString()}),
+    })
     await button('1 Numara Oluştur').click()
+    const warning = page.getByRole('alert').filter({hasText:'İşleminiz bekliyor'})
+    await warning.waitFor()
+    assert.equal(await warning.count(),1)
+    assert.doesNotMatch(await warning.innerText(),/other-operator|other-request/)
+    assert.equal((await gate(db)).etag,blocked.etag)
+    assert.equal((await history(s)).pagination.count,0)
+    await recover(s,blocked)
     await page.locator('.generated-item').filter({hasText:'K-00001'}).waitFor()
+    await warning.waitFor({state:'hidden'})
+    assert.equal((await history(s)).pagination.count,1)
+    console.log('Blocked generation alerts once, then continues after recovery.')
     assert.ok(apiCalls.some(call=>call.url===site+'/_api/contextinfo'))
     assert.ok(apiCalls.some(({headers})=>headers['x-http-method']==='MERGE' && headers['if-match'] && headers['x-requestdigest']))
     await button('Belgelerde Göster').click()
+    await checkDocumentList()
+    await page.locator('tbody').getByText('owner',{exact:true}).waitFor()
+    assert.equal((await history(s)).data[0].generated_by_username, login)
+    await page.getByPlaceholder('Başlangıç',{exact:true}).click()
+    await page.locator('.n-date-panel').first().waitFor()
+    await page.keyboard.press('Escape')
     await button('Excel indir').click()
     const xlsx = unzipSync((await download('Raporu indir (.xlsx)')).bytes)
     assert.ok(Object.entries(xlsx).some(([name,bytes])=>name.startsWith('xl/worksheets/') && strFromU8(bytes).includes('K-00001')))
+    const sheet = strFromU8(xlsx['xl/worksheets/sheet1.xml'])
+    assert.match(sheet, />owner</)
+    assert.doesNotMatch(sheet, /DOMAIN|Europe\/Istanbul/)
+    await page.getByRole('link',{name:'K-00001',exact:true}).click()
+    await page.locator('dd').filter({hasText:/^owner$/}).waitFor()
     const replay = await page.evaluate(async ({site,id})=>{
       const {createNumarator} = await import(site+'/SiteAssets/Numarator/client/numarator.js')
       const api = createNumarator(site,id)
@@ -276,19 +422,74 @@ try {
     await button('Formatlara dön').click()
     await button('Birim yazısı formatını seç').waitFor()
     console.log('Guided generation, editable defaults, backward navigation, status and repeat passed.')
+    await nav('Ayarlar')
+    await page.getByText('Dark',{exact:true}).click()
+    await page.locator('#numarator-app[data-theme="dark"]').waitFor()
     await checkListEditor()
+    await managementTab('Durumlar')
+    await button('Yeni durum').waitFor()
+    await nav('Belgeler')
+    await checkDocumentList()
+    await page.reload()
+    await nav('Yönetim')
+    await button('Yeni durum').waitFor()
+    await managementTab('Formatlar')
+    await shown('Kabul formatı')
     await page.setViewportSize({width:390,height:844})
     await page.goto(classic+'#/documents')
     await page.locator('.document-card').first().waitFor()
+    await checkDocumentList()
+    await page.locator('.document-card').first().getByText(/· owner$/).waitFor()
     assert.deepEqual(await dialog.boundingBox(),{x:0,y:0,...page.viewportSize()})
     await button('Menüyü aç').click()
     await page.keyboard.press('Escape')
     await dialog.waitFor()
     await button('Menüyü aç').click()
-    await nav('Format Yönetimi')
+    await nav('Yönetim')
     await shown('Kabul formatı')
     await page.keyboard.press('Escape')
     await checkShell()
+    await page.setViewportSize({width:1440,height:960})
+    await page.goto(classic+'?classic-page=1#/settings')
+    await page.getByText('Yönetici ayarları',{exact:true}).waitFor({timeout:3000})
+    await shown('v'+version)
+    const chooseMode = label=>page.getByText(label,{exact:true}).click({timeout:3000})
+    await checkShell()
+    const draft = page.locator('.n-form-item').filter({has: page.getByText('Ad',{exact:true})}).locator('input')
+    await draft.fill('Deneme')
+    const domain = page.locator('#default-domain')
+    assert.equal(await page.locator('.account-name').first().innerText(),'owner')
+    assert.equal(await page.locator('.n-form-item').filter({has:page.getByText('Kullanıcı adı',{exact:true})}).locator('input').inputValue(),'owner')
+    await domain.fill('DOMAIN')
+    await button('Domaini kaydet').click()
+    await shown('Varsayılan domain kaydedildi.')
+    const beforeSwitch = remote.length
+    await chooseMode('Pencere')
+    await page.locator('dialog[open]:not(:modal)').first().waitFor()
+    await checkWindow()
+    assert.equal(await draft.inputValue(),'Deneme')
+    assert.ok(remote.slice(beforeSwitch).every(method=>method==='GET'))
+    await page.setViewportSize({width:920,height:880})
+    await button('Menüyü aç').waitFor({timeout:3000})
+    await page.setViewportSize({width:1440,height:960})
+    await button('Menüyü aç').waitFor({state:'hidden'})
+
+    // Another administrator on the same browser still starts in full screen.
+    siteOverrides.set('web/currentuser',{Id:2,LoginName:'other',Title:'Diğer yönetici',PrincipalType:1})
+    await page.reload()
+    await shown('Yönetici ayarları')
+    await checkShell()
+    await page.locator('#default-domain:enabled').waitFor()
+    assert.equal(await domain.inputValue(),'DOMAIN')
+    console.log('Short profile login and shared site domain passed.')
+    siteOverrides.delete('web/currentuser')
+    await page.reload()
+    await shown('Yönetici ayarları')
+    await checkWindow()
+    await chooseMode('Tam ekran')
+    await page.locator('dialog:modal').first().waitFor()
+    await checkShell()
+    console.log('Admin display mode, SharePoint navigation and persistence passed.')
     console.log('Full-page isolation, menus, nested Esc, mobile navigation and XLSX passed.')
     console.log('Production app and standalone client share one REST counter. Replay and validation passed.')
   } else {
@@ -308,7 +509,7 @@ try {
       await route.fulfill({contentType,body:Buffer.from(assets.get(path))})
     })
     await page.goto(root)
-    await nav('Format Yönetimi')
+    await nav('Yönetim')
     await shown('Giden Evrak')
     await button('Oluştur').click()
     await button('1 Numara Oluştur').click()
@@ -316,6 +517,7 @@ try {
     assert.match(number,/^EVR-\d{4}-00004$/)
     assert.match((await download('CSV İndir')).name,/\.csv$/)
     await button('Belgelerde Göster').click()
+    await checkDocumentList()
     await page.getByPlaceholder('Numara ara...').fill(number)
     await button('Numarayı doğrula').click()
     await shown('Numara geçerli')
@@ -334,13 +536,19 @@ try {
     await page.locator('input[type=file]').setInputFiles([file,file])
     await button('belge.png dosyasını indir').nth(1).waitFor()
     assert.deepEqual((await download('belge.png dosyasını indir')).bytes,png)
-    await nav(definitions)
+    await nav('Yönetim')
+    await managementTab('Kategoriler')
     await button('Yeni kategori').click()
     await page.getByPlaceholder('Kategori adı').fill('Deneme')
     await page.getByPlaceholder('Ör. EVRAK').fill('DENEME')
+    await page.getByPlaceholder('Simge ara').fill('KLASÖR')
+    await button('Klasör').click()
+    await button('Simgeyi kaldır').click()
+    await button('Klasör').click()
     await button('Kaydet').click()
     await shown('DENEME')
-    await page.getByText('Doküman Durumları',{exact:true}).click()
+    await page.locator('.definition').filter({hasText:'DENEME'}).getByLabel('Klasör').waitFor()
+    await managementTab('Durumlar')
     await button('Yeni durum').click()
     await page.getByPlaceholder('Durum adı').fill('İnceleniyor')
     await button('Kaydet').click()
@@ -350,8 +558,8 @@ try {
     await firstStatus.click()
     await choose('İnceleniyor')
     await firstStatus.getByText('İnceleniyor',{exact:true}).waitFor()
-    await nav(definitions)
-    await page.getByText('Doküman Durumları',{exact:true}).click()
+    await nav('Yönetim')
+    await button('Yeni durum').waitFor()
     const definition = page.locator('.definition').filter({hasText:'İnceleniyor'})
     await definition.getByText('1 belge',{exact:true}).waitFor()
     await definition.getByRole('button',{name:'Düzenle'}).click()
@@ -363,15 +571,15 @@ try {
     await button('Excel indir').click()
     const report = unzipSync((await download('Raporu indir (.xlsx)')).bytes)
     assert.ok(strFromU8(report['xl/worksheets/sheet1.xml']).includes('Onay bekliyor'))
-    await nav(definitions)
-    await page.getByText('Doküman Durumları',{exact:true}).click()
+    await nav('Yönetim')
+    await button('Yeni durum').waitFor()
     await page.locator('.definition').filter({hasText:'Onay bekliyor'}).getByRole('button',{name:'Sil'}).click()
     assert.ok(await button('Aktar ve sil').isDisabled())
     await page.locator('.n-modal .n-base-selection').click()
     await choose('Kullanıldı')
     await button('Aktar ve sil').click()
     await shown('Durum silindi.')
-    await page.getByText('Kategoriler',{exact:true}).click()
+    await managementTab('Kategoriler')
     await page.locator('.definition').filter({hasText:'Yazışmalar'}).getByRole('button',{name:'Sil'}).click()
     assert.ok(await button('Aktar ve sil').isDisabled())
     await page.locator('.n-modal .n-base-selection').click()
@@ -384,7 +592,7 @@ try {
     await shown('Deneme')
     console.log('Category reassignment, custom status, rename, export and transfer passed.')
     await checkListEditor()
-    await nav('Format Yönetimi')
+    await nav('Yönetim')
     await button('Düzenle').first().click()
     await page.getByPlaceholder('Fatura Numarası').fill('Güncel Evrak')
     await button('Kaydet').click()
@@ -398,6 +606,7 @@ try {
     await button('Erişimi iptal et').waitFor()
     await nav('Ayarlar')
     await shown('Profil Ayarları')
+    assert.equal(await page.getByText('Yönetici ayarları',{exact:true}).count(),0)
     await nav('Sistem ve kurtarma')
     await shown('Deneme ortamı')
     await button('İlişkileri denetle').click()
@@ -407,6 +616,7 @@ try {
     await button('Menüyü aç').click()
     await nav('Belgeler')
     await page.locator('.document-card').first().waitFor()
+    await checkDocumentList()
     console.log('Passed generation, CSV, exact validation, XLSX, attachments, editing, accounts, integration, settings, recovery and mobile UI.')
     await button('Menüyü aç').click()
     await nav('Üretim')

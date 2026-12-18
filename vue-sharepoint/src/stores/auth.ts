@@ -7,6 +7,8 @@ import type { User, UserProfileUpdate } from '@/types'
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const sessionReady = ref(false)
+  const landing = ref<'denied' | 'offline' | 'signed-out' | null>(null)
+  const systemDenied = ref(false)
 
   const isAuthenticated = computed(() => sessionReady.value)
   const isAdmin = computed(() => user.value?.is_staff === true)
@@ -24,6 +26,7 @@ export const useAuthStore = defineStore('auth', () => {
     const response = await fetchCurrentUser()
     user.value = response.data.data
     sessionReady.value = true
+    landing.value = null
   }
 
   async function updateProfile(payload: UserProfileUpdate) {
@@ -35,6 +38,7 @@ export const useAuthStore = defineStore('auth', () => {
     const response = await logoutSession()
     if (!response.data?.success) throw new Error('Çıkış doğrulanamadı')
     clearSession()
+    landing.value = 'signed-out'
   }
 
   function clearSession() {
@@ -42,6 +46,6 @@ export const useAuthStore = defineStore('auth', () => {
     sessionReady.value = false
   }
 
-  return { user, isAuthenticated, isAdmin, can, canManageFormats, canWriteNumbers,
+  return { user, landing, systemDenied, isAuthenticated, isAdmin, can, canManageFormats, canWriteNumbers,
     fullName, logout, clearSession, fetchUser, updateProfile }
 })

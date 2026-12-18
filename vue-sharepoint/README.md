@@ -22,11 +22,11 @@ Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint ba
 
 `npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.3.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
 
-## Tam sayfa çalışma
+## Tam ekran ve pencere modu
 
 Klasik sayfada `ScriptEditor.html` veya aynı içeriğe sahip `Script-Editor.txt` kullanılır. Yükleyici HTTPS site adresini doğrular, ardından tek uygulama modülünü bütünlük kontrolüyle yükler. Paketleme sırasında Vue stilleri modüle gömülür. Excel çalışanı yalnızca rapor istendiğinde yüklenir. `client/numarator.js` ayrı entegrasyon istemcisidir.
 
-Yerel `dialog.showModal()` uygulamayı sayfanın üst katmanında açar. Shadow DOM, sayfanın stilleriyle uygulamanın stillerini ayırır. Vue pencere ve menüleri aynı katmana taşır. Naive UI olaylarını bu katmanda dinlemek için `evtd` uyarlaması kullanılır. Esc iç pencereleri kapatabilir, ana ekranı kapatmaz. Bu görünüm erişim yetkilerini değiştirmez.
+Uygulama varsayılan olarak `dialog.showModal()` ile tam ekranda açılır. Yöneticiler **Ayarlar → Yönetici ayarları** bölümünde **Pencere** seçeneğiyle SharePoint menülerine erişebilir. Bu modda `dialog.show()` aynı uygulamayı web bölümünde tutar. Seçim tarayıcıda site ve yönetici hesabına göre saklanır. Shadow DOM, sayfanın stilleriyle uygulamanın stillerini ayırır. Vue pencere ve menüleri aynı katmana taşır. Naive UI olaylarını bu katmanda dinlemek için `evtd` uyarlaması kullanılır. Esc iç pencereleri kapatabilir, ana ekranı kapatmaz. Bu görünüm erişim yetkilerini değiştirmez.
 
 ## İşlev ve uyumluluk
 
@@ -34,41 +34,52 @@ Yerel `dialog.showModal()` uygulamayı sayfanın üst katmanında açar. Shadow 
 | --- | --- |
 | Panel | Toplam, aktif, kullanılan ve iptal edilen sayılar, bugün, pazartesiyle başlayan hafta, ay, son 12 ayın etkinliği ve ilk 10 format |
 | Formatlar | Arama, filtre, ekleme, düzenleme, kopyalama, etkinleştirme, devre dışı bırakma, arşiv, sürüm geçmişi, kategori yönetimi ve önizleme |
-| Üretim | Adım adım tek numara üretimi ve canlı önizleme. Format Yönetimi üzerinden tek seferde 1–100 numara |
+| Üretim | Adım adım tek numara üretimi ve canlı önizleme. Yönetim → Formatlar üzerinden tek seferde 1–100 numara |
 | Belgeler | Detay, tam numara doğrulama, arama, durum, tarih, kategori ve format filtreleri, kopyalama, CSV, Excel ve 100 belgeye kadar toplu durum değişikliği |
 | Ekler | Belge başına birden çok ek, aynı isimle ayrı dosyalar, özgün adla indirme, dosya başına 25 MiB, PDF, DOCX, XLSX, PPTX, PNG ve JPEG. Site sınırı daha düşük olabilir |
 | Kullanıcılar | Windows hesabına rol atama, rol düzenleme, devretme, pasifleştirme, profil ve görünüm tercihleri. Parola ve davet işlemlerini kurum yönetir. Uygulamadan çıkış Windows oturumunu kapatmaz |
 | Entegrasyon | Aynı sitede kullanıcının yetkileriyle çalışan ES modülü, TypeScript kaynağı ve bildirimleri. Django anahtarları, sunucusuz çalışan bu sürüme taşınmaz |
 
-Tarih hesapları İstanbul saatini ve REST yanıtındaki sunucu saatini kullanır. Haftalar ISO takvimine göre hesaplanır. Sayaçlar kayıpsız ondalık metinle saklanır. Dönem değişikliklerinde ilgili dönemin en yüksek değerinden devam edilir. Belge numarası 200 karakterle sınırlıdır. Kullanıcı kodu, SharePoint'in döndürdüğü kullanıcı adıdır ve etki alanı içerebilir. Tarayıcı, doğrulama desenlerinde bazı karmaşık tekrarları, ileri/geri bakışları ve geri başvuruları reddeder. Mevcut özel desenleri yeniden kullanmadan önce sınayın.
+Tarih hesapları İstanbul saatini ve REST yanıtındaki sunucu saatini kullanır. Haftalar ISO takvimine göre hesaplanır. Sayaçlar kayıpsız ondalık metinle saklanır. Dönem değişikliklerinde ilgili dönemin en yüksek değerinden devam edilir. Belge numarası 200 karakterle sınırlıdır. Kullanıcı kodu yeni numaralarda ve önizlemelerde kısa kullanıcı adıdır. Önceden üretilen belge numaraları değişmez. Tarayıcı, doğrulama desenlerinde bazı karmaşık tekrarları, ileri/geri bakışları ve geri başvuruları reddeder. Mevcut özel desenleri yeniden kullanmadan önce sınayın.
 
 **Üretim** menüsünde aktif bir format seçin. Liste seçenekleri ve düzenlenebilir
 alanlar sırayla açılır. Önceki adımın başlığına tıklayarak girişinizi değiştirebilirsiniz.
 Önizlemede sayaç ve kontrol basamağı için `#`, rastgele karakterler için `X` görünür.
 **Numara Üret** bir belge oluşturur. **Aynı formatla tekrar** son girişlerinizi
 korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
-**Format Yönetimi → Oluştur** seçeneğini kullanın.
+**Yönetim → Formatlar → Oluştur** seçeneğini kullanın.
 
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 
 ### Kişisel listeler ve segmentler
 
-**Format Yönetimi** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.
+**Yönetim → Formatlar** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.
 Boş listeye 1–100 seçenek ekleyin. Her ad için benzersiz bir kod girin.
 Oklarla hem seçenekleri hem de segmentleri sıralayabilirsiniz.
 
-**Yeni liste olarak kaydet** sıralı adları ve kodları hesabınıza kaydeder. Daha sonra
-**Kayıtlı Listeler** bölümünden seçtiğiniz liste segmente kopyalanır. Segmentin anahtarı,
-etiketi ve açıklaması korunur. Seçenekleri veya sıralamayı değiştirince **Üzerine yaz**
-etkinleşir. Kişisel listeyi değiştirmek veya silmek önceki formatları etkilemez.
+Başlangıçta kapalı olan **Kayıtlı Listeler** bölümünü açın. Yeni bir ad yazıp
+**Ekle** ile seçenekleri hesabınıza kaydedin. Mevcut bir adı yazdığınızda
+**Ekle** devre dışı kalır. Açılır listeden bir kayıt seçtiğinizde seçenekler
+segmente kopyalanır. Segmentin anahtarı, etiketi ve açıklaması korunur.
+Seçenekleri veya sıralamayı değiştirince **Güncelle** etkinleşir. **Sil** yalnızca
+kişisel listeyi kaldırır. Önceki formatlar ve taslaktaki seçenekler korunur.
 Bir formatı görebilen kullanıcılar o formata kopyalanan seçenekleri de görebilir.
 
 **Uygula** segment değişikliklerini taslağa geçirir. **Kaydet** formatı kaydeder.
 Kaydedilmemiş değişikliklerle ayrılırken **Düzenlemeye devam et** taslağı korur.
 Sekmeyi kapatırken veya yenilerken uyarıyı tarayıcı gösterir.
 
+**Belgeler** ekranında numaraya tıklayarak ayrıntıları açabilirsiniz. **Excel indir**
+ile alınan raporda tarih ve saatler Türkiye saatine göre gösterilir. **Oluşturan** alanında
+SharePoint hesabının yalnızca kullanıcı adı görünür.
+
 ### Kategoriler ve Durumlar
+
+**Yönetim** menüsünde yetkilerinize göre **Formatlar**, **Durumlar** ve
+**Kategoriler** sekmeleri görünür. Son açtığınız sekme bu tarayıcıda hesabınız
+için hatırlanır. Kategori eklerken veya düzenlerken bir simge arayıp seçebilir
+ya da **Simgeyi kaldır** ile seçimi temizleyebilirsiniz.
 
 `categories.manage` yetkisiyle kategorileri ve belge durumlarını düzenleyebilirsiniz.
 Yeniden adlandırma mevcut belgelerde ve yeni raporlarda da görünür. Sistem
@@ -84,8 +95,12 @@ sayısını kontrol edin. Bu işlem belge numaralarını değiştirmez.
 
 ## Veri ve yetki sınırları
 
+[15 teknik listenin görevleri ve tek belge üretimindeki istekler](deployment/KURULUM.md#numaratör-listelerinin-görevleri)
+
 - İlk site sahibi **Sistem ve kurtarma** sayfasında önce salt okunur denetimi görür. `KUR` ile yalnızca uygulamanın işaretli ad alanında listeler, alanlar, dizinler, izin düzeyi, gruplar, başlangıç rolleri ve yayımlama kaydı hazırlanır. Aynı adlı yabancı nesne devralınmaz. Kurulum mevcut kayıtları temizlemez.
-- 15 liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings`, `Profiles`, `SavedLists` ve `DocumentStatuses` adlarının tamamı `NUM_Test_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kişisel listelerde okuma ve düzenleme kayıt sahibiyle sınırlıdır.
+- **Site İçeriği → Numaratör** bağlantı listesi site sahiplerine ve `NUM_Test_Admins` grubuna açılır. Kurulum 15 teknik listeyi bağlantılarını doğruladıktan sonra gizler. Liste adresleri, kimlikleri ve izinleri korunur. Gizlemek erişim iznini değiştirmez.
+- Etkin kullanıcı ataması ve eşleşen grup üyelikleri olmayan kullanıcılar ana sayfada erişim uyarısı görür. Bağlantı kesilirse **Tekrar dene** ile yeniden giriş yapılır. İstatistikler yalnızca panel yetkisiyle yüklenir.
+- 15 teknik liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings`, `Profiles`, `SavedLists` ve `DocumentStatuses` adlarının tamamı `NUM_Test_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kişisel listelerde okuma ve düzenleme kayıt sahibiyle sınırlıdır.
 - Rol tanımları 16 uygulama izni içerir. SharePoint grupları Readers, Operators, Designers, Uploaders, Downloaders ve Admins liste düzeyinde yetki verir. Üyelik değişikliklerini site sahibi yapar. Kesintide atama beklemede kalır. Kullanıcılar ekranındaki **Eşitle** eylemini kullanın. Site sahipleri ve izin mirasını kesen kurulum hesabı tam denetimi korur.
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
@@ -115,7 +130,9 @@ Uygulama değişikliklerinde kimlikler ve bağlantılar denetlenir. Kurulumda ot
 
 Üretim, durum ve katalog yazmaları tek bir `Sequences/publication` satırının ETag'i ile sıraya girer. Uygulama önce planı saklar, değişecek kayıtları hazırlar ve doğrular. Tek bir sürüm değişikliğiyle grubu görünür kılar. Ardından kayıtları son hâline getirip işlem makbuzunu ve günlüğü tamamlar. Liste düzeyinde fiziksel geri alma yoktur. Üretilmiş belgesi bulunan format silinemez. Silinen formatların kodları korunur. Büyük aktarımların parçaları `Operations` listesinde saklanır. Kesintide yayımlanmamış parçalar tek başına kayıtları değiştirmez.
 
-Kesintide otomatik kilit devralınmaz. Başlatan kişi veya site sahibi, diğer sekmelerin durduğunu doğruladıktan sonra **Sistem ve kurtarma → KURTAR** ile henüz kaydedilmemiş planı iptal eder veya hazırlanmış işlemi tamamlar. Manuel liste değişikliği ve sürüm uyuşmazlığında önce yetkili incelemesi gerekir. Aynı sekmede aynı istek tekrarlandığında belirsiz üretim yanıtı için tutulan işlem anahtarı yeniden kullanılır. Yeni bir sekmede tekrar üretmeden önce geçmişi denetleyin.
+Toplu üretimde numara çakışması, kayıt anahtarı denetimleri ve sonuç okumaları en fazla 20 GET içeren [SharePoint REST toplu istekleri](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/make-batch-requests-with-the-rest-apis) ile yapılır. Tek belge üretimi ve yazmalar tekil kalır. Sunucu `_api/$batch` için 404, 405 veya 501 döndürürse o istemci tekil okumalara döner. Eksik veya hatalı alt yanıt üretimi durdurur. Yayımlanmış işlemler için geçmişi kontrol edin.
+
+Kesintide otomatik kilit devralınmaz. Sistem ekranını yalnızca site sahibi ve doğrulanmış Numaratör yöneticisi kullanabilir. Her ikisi de başka bir kullanıcının işlemini kurtarabilir. Yönetici, diğer sekmelerin durduğunu doğruladıktan sonra **Sistem ve kurtarma → KURTAR** ile henüz kaydedilmemiş planı iptal eder veya hazırlanmış işlemi tamamlar. Manuel liste değişikliği ve sürüm uyuşmazlığında önce yetkili incelemesi gerekir. Aynı sekmede aynı istek tekrarlandığında belirsiz üretim yanıtı için tutulan işlem anahtarı yeniden kullanılır. Yeni bir sekmede tekrar üretmeden önce geçmişi denetleyin.
 
 Filtreli geçmiş ve Excel, son kayıt kimliğini sabitleyip en fazla 2.000 kimliklik aralıkları tarar. REST sayfaları en fazla 500 satırdır. Filtreli tam sayımın süresi ve ağ trafiği geçmişle birlikte artar. Excel işlemi tarayıcıdaki bir Worker üzerinde yürür. Tarama sırasında yayımlama sürümü değişirse tutarsız rapor indirilmez. Büyük aktarımları sakin saatlerde yapın.
 

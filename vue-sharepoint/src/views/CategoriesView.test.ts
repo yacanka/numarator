@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
 import { getStatuses } from '../../test-support/fixtures.ts'
 
-function setup(context: any, grants: string[]) {
+function setup(context: any, grants: string[], categories = true) {
   const calls: any[] = []
   const category = { id: 'c1', revision: 4, name: 'Yapım', code: 'YPM', icon: '', color: '#2476bc', order: 2,
     format_count: 3, document_count: 109 }
@@ -16,7 +16,7 @@ function setup(context: any, grants: string[]) {
       deleteCategory: capture, updateCategory: capture, createCategory: capture,
     } },
   })
-  const view = harness.mount('@/views/CategoriesView.vue')
+  const view = harness.mount('@/views/CategoriesView.vue', { categories })
   context.after(view.unmount)
   return { state: view.state, category, calls }
 }
@@ -35,8 +35,7 @@ test('deleting a linked category requires an explicit destination and passes con
 })
 
 test('system codes are protected and transfers cannot bypass cancellation permissions', async t => {
-  const { state, calls } = setup(t, ['categories.manage', 'numbers.cancel'])
-  state.switchTab('statuses')
+  const { state, calls } = setup(t, ['categories.manage', 'numbers.cancel'], false)
   await flushPromises()
   const active = state.entries[0]
   state.confirmRemoval(active)
@@ -69,4 +68,23 @@ test('readers have no management actions', async t => {
   state.replacement = state.destinations[0].value
   await state.remove()
   assert.deepEqual(calls, [])
+})
+
+test('icon search supports Turkish, unknown stored icons survive unrelated edits', async t => {
+  const { state, category, calls } = setup(t, ['categories.manage'])
+  state.open({ ...category, icon: '📁' })
+  await state.save()
+  assert.equal(calls[0][1].icon, '📁')
+  state.open(category)
+  state.draft.icon = 'ion:folder'
+  await state.save()
+  assert.equal(calls[1][1].icon, 'ion:folder')
+  const picker = createVueHarness().mount('@/components/format/CategoryIconPicker.vue', { value: 'ion:folder', disabled: false })
+  t.after(picker.unmount)
+  assert.equal(picker.state.selected.label, 'Klasör')
+  picker.state.search = 'FİNANS'
+  assert.deepEqual(Array.from(picker.state.matches, (item: any) => item.key), ['ion:cash'])
+  picker.props.value = 'constructor'
+  await flushPromises()
+  assert.equal(picker.state.selected, undefined)
 })

@@ -1,6 +1,9 @@
 // src/router/index.ts
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { managementTabs } from './management'
 import { useAuthStore } from '@/stores/auth'
+import { isSiteOwner } from '@/runtime'
+import { SpError } from '@/sharepoint/store'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -9,7 +12,7 @@ const router = createRouter({
       path: '/system',
       name: 'System',
       component: () => import('@/views/SystemView.vue'),
-      meta: { public: true },
+      meta: { requiresAdmin: true },
     },
     {
       path: '/',
@@ -20,7 +23,7 @@ const router = createRouter({
           path: '',
           name: 'Dashboard',
           component: () => import('@/views/DashboardView.vue'),
-          meta: { title: 'Dashboard', permission: 'dashboard.view' },
+          meta: { title: 'Dashboard' },
         },
         {
           path: 'production',
@@ -28,18 +31,11 @@ const router = createRouter({
           component: () => import('@/views/ProductionView.vue'),
           meta: { title: 'Üretim', permission: 'numbers.generate' },
         },
-        {
-          path: 'formats',
-          name: 'Formats',
-          component: () => import('@/views/FormatsView.vue'),
-          meta: { title: 'Format Yönetimi', permission: 'formats.view' },
-        },
-        {
-          path: 'categories',
-          name: 'Categories',
-          component: () => import('@/views/CategoriesView.vue'),
-          meta: { title: 'Kategoriler ve Durumlar', permission: 'categories.view' },
-        },
+        ...managementTabs.map(({ name, path, permission }) => ({
+          path, name,
+          component: () => import('@/views/ManagementView.vue'),
+          meta: { title: 'Yönetim', permission },
+        })),
         {
           path: 'formats/:id/versions',
           name: 'Versions',
@@ -86,7 +82,7 @@ const router = createRouter({
         {
           path: 'settings',
           name: 'Settings',
-          component: () => import('@/views/SettingsView.vue'),
+          component: () => import('@/views/SharePointSettingsView.vue'),
           meta: { title: 'Ayarlar' },
         },
       ],
@@ -95,23 +91,34 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  if (to.meta.public) return
   const authStore = useAuthStore()
+  const home = to.name === 'Dashboard'
+  const system = to.name === 'System'
+  if (!home) authStore.systemDenied = false
+  const redirectHome = { name: 'Dashboard', replace: true }
 
-  if (!authStore.user) {
+  // A blocked home must never mount the dashboard or retry a failed login in a redirect loop.
+  if (authStore.landing) return home || redirectHome
+  if (!authStore.user || system) {
     try {
       await authStore.fetchUser()
-    } catch {
-      return { name: 'System' }
+    } catch (error) {
+      authStore.clearSession()
+      const status = error instanceof SpError ? error.status : 0
+      if (system || status === 404 || status === 503) {
+        try {
+          if (await isSiteOwner()) return system || { name: 'System', replace: true }
+        } catch {
+          // Ownership could not be verified. Do not reveal the setup screen.
+        }
+      }
+      authStore.landing = [401, 403, 404].includes(status) ? 'denied' : 'offline'
+      return home || redirectHome
     }
   }
-
-  if (!to.meta.public && !authStore.isAuthenticated) {
-    return { name: 'System' }
-  }
-
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
-    return { name: 'Dashboard' }
+    authStore.systemDenied = system
+    return redirectHome
   }
   if (typeof to.meta.permission === 'string' && !authStore.can(to.meta.permission)) {
     if (to.meta.permission.startsWith('formats.') && authStore.can('formats.view')) return { name: 'Formats' }

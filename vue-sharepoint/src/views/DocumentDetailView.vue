@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NIcon, NSpin, NTag, NText, useMessage } from 'naive-ui'
 import { ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
+import { creatorName } from '@/files/creator'
 import { documentsApi, type DocumentDetail } from '@/api/documents'
 import DocumentAttachments from '@/components/document/DocumentAttachments.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -71,7 +72,7 @@ async function copyNumber() {
         <n-card title="Belge bilgileri">
           <dl>
             <dt>Sıra numarası</dt><dd>{{ doc.sequence_value }}</dd>
-            <dt>Oluşturan</dt><dd>{{ doc.generated_by_username || '—' }}</dd>
+            <dt>Oluşturan</dt><dd>{{ creatorName(doc.generated_by_username) || '—' }}</dd>
             <dt>Oluşturulma</dt><dd>{{ date(doc.generated_at) }}</dd>
             <template v-if="doc.used_at">
               <dt>Kullanım</dt><dd>{{ date(doc.used_at) }}</dd>

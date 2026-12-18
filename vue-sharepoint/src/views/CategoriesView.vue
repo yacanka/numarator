@@ -2,9 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import {
   NAlert, NButton, NCard, NColorPicker, NEmpty, NForm, NFormItem, NIcon, NInput, NInputNumber,
-  NModal, NSelect, NSpace, NSpin, NTab, NTabs, NTag, NText, useMessage,
+  NModal, NSelect, NSpace, NSpin, NTag, NText, useMessage,
 } from 'naive-ui'
 import { AddOutline, RefreshOutline } from '@vicons/ionicons5'
+import CategoryIconPicker from '@/components/format/CategoryIconPicker.vue'
+import { categoryIcon } from '@/components/format/categoryIcons'
 import { documentsApi } from '@/api/documents'
 import { formatsApi } from '@/api/formats'
 import { renderStatusOption } from '@/composables/useDocumentStatuses'
@@ -15,8 +17,7 @@ type Entry = FormatCategory | DocumentStatus
 const auth = useAuthStore()
 const message = useMessage()
 const canManage = computed(() => auth.can('categories.manage'))
-const tab = ref<'categories' | 'statuses'>('categories')
-const categories = computed(() => tab.value === 'categories')
+const props = defineProps<{ categories: boolean }>()
 const entries = ref<Entry[]>([])
 const loading = ref(false)
 const failure = ref('')
@@ -37,10 +38,10 @@ const destinations = computed(() => {
     .filter(item => item.code !== removing.value?.code && ('id' in item ||
       auth.can(item.code === 'cancelled' ? 'numbers.cancel' : 'numbers.status')))
     .map(item => ({ label: item.name, value: 'id' in item ? item.id : item.code, color: item.color }))
-  if (categories.value) choices.push({ label: 'Kategorisiz', value: uncategorized, color: '#888888' })
+  if (props.categories) choices.push({ label: 'Kategorisiz', value: uncategorized, color: '#888888' })
   return choices
 })
-const valid = computed(() => !!draft.value.name.trim() && (!categories.value || !!draft.value.code.trim())
+const valid = computed(() => !!draft.value.name.trim() && (!props.categories || !!draft.value.code.trim())
   && Number.isInteger(draft.value.order) && draft.value.order >= 0)
 
 let request = 0
@@ -49,7 +50,7 @@ async function load() {
   loading.value = true
   failure.value = ''
   try {
-    const response = categories.value ? await formatsApi.getCategories() : await documentsApi.getStatuses()
+    const response = props.categories ? await formatsApi.getCategories() : await documentsApi.getStatuses()
     if (current === request) entries.value = response.data.data
   } catch (err: any) {
     if (current === request) failure.value = err.response?.data?.error?.message || 'Kayıtlar alınamadı. Tekrar deneyin.'
@@ -58,13 +59,6 @@ async function load() {
   }
 }
 onMounted(load)
-
-function switchTab(value: 'categories' | 'statuses') {
-  if (saving.value || tab.value === value) return
-  tab.value = value
-  entries.value = []
-  load()
-}
 
 function open(item?: Entry) {
   editing.value = item
@@ -100,7 +94,7 @@ function save() {
   const item = editing.value
   const { name, code, icon, color, order } = draft.value
   const values = { name: name.trim(), color, order }
-  if (categories.value) {
+  if (props.categories) {
     const category = { ...values, code: code.trim().toUpperCase(), icon: icon.trim() }
     return run(() => item && 'id' in item
       ? formatsApi.updateCategory(item.id, { ...category, revision: item.revision })
@@ -139,18 +133,13 @@ function remove() {
 
 <template>
   <n-space vertical size="large">
-    <n-space align="center" justify="space-between">
-      <h1>Kategoriler ve Durumlar</h1>
-      <n-button v-if="canManage" type="primary" :disabled="loading || !!failure || saving" @click="open()">
+    <n-space v-if="canManage" justify="end">
+      <n-button type="primary" :disabled="loading || !!failure || saving" @click="open()">
         <template #icon><n-icon :component="AddOutline" /></template>
         {{ categories ? 'Yeni kategori' : 'Yeni durum' }}
       </n-button>
     </n-space>
     <n-card>
-      <n-tabs :value="tab" @update:value="switchTab">
-        <n-tab name="categories">Kategoriler</n-tab>
-        <n-tab name="statuses">Doküman Durumları</n-tab>
-      </n-tabs>
       <div class="toolbar">
         <n-text depth="3">{{ categories
           ? 'Kategori değişiklikleri bağlı formatlara ve bu formatlarla üretilen belgelere yansır.'
@@ -165,7 +154,12 @@ function remove() {
         <div v-for="item in entries" :key="item.code" class="definition">
           <div class="identity">
             <strong class="status-label" :style="{ '--status-color': item.color }">
-              {{ 'icon' in item && item.icon ? item.icon + ' ' : '' }}{{ item.name }}
+              <template v-if="'icon' in item && item.icon">
+                <n-icon v-if="categoryIcon(item.icon)" :component="categoryIcon(item.icon)?.icon"
+                  :aria-label="categoryIcon(item.icon)?.label" role="img" :size="18" />
+                <span v-else>{{ item.icon }}</span>
+              </template>
+              {{ item.name }}
             </strong>
             <n-tag v-if="'id' in item" size="small">{{ item.code }}</n-tag>
             <n-tag v-else-if="item.system" size="small" round>Sistem</n-tag>
@@ -190,10 +184,12 @@ function remove() {
       <n-form-item label="Ad">
         <n-input v-model:value="draft.name" :maxlength="100" :placeholder="categories ? 'Kategori adı' : 'Durum adı'" />
       </n-form-item>
-      <div v-if="categories" class="fields">
+      <template v-if="categories">
         <n-form-item label="Kod"><n-input v-model:value="draft.code" :maxlength="50" placeholder="Ör. EVRAK" /></n-form-item>
-        <n-form-item label="Simge"><n-input v-model:value="draft.icon" :maxlength="50" placeholder="İsteğe bağlı" /></n-form-item>
-      </div>
+        <n-form-item label="Simge">
+          <category-icon-picker v-model:value="draft.icon" :disabled="saving" />
+        </n-form-item>
+      </template>
       <div class="fields">
         <n-form-item label="Sıra">
           <n-input-number v-model:value="draft.order" :min="0" :precision="0" />
@@ -236,9 +232,8 @@ function remove() {
 </template>
 
 <style scoped>
-h1 { margin: 0; font-size: 24px; }
 .toolbar, .definition, .identity { display: flex; align-items: center; gap: 12px; }
-.toolbar { justify-content: space-between; margin: 16px 0; }
+.toolbar { justify-content: space-between; margin-bottom: 16px; }
 .definition { flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--n-border-color); }
 .identity { flex: 1 1 220px; flex-wrap: wrap; min-width: 0; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }

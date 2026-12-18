@@ -1,3 +1,4 @@
+import { usePublicationWaitStore } from '../stores/publicationWait.ts'
 import { session } from '../runtime.ts'
 import { asApiError } from '../domain/errors.ts'
 import { canonical, fail, hash, requireGrant, type Session } from '../domain/schema.ts'
@@ -55,7 +56,7 @@ async function documents(s:Session,id:string,action:string,input:any,signal?:Abo
 /** Preserve the existing views' response contracts without an HTTP proxy. */
 async function invoke<T>(method:string,path:string,input:any={},signal?:AbortSignal):Promise<{data:T}> {
   try {
-    const s = await session()
+    const s = { ...await session(), onPublicationWait: () => usePublicationWaitStore().begin() }
     signal?.throwIfAborted()
     const [,resource,id='',action=''] = path.split('/')
     let result:unknown

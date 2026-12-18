@@ -16,6 +16,10 @@ export function optionsError(options: ListChoice[]) {
   return ''
 }
 
+function nameKey(name: string) {
+  return name.normalize('NFC').toLowerCase().replace(/\u0307/g, '').trim().replace(/\s+/g, ' ')
+}
+
 function copy(options: ListChoice[]) {
   return options.map(({ label, code }) => ({ label, code }))
 }
@@ -32,17 +36,23 @@ export function useSavedLists(choices: Ref<ListChoice[]>, enabled: boolean) {
   const initial = copy(choices.value)
   const lists = ref<SavedList[]>([])
   const selectedId = ref<string | null>(null)
-  const listName = ref('')
+  const listName = ref<string | null>('')
+  const trimmedName = computed(() => (listName.value ?? '').trim())
+  const query = computed(() => nameKey(trimmedName.value))
   const loadingLists = ref(false)
   const listAction = ref<ListAction | null>(null)
   const savingList = computed(() => listAction.value !== null)
   const loadFailed = ref(false)
   let disposed = false
 
-  const listOptions = computed(() => lists.value.map(item => ({ label: item.name, value: item.id })))
-  const selectedList = computed(() => lists.value.find(item => item.id === selectedId.value))
+  const selectedList = computed(() => lists.value.find(item =>
+    item.id === selectedId.value && nameKey(item.name) === query.value))
+  const listOptions = computed(() => lists.value
+    .filter(item => selectedList.value || nameKey(item.name).includes(query.value))
+    .map(item => ({ label: item.name, value: item.id })))
   const canSave = computed(() => !loadingLists.value && !loadFailed.value && !savingList.value && !optionsError(choices.value))
-  const canCreate = computed(() => canSave.value && !!listName.value.trim())
+  const canCreate = computed(() => canSave.value && !!query.value &&
+    [...trimmedName.value].length <= 100 && !lists.value.some(item => nameKey(item.name) === query.value))
   const canOverwrite = computed(() => canSave.value && !!selectedList.value &&
     !sameOptions(choices.value, selectedList.value.options))
 
@@ -62,8 +72,9 @@ export function useSavedLists(choices: Ref<ListChoice[]>, enabled: boolean) {
   }
 
   function selectList(id: string | null) {
-    if (savingList.value || selectedId.value === id) return
+    if (savingList.value || selectedList.value?.id === id) return
     if (!id) {
+      listName.value = ''
       selectedId.value = null
       return
     }
@@ -71,11 +82,18 @@ export function useSavedLists(choices: Ref<ListChoice[]>, enabled: boolean) {
     if (!item) return
     const apply = () => {
       selectedId.value = item.id
+      listName.value = item.name
       choices.value = copy(item.options)
     }
     if (sameOptions(choices.value, selectedList.value?.options ?? initial) ||
         sameOptions(choices.value, item.options)) return apply()
+    // AutoComplete emits the option label immediately after select. Restore
+    // the previous text if the user closes the dialog without loading it.
+    const previousName = listName.value
     dialog.warning({
+      onAfterLeave: () => {
+        if (selectedList.value?.id !== id) listName.value = previousName
+      },
       title: 'Seçenekler değiştirilsin mi?',
       content: 'Düzenlediğiniz seçenekler kayıtlı listedeki seçeneklerle değiştirilecek.',
       style: { width: 'min(460px, calc(100vw - 24px))' },
@@ -92,7 +110,7 @@ export function useSavedLists(choices: Ref<ListChoice[]>, enabled: boolean) {
       if (disposed) return
       message.error(error.response?.data?.error?.message || 'Liste işlemi tamamlanamadı.')
       // Keep the draft, but do not allow a stale edit to overwrite a newly fetched revision.
-      if (kind !== 'create' && [404, 409].includes(error.response?.status)) {
+      if ([404, 409].includes(error.response?.status)) {
         selectedId.value = null
         await loadLists()
       }
@@ -106,15 +124,15 @@ export function useSavedLists(choices: Ref<ListChoice[]>, enabled: boolean) {
     lists.value = [...lists.value.filter(list => list.id !== item.id), item]
       .sort((a, b) => a.name.localeCompare(b.name, 'tr'))
     selectedId.value = item.id
+    listName.value = item.name
     message.success('Liste kaydedildi.')
   }
 
   function createList() {
     if (!canCreate.value) return
     return write('create', async () => {
-      const { data } = await savedListsApi.create({ name: listName.value.trim(), options: copy(choices.value) })
+      const { data } = await savedListsApi.create({ name: trimmedName.value, options: copy(choices.value) })
       saved(data.data)
-      listName.value = ''
     })
   }
 
@@ -136,6 +154,7 @@ export function useSavedLists(choices: Ref<ListChoice[]>, enabled: boolean) {
       await savedListsApi.remove(item.id, item.revision)
       if (disposed) return
       selectedId.value = null
+      listName.value = ''
       lists.value = lists.value.filter(list => list.id !== item.id)
       message.success('Liste silindi. Segmentteki seçenekler korundu.')
     })

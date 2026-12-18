@@ -1,0 +1,14 @@
+/* vueuc mounts its structural rules in document.head, outside a web part's
+   shadow root. Keep the same low-specificity layout in both application bundles. */
+:where(.v-binder-follower-container) {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0;
+  pointer-events: none;
+}
+:where(.v-binder-follower-content) { position: absolute; }
+:where(.v-binder-follower-content > *) { pointer-events: auto; }
+:where(.v-vl) { max-height: inherit; height: 100%; overflow: auto; min-width: 1px; }
+:where(.v-x-scroll) { overflow: auto; }
+:where(.v-vl:not(.v-vl--show-scrollbar), .v-x-scroll) { scrollbar-width: none; }
+:where(.v-overflow [v-hidden]) { display: none !important; }

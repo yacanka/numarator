@@ -5,7 +5,7 @@ import { NAlert, NButton, NCard, NInput, NTag, NText } from 'naive-ui'
 import { bootstrap, checkIntegrity, database, isDemo, session } from '@/runtime'
 import { acceptance, hasBootstrap, type AcceptanceReport } from '@/domain/acceptance'
 import { gate, pending, recover } from '@/domain/publication'
-import { schema } from '@/domain/schema'
+import { directory, schema } from '@/domain/schema'
 import { SharePointClient } from '@/sharepoint/client'
 import { audit, provision, type Check } from '@/sharepoint/provision'
 import { SpError, type Row } from '@/sharepoint/store'
@@ -59,7 +59,7 @@ async function refreshGate() {
   const current = pending(row)
   if (current) {
     const { user } = await session()
-    canRecover.value = user.is_superuser || user.id === current.actor
+    canRecover.value = user.is_staff === true
   }
   snapshot.value = row
 }
@@ -73,8 +73,11 @@ async function health() {
     db.clearSchema()
     owner.value = (await db.currentUser()).isOwner
     if (owner.value) {
-      checks.value = await audit(db, schema)
-      if (incomplete.value) return
+      checks.value = await audit(db, schema, directory)
+      // The optional navigation list must not prevent recovery during a 1.3 upgrade.
+      if (checks.value.some(check => !check.ok && check.name !== 'Numaratör')) return
+    } else if (!(await session()).user.is_staff) {
+      throw new SpError('Yönetici yetkisi gerekli.', 403)
     }
     ready.value = true
     initialized.value = await hasBootstrap(db)
@@ -90,10 +93,11 @@ function inspect() {
 function install() {
   return run('Kurulum sürüyor', async () => {
     const db = live()
+    if (intent.value) throw new SpError('Önce bekleyen işlemi tamamlayın.', 409)
     const confirmation = setupCode.value
     setupCode.value = ''
     ready.value = initialized.value = false
-    checks.value = await provision(db, schema, confirmation)
+    checks.value = await provision(db, schema, confirmation, directory)
     if (incomplete.value) return
     ready.value = true
     await bootstrap(db)
@@ -106,6 +110,7 @@ function install() {
 
 function inspectRelations() {
   return run('İlişkiler denetleniyor', async () => {
+    if (!demo && !(await live().currentUser()).isOwner) throw new SpError('Site sahibi gerekli.', 403)
     const {checked} = await checkIntegrity(database())
     notice.value = checked+' kayıt ve rol bağlantıları doğrulandı.'
   })
@@ -176,8 +181,8 @@ onMounted(inspect)
         <n-button :disabled="!!busy" @click="inspect">Yeniden denetle</n-button>
         <n-tag v-if="missing" type="warning">{{ missing }} kurulum öğesi eksik</n-tag>
         <n-tag v-if="failed" type="error">{{ failed }} denetim başarısız</n-tag>
-        <n-tag v-else-if="initialized || (demo && snapshot)" type="success">Hazır</n-tag>
-        <n-tag v-else-if="ready && !busy" type="warning">Başlangıç kayıtları eksik</n-tag>
+        <n-tag v-else-if="!missing && (initialized || (demo && snapshot))" type="success">Hazır</n-tag>
+        <n-tag v-else-if="ready && !initialized && !busy" type="warning">Başlangıç kayıtları eksik</n-tag>
       </div>
       <p v-if="!demo && !owner && !busy && !error">Kurulum ve izin denetimi için site yöneticisi gerekli.</p>
       <details v-if="checks.length" :open="incomplete" class="results">
@@ -193,9 +198,9 @@ onMounted(inspect)
       </details>
     </n-card>
 
-    <n-card v-if="!demo && owner && !initialized" title="Numaratör kurulumu" :bordered="false">
+    <n-card v-if="!demo && owner && (!initialized || incomplete)" title="Numaratör kurulumu" :bordered="false">
       <p>Eksik NUM_Test_ listeleri, sütunları, dizinleri ve grupları oluşturulur.
-        Yeni listelere ayrı izinler atanır. Kurulumu yapan hesap ve site sahipleri tam denetimi korur.</p>
+        Numaratör bağlantı listesi doğrulanınca teknik listeler Site İçeriği’nden gizlenir. Bağlantı listesine site sahipleri tam denetim, Numaratör yöneticileri okuma izniyle erişir.</p>
       <p>KUR işleminden sonra profil listesine erişimi olan kullanıcılar tüm profillerdeki ad, soyad
         ve e-posta bilgilerini okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir.</p>
       <p>Eski kurulumda önce yedek alın, yazmaları durdurun ve bekleyen işlemleri tamamlayın.
@@ -203,8 +208,8 @@ onMounted(inspect)
       <label for="num-setup">Onaylamak için <strong>KUR</strong> yazın.</label>
       <div class="actions">
         <n-input v-model:value="setupCode" :input-props="{ id: 'num-setup' }" :disabled="!!busy" />
-        <n-button type="primary" :disabled="!!busy || setupCode !== 'KUR'" @click="install">
-          {{ ready ? 'Başlangıç kayıtlarını tamamla' : 'Kurulumu başlat' }}
+        <n-button type="primary" :disabled="!!busy || !!intent || setupCode !== 'KUR'" @click="install">
+          {{ ready && !incomplete ? 'Başlangıç kayıtlarını tamamla' : 'Kurulumu başlat' }}
         </n-button>
       </div>
     </n-card>
@@ -226,7 +231,7 @@ onMounted(inspect)
             </n-button>
           </div>
         </template>
-        <p v-else>İşlemi başlatan kullanıcı veya site sahibi kurtarma yapabilir.</p>
+        <p v-else>Kurtarma için yönetici yetkisi gerekli.</p>
       </template>
       <p v-else>Bekleyen işlem yok.</p>
     </n-card>

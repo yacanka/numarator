@@ -3,9 +3,14 @@
 import { computed } from 'vue'
 import { NConfigProvider, NDialogProvider, NMessageProvider, darkTheme } from 'naive-ui'
 import { usePreferencesStore } from '@/stores/preferences'
+import { useDisplayModeStore } from '@/stores/displayMode'
+import { useAuthStore } from '@/stores/auth'
+import AccessHome from '@/views/AccessHome.vue'
 import { sharePointRoot } from '@/host'
 
+const auth = useAuthStore()
 const shadow = sharePointRoot()
+if (shadow) useDisplayModeStore()
 const preferencesStore = usePreferencesStore()
 const activeTheme = computed(() => preferencesStore.isDarkTheme ? darkTheme : null)
 const themeOverrides = {
@@ -27,7 +32,8 @@ const themeOverrides = {
   >
     <n-message-provider>
       <n-dialog-provider>
-        <RouterView />
+        <AccessHome v-if="auth.landing" :state="auth.landing" />
+        <RouterView v-else />
       </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>

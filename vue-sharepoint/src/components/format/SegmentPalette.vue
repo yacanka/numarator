@@ -1,6 +1,6 @@
 <!-- src/components/format/SegmentPalette.vue -->
 <script setup lang="ts">
-import { NGrid, NGi, NCard, NText, NIcon, NTooltip } from 'naive-ui'
+import { NGrid, NGi, NText, NTooltip } from 'naive-ui'
 import type { SegmentTypeInfo } from '@/types'
 
 const props = defineProps<{
@@ -39,7 +39,7 @@ const segmentEmojis: Record<string, string> = {
 <template>
   <n-grid :cols="2" :x-gap="8" :y-gap="8">
     <n-gi v-for="seg in segmentTypes" :key="seg.type">
-      <n-tooltip :delay="500">
+      <n-tooltip :delay="500" style="max-width: min(320px, calc(100vw - 24px)); box-sizing: border-box; overflow-wrap: anywhere">
         <template #trigger>
           <button type="button"
             class="segment-palette-item"
@@ -72,13 +72,13 @@ const segmentEmojis: Record<string, string> = {
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s;
-  background: var(--app-content-color);
+  background: var(--app-surface-bg);
   min-height: 64px;
 }
 
 .segment-palette-item:hover {
   transform: translateY(-2px);
-  background: var(--app-surface-bg);
+  background: var(--app-content-bg);
   box-shadow: 0 4px 12px rgba(0,0,0,0.1);
 }
 

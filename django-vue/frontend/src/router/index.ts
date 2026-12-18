@@ -1,5 +1,6 @@
 // src/router/index.ts
 import { createRouter, createWebHistory } from 'vue-router'
+import { managementTabs } from './management'
 import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
@@ -34,18 +35,11 @@ const router = createRouter({
           component: () => import('@/views/ProductionView.vue'),
           meta: { title: 'Üretim', permission: 'numbers.generate' },
         },
-        {
-          path: 'formats',
-          name: 'Formats',
-          component: () => import('@/views/FormatsView.vue'),
-          meta: { title: 'Format Yönetimi', permission: 'formats.view' },
-        },
-        {
-          path: 'categories',
-          name: 'Categories',
-          component: () => import('@/views/CategoriesView.vue'),
-          meta: { title: 'Kategoriler ve Durumlar', permission: 'categories.view' },
-        },
+        ...managementTabs.map(({ name, path, permission }) => ({
+          path, name,
+          component: () => import('@/views/ManagementView.vue'),
+          meta: { title: 'Yönetim', permission },
+        })),
         {
           path: 'formats/new',
           name: 'FormatNew',

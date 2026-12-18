@@ -162,3 +162,44 @@ test('a duplicate new name does not detach the currently selected template or di
   assert.equal(state.choices[0].code, 'NEW')
   assert.equal(state.selectedList.id, '1')
 })
+
+test('typing a saved name prevents duplicates without loading or overwriting the draft', async t => {
+  const { state } = await listEditor(t)
+  state.choices = [{ label: 'Yeni', code: 'Y' }]
+  state.listName = '  BİRİMLER  '
+  assert.equal(state.canCreate, false)
+  assert.equal(state.canOverwrite, false)
+  assert.equal(state.selectedList, undefined)
+  assert.equal(state.choices[0].code, 'Y')
+  state.listName = '   '
+  assert.equal(state.canCreate, false)
+  state.listName = 'Bölüm'
+  assert.equal(state.canCreate, true)
+  assert.equal(state.listOptions.length, 0)
+})
+
+test('editing the selected name allows saving a copy without altering the original', async t => {
+  const { state } = await listEditor(t)
+  state.selectList('1')
+  assert.equal(state.listName, 'Birimler')
+  state.choices.reverse()
+  assert.equal(state.canOverwrite, true)
+  state.listName = 'Yeni liste'
+  assert.equal(state.canCreate, true)
+  assert.equal(state.selectedList, undefined)
+  assert.equal(state.canOverwrite, false)
+  state.listName = null
+  assert.equal(state.canCreate, false)
+  assert.equal(state.choices[0].code, 'B')
+})
+
+test('names normalize repeated spaces and combining marks without dropping the letter s', async t => {
+  const { state } = await listEditor(t, {
+    list: async () => ({ data: { data: [{ ...template(), name: 'Satış Listesi' }] } }),
+  })
+  state.choices = [{ label: 'Yeni', code: 'Y' }]
+  state.listName = '  Satış   LİSTESİ '
+  assert.equal(state.canCreate, false)
+  state.listName = 'Satış Litesi'
+  assert.equal(state.canCreate, true)
+})

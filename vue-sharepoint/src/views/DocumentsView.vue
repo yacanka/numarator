@@ -4,8 +4,9 @@ import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
   NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace, NDatePicker,
-  NStatistic, NText, NCheckbox, NModal, NDropdown, useMessage, type DataTableColumns,
+  NText, NCheckbox, NModal, NDropdown, useMessage, type DataTableColumns,
 } from 'naive-ui'
+import { creatorName } from '@/files/creator'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
 import { useFormatPages } from '@/composables/useFormatPages'
 import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
@@ -100,7 +101,7 @@ const columns: DataTableColumns<GeneratedDocument> = [
   { title: 'Format', key: 'format_name', render: renderFormat },
   { title: 'Durum', key: 'status', render: renderStatus },
   { title: 'Sıra', key: 'sequence_value', width: 90 },
-  { title: 'Oluşturan', key: 'generated_by_username' },
+  { title: 'Oluşturan', key: 'generated_by_username', render: row => creatorName(row.generated_by_username) || '—' },
   { title: 'Oluşturulma', key: 'generated_at', render: renderDate },
 ]
 
@@ -185,7 +186,7 @@ async function downloadReport() {
     if (exportRequest.signal.aborted) return
     const link = document.createElement('a')
     link.href = URL.createObjectURL(data)
-    link.download = `belgeler-${new Date().toISOString().slice(0, 10)}.xlsx`
+    link.download = `belgeler-${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date())}.xlsx`
     try {
       link.click()
     } finally {
@@ -366,7 +367,7 @@ async function submitBulk() {
         <n-text depth="3">Oluşturulan belge numaralarını buradan takip edebilirsiniz.</n-text>
       </div>
       <n-space align="center" :size="20">
-        <n-statistic label="Toplam" :value="pagination.itemCount" />
+        <span class="document-total">Toplam <strong>{{ pagination.itemCount.toLocaleString('tr-TR') }}</strong></span>
         <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy" @click="openExport">
           Excel indir
         </n-button>
@@ -432,7 +433,7 @@ async function submitBulk() {
             <router-link class="number" :to="`/documents/${row.id}`">{{ row.document_number }}</router-link>
           </n-space>
           <div>{{ row.format_code }} · {{ row.format_name }}</div>
-          <div>Sıra {{ row.sequence_value }} · {{ row.generated_by_username }}</div>
+          <div>Sıra {{ row.sequence_value }} · {{ creatorName(row.generated_by_username) || '—' }}</div>
           <div>{{ renderDate(row) }}</div>
           <n-select
             v-if="allowedStatuses.length"
@@ -511,5 +512,9 @@ async function submitBulk() {
 <style scoped>
 .actions { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .document-card { overflow-wrap: anywhere; }
-:deep(.number) { font: 600 14px monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; text-underline-offset: 3px; }
+:deep(.number) { font: 700 16px monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
+:deep(.number:hover) { color: #2080f0; }
+:deep(.number:focus-visible) { outline: 2px solid currentColor; outline-offset: 3px; }
+.document-total { white-space: nowrap; }
+.document-total strong { font-variant-numeric: tabular-nums; }
 </style>

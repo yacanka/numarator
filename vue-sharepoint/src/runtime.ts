@@ -30,6 +30,12 @@ export function database():Store {
   return db
 }
 
+// A site owner must be able to install or repair the lists before a session exists.
+export async function isSiteOwner() {
+  const target = database()
+  return target instanceof SharePointClient && (await target.currentUser()).isOwner
+}
+
 export async function initialize(web?: string) {
   if (web) {
     db = new SharePointClient(web)

@@ -85,7 +85,7 @@ function selectDensity(nextDensity: InterfaceDensity) {
       <n-text depth="3">Profil, tema ve kullanım tercihlerinizi buradan yönetin.</n-text>
     </div>
 
-    <n-grid cols="1 m:2" :x-gap="20" :y-gap="20" responsive="screen">
+    <n-grid cols="1 640:2" :x-gap="20" :y-gap="20" responsive="self">
       <n-grid-item>
         <n-card title="Profil Ayarları" :bordered="false">
           <n-alert type="info" title="Kullanıcı adı korunur" style="margin-bottom: 16px">
@@ -127,6 +127,7 @@ function selectDensity(nextDensity: InterfaceDensity) {
 
       <n-grid-item>
         <n-space vertical size="large">
+          <slot name="admin-settings" />
           <n-card title="Tema" :bordered="false">
             <n-text depth="3">Göz konforu için açık veya koyu tema seçin.</n-text>
             <n-radio-group

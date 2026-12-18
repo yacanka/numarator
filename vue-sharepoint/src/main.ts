@@ -16,6 +16,7 @@ async function start(root: HTMLElement, web?: string) {
   if (shadow) {
     const icon = document.createElement('link')
     icon.rel = 'icon'
+    icon.dataset.numaratorIcon = ''
     icon.href = logo
     document.head.appendChild(icon)
     document.title = 'Numaratör'
@@ -28,6 +29,7 @@ async function start(root: HTMLElement, web?: string) {
       ? shadow.getElementById('numarator-overlays') : shadow.querySelector(selector),
   })
   const app = renderer ? renderer.createApp(App) : createApp(App)
+  if (shadow) app.provide('layoutContainer', root)
   app.use(createPinia())
   app.use(router)
   await router.isReady()

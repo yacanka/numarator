@@ -5,6 +5,7 @@ import {
   NSelect, NSpace, NSpin, NTab, NTabs, NTag, NText, useMessage,
 } from 'naive-ui'
 import { accountsApi, type Account, type RoleCatalog } from '@/api/accounts'
+import { creatorName } from '@/files/creator'
 import RoleManager from '@/components/RoleManager.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -27,6 +28,8 @@ const failure = ref('')
 const editor = ref(false)
 const editing = ref<Account>()
 const login = ref('')
+const defaultDomain = ref('')
+const editorDomain = ref('')
 const role = ref('')
 const active = ref(true)
 const version = ref('')
@@ -48,6 +51,7 @@ async function load(target = 1) {
       const { data } = await accountsApi.users(target, query.value.trim())
       if (id !== requestId) return
       users.value = data.data
+      defaultDomain.value = data.defaultDomain
       pages.value = data.pagination.total_pages
     } else {
       pages.value = 1
@@ -65,7 +69,8 @@ onMounted(() => load())
 function open(account?: Account) {
   if (!canManage.value || saving.value || account?.id === auth.user?.id) return
   editing.value = account
-  login.value = account?.username ?? ''
+  editorDomain.value = defaultDomain.value
+  login.value = creatorName(account?.username ?? null) ?? ''
   role.value = account?.role ?? catalog.value.roles.find(item => item.is_default)?.code ?? ''
   active.value = account?.is_active ?? true
   version.value = catalog.value.version
@@ -82,7 +87,7 @@ async function save() {
         id: account.id, version: account.version, role: role.value, is_active: active.value,
       }, version.value)
     } else {
-      await accountsApi.assign(login.value.trim(), role.value, version.value)
+      await accountsApi.assign(login.value.trim(), role.value, version.value, editorDomain.value)
       query.value = ''
       tab.value = 'users'
     }
@@ -135,8 +140,9 @@ async function save() {
             :description="query ? 'Kullanıcı bulunamadı' : 'Henüz bir Windows hesabına rol atanmadı.'" />
           <div v-for="user in users" :key="user.id" class="entry">
             <div>
-              <strong>{{ user.username }}</strong>
-              <div v-if="user.display_name !== user.username">{{ user.display_name }}</div>
+              <strong>{{ creatorName(user.username) }}</strong>
+              <n-text v-if="user.duplicate" depth="3"> · ID {{ user.id }}</n-text>
+              <div v-if="user.display_name && creatorName(user.display_name) !== creatorName(user.username)">{{ creatorName(user.display_name) }}</div>
             </div>
             <div>{{ roleLabel(user.role) }}</div>
             <div>
@@ -162,8 +168,10 @@ async function save() {
     :style="{ width: 'min(470px, calc(100vw - 32px))' }" :mask-closable="false" :closable="!saving" :close-on-esc="!saving">
     <n-form :disabled="saving" @submit.prevent="save">
       <n-form-item label="Kurumsal hesap">
-        <n-input v-model:value="login" placeholder="ETKİALANI\kullanıcı" :maxlength="255" :disabled="!!editing" />
+        <n-input v-model:value="login" :placeholder="editorDomain ? 'Kullanıcı adı' : 'ETKİALANI\\kullanıcı'" :maxlength="255" :disabled="!!editing" />
       </n-form-item>
+      <n-text v-if="editing?.duplicate" depth="3">SharePoint ID {{ editing.id }}</n-text>
+      <n-text v-if="!editing && editorDomain" depth="3">Kısa adlara {{ editorDomain }} etki alanı eklenir.</n-text>
       <n-form-item label="Rol"><n-select v-model:value="role" :options="roleOptions" /></n-form-item>
       <n-form-item v-if="editing" label="Hesap durumu">
         <n-select :value="active ? 'active' : 'inactive'" @update:value="active = $event === 'active'"

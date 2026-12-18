@@ -547,6 +547,7 @@ function handleBack() {
         v-if="editingSegmentIndex !== null"
         ref="editor"
         :segment="segments[editingSegmentIndex]"
+        user-code-help="Uygulama ve entegrasyonlar oturum açmış hesabın kullanıcı adını aynen yazar."
         @update="(segment) => updateSegment(editingSegmentIndex!, segment)"
         @cancel="requestSegmentClose"
       />

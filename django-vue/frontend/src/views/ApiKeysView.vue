@@ -251,7 +251,7 @@ onMounted(() => {
               @update:show="openFormatMenu"
               @search="remote && search({ status: 'active', search: $event })"
               placeholder="İzin verilecek formatları seçin" />
-            <n-text depth="3">Yalnızca aktif formatlar listelenir. Formatı önce Format Yönetimi ekranından aktif edin.</n-text>
+            <n-text depth="3">Yalnızca aktif formatlar listelenir. Formatı önce Yönetim → Formatlar sekmesinden aktif edin.</n-text>
             <n-text v-if="!remote && !formats.length" type="warning">Aktif format bulunamadı.</n-text>
           </n-space>
         </n-form-item>

@@ -1,5 +1,6 @@
 <!-- src/components/layout/AppLayout.vue -->
 <script setup lang="ts">
+import { version as appVersion } from '../../../package.json'
 import { h, ref, computed, watch, provide, shallowRef } from 'vue'
 import { beforeLogoutKey } from '@/composables/useFormatGuard'
 import { useRouter, useRoute } from 'vue-router'
@@ -9,11 +10,12 @@ import {
   NBreadcrumb, NBreadcrumbItem, NTag,
 } from 'naive-ui'
 import {
-  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline, PricetagsOutline,
+  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
   BarChartOutline, LogOutOutline, PersonOutline,
   ChevronDownOutline, KeyOutline, PeopleOutline,
 } from '@vicons/ionicons5'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
+import { managementLink, managementTabs } from '@/router/management'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -29,6 +31,22 @@ watch(() => route.fullPath, () => {
   if (narrow.value) drawer.value?.close()
 })
 
+// Explicit routes always win. Only the menu uses the last tab for this account.
+const managementKey = computed(() => 'numarator_management_' + authStore.user?.id)
+const lastTab = ref<string | null>(null)
+watch([managementKey, () => route.name], ([key, name]) => {
+  if (!authStore.user) return
+  const current = managementTabs.find(tab => tab.name === name && authStore.can(tab.permission))
+  if (current) lastTab.value = current.name
+  try {
+    if (current) localStorage.setItem(key, current.name)
+    else lastTab.value = localStorage.getItem(key)
+  } catch {
+    // Storage can be disabled in embedded pages. Keep the selection in memory.
+  }
+}, { immediate: true })
+const managementPath = computed(() => managementLink(authStore.can, lastTab.value))
+
 const menuOptions = computed(() => [
   ...(authStore.can('dashboard.view') ? [{
     label: 'Dashboard',
@@ -40,15 +58,10 @@ const menuOptions = computed(() => [
     key: '/production',
     icon: () => h(NIcon, null, { default: () => h(BarcodeOutline) }),
   }] : []),
-  ...(authStore.can('formats.view') ? [{
-    label: 'Format Yönetimi',
-    key: '/formats',
+  ...(managementPath.value ? [{
+    label: 'Yönetim',
+    key: managementPath.value,
     icon: () => h(NIcon, null, { default: () => h(GridOutline) }),
-  }] : []),
-  ...(authStore.can('categories.view') ? [{
-    label: 'Kategoriler ve Durumlar',
-    key: '/categories',
-    icon: () => h(NIcon, null, { default: () => h(PricetagsOutline) }),
   }] : []),
   ...(authStore.can('documents.view') ? [{
     label: 'Belgeler',
@@ -139,7 +152,7 @@ async function handleUserAction(key: string) {
         </n-breadcrumb>
 
         <n-space align="center">
-          <n-tag v-if="!narrow" type="success" size="small">v1.0.0</n-tag>
+          <n-tag v-if="!narrow" type="success" size="small">v{{ appVersion }}</n-tag>
           <n-dropdown
             :options="userDropdownOptions"
             @select="handleUserAction"

@@ -204,9 +204,6 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
     <!-- Header -->
     <n-space align="center" justify="space-between" style="margin-bottom: 24px">
       <div>
-        <n-text tag="h1" style="margin: 0; font-size: 24px; font-weight: 600">
-          Format Yönetimi
-        </n-text>
         <n-text depth="3">
           <template v-if="remote">{{ total }} format bulundu</template>
           <template v-else>{{ items.length }} format tanımlanmış, {{ items.filter(item => item.status === 'active').length }} aktif</template>
