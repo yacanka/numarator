@@ -89,8 +89,11 @@ for (const phase of ['planning','stage','published']) {
     assert.equal((await history(s)).data.length,expected)
     assert.equal((await statistics(s)).formats.total_documents,expected)
     assert.equal((await validateNumber(s,'Ö-00001')).valid,!!expected)
-    await assert.rejects(recover({db,user:{...s.user,id:2,is_superuser:false}},lock),/site sahibi/)
-    await recover(s,lock)
+    const ordinary = {...s.user,is_staff:false,is_superuser:false}
+    await assert.rejects(recover({db,user:ordinary},lock),{status:403})
+    await assert.rejects(recover({db,user:{...ordinary,id:2}},lock),{status:403})
+    assert.equal((await gate(db)).etag,lock.etag)
+    await recover({db,user:{...s.user,id:2,is_superuser:false}},lock)
     await assert.rejects(recover(s,lock),/değişti/)
     const docs = await issue(s,f.id,{count:10},'one')
     assert.equal(docs.length,10)
@@ -98,6 +101,60 @@ for (const phase of ['planning','stage','published']) {
     assert.equal((await issue(s,f.id))[0].sequence_value,'11')
   })
 }
+
+test('a blocked operator is warned once, then continues after administrator recovery',async t=>{
+  const db = new Interrupted()
+  const {s,f} = await setup(db)
+  db.mode = 'stage'
+  await assert.rejects(issue(s,f.id,{count:3},'first'),/kayboldu/)
+  const lock = await gate(db)
+  const events:string[] = []
+  const operator:Session = {
+    db,user:{...s.user,id:2,is_staff:false,is_superuser:false,permissions:['numbers.generate']},
+    onPublicationWait:()=>{
+      events.push('waiting')
+      return ()=>events.push('cleared')
+    },
+  }
+  const rows = db.rows.bind(db)
+  let polls = 0
+  t.mock.method(db,'rows',async (...args:Parameters<typeof rows>)=>{
+    if (args[1]?.filter==="NumKey eq 'publication'" && ++polls===3) {
+      events.push('recover')
+      await recover(s,lock)
+    }
+    return rows(...args)
+  })
+  const docs = await issue(operator,f.id,{},'second')
+  assert.deepEqual(events,['waiting','recover','cleared'])
+  assert.equal(docs[0].sequence_value,'4')
+  assert.deepEqual(await issue(operator,f.id,{},'second'),docs)
+  assert.deepEqual(events,['waiting','recover','cleared'])
+  assert.equal((await history(s)).pagination.count,4)
+})
+
+test('wait timeout clears the warning and leaves the interrupted transaction untouched',async t=>{
+  const db = new Interrupted()
+  const {s,f} = await setup(db)
+  db.mode = 'planning'
+  await assert.rejects(issue(s,f.id,{},'first'),/kayboldu/)
+  const lock = await gate(db)
+  let now = Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const rows = db.rows.bind(db)
+  t.mock.method(db,'rows',(...args:Parameters<typeof rows>)=>{
+    if (args[1]?.filter==="NumKey eq 'publication'") now += 160000
+    return rows(...args)
+  })
+  const events:string[] = []
+  const other = {...s,user:{...s.user,id:2},onPublicationWait:()=>{
+    events.push('waiting')
+    return ()=>events.push('cleared')
+  }}
+  await assert.rejects(issue(other,f.id,{},'blocked'),{status:409,message:/Bekleme süresi doldu/})
+  assert.deepEqual(events,['waiting','cleared'])
+  assert.deepEqual(await gate(db),lock)
+})
 
 test('bulk status verifies every source, hides partial updates, updates counts on recovery',async()=>{
   const db = new Interrupted()

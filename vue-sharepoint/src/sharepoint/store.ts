@@ -12,7 +12,11 @@ export type Query = {
   signal?: AbortSignal
 }
 
+export const readBatchSize = 20
+
 export interface Store {
+  /** Independent indexed reads. Missing keys are absent, failed reads reject the whole group. */
+  lookupMany?(list: string, field: 'NumKey' | 'NumNumber', keys: string[]): Promise<Map<string, Row>>
   get(list: string, id: number): Promise<Row>
   rows(list: string, query?: Query): Promise<Row[]>
   create(list: string, fields: Record<string, unknown>): Promise<Row>

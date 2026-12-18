@@ -1,4 +1,5 @@
-import { SpError } from './store.ts'
+import { parseBatch } from './batch.ts'
+import { readBatchSize, SpError } from './store.ts'
 
 // Only parsed verbose OData responses are exposed to the SharePoint adapters.
 export type Entity = Record<string, any>
@@ -76,6 +77,7 @@ export class SharePointRest {
   private readonly root: string
   private readonly fetcher: typeof fetch
   private offset?: number
+  private batchUnavailable = false
   private digest?: { value: string; expires: number }
   private refreshing?: Promise<string>
 
@@ -91,7 +93,7 @@ export class SharePointRest {
 
   private async request<T>(path: string, options: Options, decode: (response: Response) => Promise<T>): Promise<T> {
     const { signal, method = 'GET', body } = options
-    const writing = method === 'POST' && path !== 'contextinfo'
+    const writing = method === 'POST' && path !== 'contextinfo' && path !== '$batch'
     const url = new URL(this.root + path)
     if (!url.href.startsWith(this.root)) throw new SpError('Geçersiz sunucu yolu.')
     signal?.throwIfAborted()
@@ -155,6 +157,36 @@ export class SharePointRest {
     return this.json(path, { signal })
   }
 
+  // This envelope contains only generated GETs. Never replay a write, and never
+  // treat a failed child request as evidence that the endpoint is unsupported.
+  async batchGet(paths: string[]): Promise<(Entity | undefined)[] | undefined> {
+    if (this.batchUnavailable || paths.length < 2) return
+    if (paths.length > readBatchSize) throw new SpError('Toplu okuma sınırı aşıldı.')
+    const boundary = 'batch_' + crypto.randomUUID()
+    const parts = paths.map(path => {
+      if (!/^web\/lists\(guid'[a-f0-9-]{36}'\)\/items\?[^\s#]+$/i.test(path))
+        throw new SpError('Toplu okuma yolu geçersiz.')
+      return '--' + boundary + '\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n' +
+        'GET ' + this.root + path + ' HTTP/1.1\r\nAccept: ' + verbose + '\r\n\r\n'
+    })
+    const headers = {
+      Accept: 'multipart/mixed', 'Content-Type': 'multipart/mixed; boundary=' + boundary,
+      'X-RequestDigest': await this.formDigest(),
+    }
+    const body = parts.join('') + '--' + boundary + '--\r\n'
+    let result
+    try {
+      result = await this.request('$batch', { method:'POST', headers, body }, async response => ({
+        type: response.headers.get('Content-Type') ?? '', text: await response.text(),
+      }))
+    } catch (error) {
+      if (!(error instanceof SpError) || ![404,405,501].includes(error.status)) throw error
+      this.batchUnavailable = true
+      return
+    }
+    return parseBatch(result.type, result.text, paths.length)
+  }
+
   async all(path: string, top?: number, signal?: AbortSignal): Promise<Entity[]> {
     const result: Entity[] = []
     const seen = new Set<string>()
@@ -206,15 +238,36 @@ export class SharePointRest {
     return this.json(path, { method: 'POST', headers, body, signal })
   }
 
+  // DefaultViewUrl is supplied by SharePoint. Never link to a different web or host.
+  listViewUrl(path: unknown) {
+    const root = new URL(this.root)
+    const prefix = root.pathname.slice(0, -'_api/'.length)
+    if (typeof path !== 'string' || !path.startsWith('/') || /[\\?#\x00-\x1f]|%2f|%5c/i.test(path))
+      throw new SpError('Liste görünümü adresi geçersiz.')
+    const url = new URL(path, root)
+    if (url.origin !== root.origin || !url.pathname.startsWith(prefix) || path.startsWith('//') ||
+        !url.pathname.toLowerCase().endsWith('.aspx') || url.href.length > 255)
+      throw new SpError('Liste görünümü bu siteye ait olmalı ve 255 karakteri aşmamalı.')
+    return url.href
+  }
+
+  shareProfileReads(path: string, etag?: string) {
+    return this.mergeSettings(path, { ReadSecurity: 1 }, etag)
+  }
+
+  setHidden(path: string, hidden: boolean, etag?: string) {
+    return this.mergeSettings(path, { Hidden: hidden, OnQuickLaunch: false }, etag)
+  }
+
   // List metadata may lack an ETag. This exception never applies to item updates.
   // A successful MERGE may have no response body. The installer must re-read the list.
-  async shareProfileReads(path: string, etag?: string) {
+  private async mergeSettings(path: string, settings: Entity, etag?: string) {
     if (!/^web\/lists\(guid'[a-f0-9-]{36}'\)$/i.test(path)) throw new SpError('Liste yolu geçersiz.')
     const headers = {
       'X-HTTP-Method': 'MERGE', 'IF-MATCH': etag === undefined ? '*' : checkTag(etag),
       'Content-Type': verbose, 'X-RequestDigest': await this.formDigest(),
     }
-    const body = JSON.stringify({ __metadata: { type: 'SP.List' }, ReadSecurity: 1 })
+    const body = JSON.stringify({ __metadata: { type: 'SP.List' }, ...settings })
     return this.request(path, { method: 'POST', headers, body }, async response => {
       const text = await response.text()
       if (text.trim() && !isEntity(JSON.parse(text)?.d)) throw new TypeError()

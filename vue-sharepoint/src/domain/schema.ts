@@ -16,6 +16,17 @@ export const names = [
 ] as const
 export type Table = typeof names[number]
 export const lists = Object.fromEntries(names.map(t => [t, prefix + t])) as Record<Table,string>
+const labels: Record<Table, string> = {
+  Categories: 'Kategoriler', Formats: 'Formatlar', FormatVersions: 'Format sürümleri',
+  Sequences: 'Sayaçlar', Documents: 'Belgeler', Operations: 'İşlemler', Attachments: 'Ekler',
+  Roles: 'Roller', Users: 'Kullanıcılar', Integrations: 'Entegrasyonlar',
+  AuditLogs: 'Denetim günlükleri', Settings: 'Ayarlar', Profiles: 'Profiller',
+  DocumentStatuses: 'Belge durumları', SavedLists: 'Kişisel seçim listeleri',
+}
+export const directory = {
+  adminGroup: groups.admin,
+  labels: new Map(names.map(name => [lists[name], labels[name]])),
+}
 const indexed = (name: string, unique = false): FieldSpec => ({ name, type: 'Text', indexed: true, unique })
 const note = (name: string): FieldSpec => ({ name, type: 'Note' })
 const text = (name:string):FieldSpec => ({name,type:'Text'})
@@ -113,6 +124,8 @@ export async function initializeGate(db:Store,ready=true) {
 export type Session = {
   user:import('../types/index.ts').User
   db:Store
+  /** Called once when a publication has to wait. Its cleanup runs on every exit. */
+  onPublicationWait?:()=>()=>void
 }
 type PageOptions = {page?:number;page_size?:number}
 export function pageBounds(filters:PageOptions) {

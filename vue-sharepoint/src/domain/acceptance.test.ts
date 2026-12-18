@@ -72,12 +72,12 @@ test('a different downloaded file fails the acceptance report', async () => {
   assert.match(report.checks.at(-1)!.message, /dosya/)
 })
 
-test('demo recovery requires the initiating account and KURTAR, then refreshes the original gate', async () => {
+test('demo recovery requires an administrator and KURTAR, then refreshes the original gate', async () => {
   const db = await initialized()
   await db.update(lists.Sequences, await gate(db), {
     NumPending: 'sample', NumData: encode({ actor: 8, phase: 'planning', started: db.now().toISOString() }),
   })
-  const user = { id: 3, is_superuser: false }
+  const user = { id: 8, is_superuser: false, is_staff: false }
   const harness = createVueHarness({
     'vue-router': { useRouter: () => ({}) },
     '@/runtime': { isDemo: () => true, database: () => db, session: async () => ({ user, db }) },
@@ -87,11 +87,17 @@ test('demo recovery requires the initiating account and KURTAR, then refreshes t
   const view = harness.mount('@/views/SystemView.vue')
   await flushPromises()
   assert.equal(view.state.canRecover, false)
-  user.id = 8
+  user.id = 3
+  user.is_staff = true
   await view.state.inspect()
   assert.equal(view.state.canRecover, true)
   await view.state.resume()
   assert.equal((await gate(db)).NumPending, 'sample')
+  view.state.recoveryCode = 'KURTAR'
+  user.is_staff = false
+  await view.state.resume()
+  assert.equal((await gate(db)).NumPending, 'sample')
+  user.is_staff = true
   view.state.recoveryCode = 'KURTAR'
   await view.state.resume()
   assert.equal((await gate(db)).NumPending, null)

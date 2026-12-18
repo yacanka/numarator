@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { SharePointClient } from './client.ts'
 import { marker } from './catalog.ts'
 import { audit, provision, type ListSpec } from './provision.ts'
-import { schema as appSchema } from '../domain/schema.ts'
+import { schema as appSchema, directory } from '../domain/schema.ts'
 
 const schema: ListSpec[] = [{
   title: 'NUM_Test_Formats', fields: [
@@ -23,7 +23,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     owner: true, denyRole: false, failField: false, writes: [] as string[], gets: [] as string[],
     list: undefined as Entity | undefined, members: [] as number[], groups: [] as Entity[],
     target: emptyTable(), extra: new Map<string, ReturnType<typeof emptyTable>>(),
-    failProfileKey: false,
+    failProfileKey: false, links: [] as Entity[], failLink: false, ignoreOwnerGrant: false,
     xml: [] as string[], ignoreMerge: false, ignoreField: false, malformedField: false,
     fields: [] as Entity[], assignments: new Map<number,number>(), levels: [
       { Id: 20, RoleTypeKind: 2, BasePermissions: { Low: '138612833', High: '176' } },
@@ -52,7 +52,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     if (!write && (path === 'web/sitegroups' || path === 'web/lists')) {
       if (discoveryFailure) return new Response(null, { status: discoveryFailure })
       const filter = new URL(String(url)).searchParams.get('$filter')
-      const title = filter?.match(/^Title eq '(NUM_Test_\w+)'$/)?.[1]
+      const title = filter?.match(/^Title eq '(NUM_Test_\w+|Numaratör)'$/)?.[1]
       if (!title) return new Response(null, { status: 400 })
       const rows = path === 'web/sitegroups' ? state.groups : [state.list, state.target.list, state.extra.get(title)?.list]
       return collection(rows.filter(row => row?.Title === title))
@@ -78,9 +78,31 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
       t.list && (path.includes(t.list.Id) || path.includes(`('${t.list.Title}')`)))
     const table = extra ?? (target ? state.target : state)
     if (path === 'web/lists' && write) {
-      table.list = { ...body, Id: extra ? crypto.randomUUID() : target ? categoryId : id, ItemCount: 0, HasUniqueRoleAssignments: false,
-        ListItemEntityTypeFullName: 'SP.Data.NUM_Test_FormatsListItem' }
+      table.list = { Hidden:false, DefaultViewUrl:'/Lists/'+body.Title+'/AllItems.aspx', ...body, Id: extra ? crypto.randomUUID() : target ? categoryId : id, ItemCount: 0, HasUniqueRoleAssignments: false,
+        ListItemEntityTypeFullName: 'SP.Data.' + body.Title + 'ListItem' }
       return send(table.list)
+    }
+    if (write && typeof body.Hidden === 'boolean') {
+      assert.equal(path, "web/lists(guid'" + table.list!.Id + "')")
+      assert.equal(new Headers(options?.headers).get('X-HTTP-Method'), 'MERGE')
+      assert.deepEqual(body, { __metadata:{type:'SP.List'}, Hidden:body.Hidden, OnQuickLaunch:false })
+      table.list!.Hidden = body.Hidden
+      return new Response(null, { status: 204 })
+    }
+    if (path.endsWith('/items') && table.list?.Title === 'Numaratör') {
+      if (!write) return collection(state.links)
+      assert.deepEqual([...table.assignments.values()].sort(), [20,50])
+      if (state.failLink && state.links.length === 3) return new Response(null, { status: 503 })
+      assert.equal(body.URL.__metadata.type,'SP.FieldUrlValue')
+      assert.ok(!state.links.some(link=>link.NumKey===body.NumKey))
+      state.links.push(body)
+      table.list.ItemCount = state.links.length
+      return send({Id:state.links.length})
+    }
+    if (path.endsWith('/roleassignments/removeroleassignment(principalid=1,roledefid=50)') && write) {
+      assert.equal(table.list!.Title, 'Numaratör')
+      table.assignments.delete(1)
+      return send({})
     }
     if (path === profilePath && write) {
       const headers = new Headers(options?.headers)
@@ -103,6 +125,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     }
     const grant = path.match(/addroleassignment\(principalid=(\d+),roledefid=(\d+)\)/)
     if (grant && write) {
+      if (state.ignoreOwnerGrant && table.list?.Title === 'Numaratör' && grant[1] === '3') return send({})
       table.assignments.set(Number(grant[1]), Number(grant[2]))
       return send({})
     }
@@ -424,4 +447,73 @@ test('invalid physical targets and unsafe or missing display fields fail before 
     await assert.rejects(provision(client, spec, 'KUR'))
   }
   assert.deepEqual(state.writes, [])
+})
+
+function fullSite() {
+  const {client,state} = site()
+  for (const spec of appSchema) {
+    if (![categories,'NUM_Test_Profiles'].includes(spec.title)) state.extra.set(spec.title, emptyTable())
+  }
+  const links = emptyTable()
+  state.extra.set('Numaratör', links)
+  return {client,state,links}
+}
+
+test('KUR verifies the administrator directory before hiding lists and resumes without duplicate links', async () => {
+  const {client,state,links} = fullSite()
+  assert.ok((await audit(client,appSchema,directory)).some(c=>c.name==='Numaratör' && c.missing))
+  assert.deepEqual(state.writes,[])
+  state.failLink = true
+  const failed = await provision(client,appSchema,'KUR',directory)
+  assert.match(failed[0].message,/503/)
+  const data = [state, state.target, ...[...state.extra.values()].filter(t=>t!==links)]
+  assert.equal(data.length,15)
+  assert.ok(data.every(t=>t.list?.Hidden === false))
+  assert.equal(state.links.length,3)
+  assert.equal(links.list?.Hidden,true)
+  state.failLink = false
+  state.list!.ItemCount = 48
+  const before = data.map(t=>[t.list!.Id,t.list!.ItemCount,[...t.assignments]])
+  const checks = await provision(client,appSchema,'KUR',directory)
+  assert.ok(checks.every(c=>c.ok),JSON.stringify(checks.filter(c=>!c.ok)))
+  assert.equal(links.list?.Hidden,false)
+  assert.equal(links.list?.BaseTemplate,103)
+  assert.equal(links.assignments.get(3),50)
+  assert.equal(links.assignments.get(state.groups.find(g=>g.Title===directory.adminGroup)!.Id),20)
+  assert.equal(links.assignments.size,2)
+  assert.ok(data.every(t=>t.list!.Hidden))
+  assert.deepEqual(data.map(t=>[t.list!.Id,t.list!.ItemCount,[...t.assignments]]),before)
+  assert.equal(state.links.length,15)
+  assert.equal(state.links.find(r=>r.NumKey==='NUM_Test_Documents')!.URL.Description,'Belgeler')
+  state.writes = []
+  assert.ok((await provision(client,appSchema,'KUR',directory)).every(c=>c.ok))
+  assert.deepEqual(state.writes,[])
+  state.links[0].URL.Url = 'https://outside.invalid/'
+  assert.ok((await audit(client,appSchema,directory)).some(c=>!c.ok && !c.missing))
+  assert.deepEqual(state.writes,[])
+})
+
+test('foreign directory name and untrusted target URLs fail closed',async()=>{
+  const {client,state,links} = fullSite()
+  links.list = {Title:'Numaratör',BaseTemplate:103,Description:'other'}
+  await assert.rejects(provision(client,appSchema,'KUR',directory),/Numaratör/)
+  assert.deepEqual(state.writes,[])
+  const rest = new SharePointClient(web+'/sites/demo').rest
+  assert.equal(rest.listViewUrl('/sites/demo/Lists/Test/A.aspx'),web+'/sites/demo/Lists/Test/A.aspx')
+  for (const path of ['//other.invalid/test.aspx','/sites/other/A.aspx','/sites/demo/../A.aspx','javascript:alert(1)'])
+    assert.throws(()=>rest.listViewUrl(path))
+})
+
+test('the installer retains access if the server failed to grant the owners group', async () => {
+  const { client, state, links } = fullSite()
+  state.ignoreOwnerGrant = true
+  const checks = await provision(client, appSchema, 'KUR', directory)
+  assert.ok(checks.some(check => !check.ok))
+  assert.equal(links.list?.Hidden, true)
+  assert.equal(links.assignments.get(1), 50)
+  assert.equal(state.links.length, 0)
+  assert.equal(state.list?.Hidden, false)
+  state.ignoreOwnerGrant = false
+  assert.ok((await provision(client, appSchema, 'KUR', directory)).every(check => check.ok))
+  assert.equal(links.assignments.has(1), false)
 })

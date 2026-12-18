@@ -1,6 +1,6 @@
 import { checkName, groupInfo, loadTable, marker, type Table } from './catalog.ts'
 import { checkId, checkTag, SharePointRest, uncertain, type Entity } from './rest.ts'
-import { SpError, type Query, type Row, type Store } from './store.ts'
+import { odataString, readBatchSize, SpError, type Query, type Row, type Store } from './store.ts'
 
 export type SiteUser = { Id: number; LoginName: string; Title: string; Email?: string }
 export type CurrentUser = SiteUser & { Groups: string[]; isOwner: boolean }
@@ -90,6 +90,38 @@ export class SharePointClient implements Store {
     const table = await this.table(list, query.signal)
     const records = await this.rest.all(table.queryPath(query), query.top, query.signal)
     return records.map(table.row)
+  }
+
+  // Keep the same concurrency limit as individual publication operations on older servers.
+  private async singleReads(paths: string[]) {
+    const rows: (Entity | undefined)[] = []
+    for (let i = 0; i < paths.length; i += 6) {
+      const group = await Promise.all(paths.slice(i, i + 6).map(path => this.rest.get(path)))
+      for (const result of group) {
+        if (!Array.isArray(result.results) || result.results.length > 1 || result.__next)
+          throw new SpError('Liste sorgusu doğrulanamadı.')
+        rows.push(result.results[0])
+      }
+    }
+    return rows
+  }
+
+  async lookupMany(list: string, field: 'NumKey' | 'NumNumber', keys: string[]) {
+    const table = await this.table(list)
+    const found = new Map<string, Row>()
+    const unique = [...new Set(keys)]
+    for (let start = 0; start < unique.length; start += readBatchSize) {
+      const group = unique.slice(start, start + readBatchSize)
+      const paths = group.map(key => table.queryPath({ filter: field + ' eq ' + odataString(key) }) + '&$top=1')
+      const rows = await this.rest.batchGet(paths) ?? await this.singleReads(paths)
+      for (const [index, raw] of rows.entries()) {
+        if (raw === undefined) continue
+        const row = table.row(raw)
+        if (row[field] !== group[index]) throw new SpError('Okunan kayıt anahtarı eşleşmiyor.')
+        found.set(group[index], row)
+      }
+    }
+    return found
   }
 
   async get(list: string, id: number): Promise<Row> {

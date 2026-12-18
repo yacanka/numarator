@@ -10,7 +10,7 @@ type Item = Record<string, any> & { Id: number; version: number }
 
 // Simulate the HTTP boundary only. The actual client, storage contract, publication
 // gate, format engine and document queries all run unchanged.
-export function server() {
+export function server(login = 'owner') {
   const tables = schema.map(spec => {
     const entity = 'SP.Data.' + spec.title.replaceAll('_', '_x005f_') + 'ListItem'
     const meta = {
@@ -27,7 +27,7 @@ export function server() {
     }))
     return { meta, fields, entity, items: [] as Item[] }
   })
-  const seen = { digests: 0, inserts: 0, merges: 0, stale: 0, windows: 0 }
+  const seen = { digests: 0, inserts: 0, merges: 0, stale: 0, windows: 0, batches: [] as number[], requests: 0, batchFailure: 0 }
   function read(items: Item[], filter: string | null) {
     if (!filter) return items
     const range = /^Id ge (\d+) and Id le (\d+)\b/.exec(filter)
@@ -40,6 +40,7 @@ export function server() {
     return items.filter(row => row[condition[1]] === (condition[2] ?? Number(condition[3])))
   }
   const fetcher: typeof fetch = async (input, init) => {
+    seen.requests++
     const request = new Request(input, init)
     const { searchParams, pathname } = new URL(request.url)
     const path = pathname.split('/_api/')[1]
@@ -49,8 +50,35 @@ export function server() {
       seen.digests++
       return reply({ GetContextWebInformation: { FormDigestValue: 'test', FormDigestTimeoutSeconds: 1800 } })
     }
+    if (path === '$batch') {
+      assert.equal(request.method,'POST')
+      assert.equal(request.headers.get('X-RequestDigest'),'test')
+      const type = request.headers.get('Content-Type')!
+      const boundary = /^multipart\/mixed;\s*boundary=(batch_[\w-]+)$/i.exec(type)?.[1]
+      assert.ok(boundary)
+      const parts = (await request.text()).split('--'+boundary)
+      assert.equal(parts.pop(),'--\r\n')
+      assert.equal(parts.shift(),'')
+      assert.ok(parts.length > 1 && parts.length <= 20)
+      seen.batches.push(parts.length)
+      if (seen.batchFailure) return new Response(null,{status:seen.batchFailure})
+      const responseBoundary = 'batchresponse_' + crypto.randomUUID()
+      const messages = []
+      for (const part of parts) {
+        const url = /\r\n\r\nGET ([^\s]+) HTTP\/1.1\r\nAccept: application\/json;odata=verbose\r\n\r\n/.exec(part)?.[1]
+        assert.ok(url?.startsWith(web+'/_api/web/lists('))
+        assert.ok(!/POST|MERGE|DELETE/i.test(part))
+        const result = await fetcher(url!,{method:'GET'})
+        seen.requests-- // Inner queries do not cross the HTTP boundary.
+        messages.push('--'+responseBoundary+'\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 '+
+          result.status+' OK\r\nContent-Type: application/json;odata=verbose\r\n\r\n'+await result.text()+'\r\n')
+      }
+      return new Response(messages.join('')+'--'+responseBoundary+'--\r\n',{
+        headers:{date,'Content-Type':'multipart/mixed; boundary="'+responseBoundary+'"'},
+      })
+    }
     if (path === 'web') return reply({ EffectiveBasePermissions: { Low: '4294967295', High: '2147483647' } })
-    if (path === 'web/currentuser') return reply({ Id: 1, LoginName: 'owner', Title: 'Site sahibi', PrincipalType: 1 })
+    if (path === 'web/currentuser') return reply({ Id: 1, LoginName: login, Title: 'Site sahibi', PrincipalType: 1 })
     if (path === 'web/currentuser/groups') return rows([])
     if (path === 'web/lists' && request.method === 'GET') {
       const filter = searchParams.get('$filter')

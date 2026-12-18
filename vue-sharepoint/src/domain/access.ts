@@ -1,3 +1,4 @@
+import { creatorName } from '../files/creator.ts'
 import type { CurrentUser, SharePointClient, SiteUser } from '../sharepoint/client.ts'
 import { SpError, type Row, type Store } from '../sharepoint/store.ts'
 import type { User, UserProfileUpdate } from '../types/index.ts'
@@ -42,6 +43,7 @@ type Role = RoleValues & { code: string; is_default: boolean }
 export type AccessRole = Role & { user_count: number }
 export type RoleCatalog = { roles: AccessRole[]; grants: typeof grants; requires: typeof requires; version: string }
 export type Account = {
+  duplicate?: boolean
   id: number
   username: string
   display_name: string
@@ -50,7 +52,7 @@ export type Account = {
   pending: boolean
   version: string
 }
-type Assignment = Omit<Account, 'version'> & { memberships: string[] }
+type Assignment = Omit<Account, 'version' | 'duplicate'> & { memberships: string[] }
 type Directory = Pick<SharePointClient, 'ensureUser' | 'changeGroup'>
 const admin: Role = { code: 'admin', name: 'Yönetici', permissions: Object.keys(grants), is_default: false }
 
@@ -274,12 +276,21 @@ export async function updateProfile({ db, user }: Session, profile: UserProfileU
   return { ...user, ...profileFields(decode(saved.NumData)) }
 }
 
+// A Windows login can come back with or without the claims prefix.
+// Never compare short names across domains or fold other identity providers.
+function sameAccount(a: string, b: string) {
+  if (a === b) return true
+  const left = a.replace(/^i:0#\.w\|/i, '')
+  const right = b.replace(/^i:0#\.w\|/i, '')
+  return /^[^\\|]+\\[^\\|]+$/.test(left) && left.toLowerCase() === right.toLowerCase()
+}
+
 async function assignedRole(db: Store, identity: CurrentUser): Promise<Role> {
   if (identity.isOwner === true) return admin
   const denied = 'Etkin bir kullanıcı ataması ve eşleşen erişim grupları gerekli.'
   const row = await byKey(db, 'Users', String(identity.Id)) ?? fail(denied, 403)
   const data = assignment(row)
-  if (data.id !== identity.Id || data.username !== identity.LoginName || !data.is_active || data.pending) {
+  if (data.id !== identity.Id || !sameAccount(data.username, identity.LoginName) || !data.is_active || data.pending) {
     fail(denied, 403)
   }
   const role = findRole((await catalog(db)).roles, data.role)
@@ -299,7 +310,8 @@ export async function resolveUser(db: Store, identity: CurrentUser): Promise<Use
     || !Array.isArray(identity.Groups)) fail('Kullanıcı oturumu doğrulanamadı.', 403)
   const role = await assignedRole(db, identity)
   const row = await profileRow(db, identity.Id)
-  const [first, ...last] = (identity.Title || identity.LoginName).trim().split(/\s+/)
+  const title = identity.Title && !/[|\\@]/.test(identity.Title) ? identity.Title : creatorName(identity.LoginName) || ''
+  const [first, ...last] = title.trim().split(/\s+/)
   const fields = row ? profileFields(decode(row.NumData))
     : { first_name: first, last_name: last.join(' '), email: identity.Email ?? '' }
   return {
@@ -347,9 +359,17 @@ export async function accounts(session: Session, current: number, query: string)
     const role = roles.find(r => r.code === user.role) ?? (user.role === 'admin' ? admin : undefined)
     const pending = user.pending || !role || !sameGroups(applied, memberships(role, user.is_active))
     return { ...user, pending, version: row.etag }
-  }).filter(user => normalized(user.username + ' ' + user.display_name).includes(search))
-  result.sort((a, b) => a.username.localeCompare(b.username, 'tr'))
-  return page(result, { page: current })
+  })
+  const counts = new Map<string, number>()
+  const label = (item: Account) => normalized(creatorName(item.username) ?? '')
+  for (const item of result) counts.set(label(item), (counts.get(label(item)) ?? 0) + 1)
+  const matching = result.filter(user => normalized(user.username + ' ' + user.display_name).includes(search))
+  matching.sort((a, b) => label(a).localeCompare(label(b), 'tr') || a.id - b.id)
+  const pageData = page(matching, { page: current })
+  for (const item of pageData.data) {
+    if ((counts.get(label(item)) ?? 0) > 1) item.duplicate = true
+  }
+  return { ...pageData, defaultDomain: (await readDomain(session)).domain }
 }
 
 function checkVersion(row: Row, version: string) {
@@ -399,7 +419,59 @@ async function applyAssignment(
   }
 }
 
-export async function assignAccount(session: Session, login: string, code: string, version: string) {
+const domainKey = 'default-domain'
+
+function validDomain(value: string) {
+  const domain = value.trim()
+  if (domain.length > 253 || (domain && !domain.split('.').every(part =>
+    /^[\p{L}\p{N}](?:[\p{L}\p{N}_-]{0,61}[\p{L}\p{N}])?$/u.test(part)))) {
+    fail('Yalnızca etki alanını girin. Örnek FİRMA veya firma.local')
+  }
+  return domain
+}
+
+export async function readDomain(session: Session) {
+  requireAdmin(session)
+  const row = await byKey(session.db, 'Settings', domainKey)
+  if (!row) return { domain: '', version: '' }
+  const value = decode(row.NumData)?.domain
+  if (typeof value !== 'string') fail('Varsayılan domain okunamadı.', 409)
+  return { domain: validDomain(value), version: row.etag }
+}
+
+export async function saveDomain(session: Session, value: string, version: string) {
+  requireAdmin(session)
+  const domain = validDomain(value)
+  const row = await byKey(session.db, 'Settings', domainKey)
+  if ((row?.etag ?? '') !== version) fail('Domain değişti. Ayarları yenileyin.', 409)
+  if (row) await session.db.update(lists.Settings, row, { NumData: encode({ domain }) })
+  else if (domain) await create(session.db, 'Settings', domainKey, { domain })
+  const saved = await readDomain(session)
+  if (saved.domain !== domain) fail('Domain doğrulanamadı. Ayarları yenileyin.', 409)
+  return saved
+}
+
+async function accountLogin(session: Session, login: string, expectedDomain?: string) {
+  if (/[\x00-\x1f]/.test(login)) fail('Hesap adı geçersiz.')
+  let prefix = ''
+  if (login.includes('|')) {
+    if (!/^i:0[^|]+\|[^|]+(?:\|[^|]+)?$/i.test(login)) fail('SharePoint hesap ön eki geçersiz.')
+    if (!/^i:0#\.w\|/i.test(login)) return login
+    if (login.indexOf('|') !== login.lastIndexOf('|')) fail('SharePoint hesap ön eki geçersiz.')
+    prefix = login.slice(0, login.indexOf('|') + 1)
+    login = login.slice(prefix.length)
+  }
+  if (login.includes('\\')) {
+    if (!/^[^\\/@|]+\\[^\\/@|]+$/.test(login)) fail('Etki alanı veya kullanıcı adı geçersiz.')
+    return prefix + login
+  }
+  if (login.includes('@')) return prefix + login
+  const { domain } = await readDomain(session)
+  if (expectedDomain !== undefined && expectedDomain !== domain) fail('Varsayılan domain değişti. Hesabı yeniden kontrol edin.', 409)
+  return prefix + (domain ? domain + '\\' + login : login)
+}
+
+export async function assignAccount(session: Session, login: string, code: string, version: string, expectedDomain?: string) {
   const client = directory(session)
   if (typeof login !== 'string' || !login.trim() || login.length > 255 || /[\x00-\x1f]/.test(login)) {
     fail('Geçerli bir kurumsal kullanıcı adı girin.')
@@ -407,7 +479,17 @@ export async function assignAccount(session: Session, login: string, code: strin
   const { row, roles } = await catalog(session.db)
   checkVersion(row, version)
   const role = findRole(roles, code)
-  const target = await client.ensureUser(login.trim())
+  const qualified = await accountLogin(session, login.trim(), expectedDomain)
+  if (!qualified || qualified.length > 255) fail('Hesap adı geçersiz veya çok uzun.')
+  // Use the site's Windows claim format only for domain-qualified Windows logins.
+  const windows = /^i:0#\.w\|/i
+  const encoded = windows.test(session.user.username) && qualified.includes('\\') && !qualified.includes('|')
+    ? 'i:0#.w|' + qualified : qualified
+  const target = await client.ensureUser(encoded)
+  // Bind permissions only to the requested Windows account. Keep the canonical login returned by SharePoint.
+  const requested = qualified.replace(windows, '')
+  if (requested.includes('\\') && !requested.includes('|') && !sameAccount(qualified, target.LoginName))
+    fail('SharePoint farklı bir hesap döndürdü. Domain ve kullanıcı adını kontrol edin.', 409)
   if (await byKey(session.db, 'Users', String(target.Id))) {
     fail('Hesap zaten kayıtlı. Kullanıcılar listesinden düzenleyin.', 409)
   }
@@ -419,7 +501,7 @@ async function reassign(session: Session, row: Row, role: Role, active: boolean,
   const current = await byKey(session.db, 'Roles', await roleKey(data.role))
   if (!current || current.NumCode !== data.role || !matches(row, userFields(data, current))) invalidRoleLink()
   const target = await directory(session).ensureUser(data.username)
-  if (target.Id !== data.id || target.LoginName !== data.username) fail('Hesap kimliği değişti.', 409)
+  if (target.Id !== data.id || !sameAccount(target.LoginName, data.username)) fail('Hesap kimliği değişti.', 409)
   await applyAssignment(session, target, role, active, version, row)
 }
 

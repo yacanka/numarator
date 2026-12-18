@@ -2,6 +2,7 @@ import { checkName, findGroupInfo, findListInfo, guid, itemSecurity, listInfo, m
 import type { SharePointClient } from './client.ts'
 import { createMissingAccess, grant, missingRoles, roles, type Access } from './permissions.ts'
 import type { Entity, SharePointRest } from './rest.ts'
+import { checkDirectory, findDirectory, setupDirectory, type DirectorySpec } from './directory.ts'
 import { SpError } from './store.ts'
 
 const types = ['Text', 'Note', 'Number', 'DateTime', 'Boolean', 'Lookup', 'User'] as const
@@ -142,7 +143,7 @@ function failure(name: string, error: unknown): Check {
 }
 
 /** Read-only. Does not refresh a digest, create objects or change existing permissions. */
-export async function audit(client: SharePointClient, lists: ListSpec[]): Promise<Check[]> {
+export async function audit(client: SharePointClient, lists: ListSpec[], directory?: DirectorySpec): Promise<Check[]> {
   const names = validate(lists)
   const checks: Check[] = []
   const { rest } = client
@@ -200,6 +201,16 @@ export async function audit(client: SharePointClient, lists: ListSpec[]): Promis
         message: problems.join(' • ') || 'Sütunlar, dizinler, ekler ve izinler doğrulandı.' })
     } catch (error) {
       checks.push(failure(spec.title, error))
+    }
+  }
+  if (directory) {
+    try {
+      const ready = await checkDirectory(rest, directory, existing, access)
+      checks.push(ready
+        ? { name: 'Numaratör', ok: true, message: 'Yönetici bağlantıları ve liste görünürlüğü doğrulandı.' }
+        : missing('Numaratör', 'Yönetici bağlantılarını ve teknik listelerin görünürlüğünü KUR ile tamamlayın.'))
+    } catch (error) {
+      checks.push(failure('Numaratör', error))
     }
   }
   return checks
@@ -304,7 +315,7 @@ async function applyPlans(rest: SharePointRest, plans: Plan[], lists: ListMap, a
 }
 
 /** Explicit administrator action. No deletes, permissions replacement or automatic retries. */
-export async function provision(client: SharePointClient, lists: ListSpec[], confirmation: string): Promise<Check[]> {
+export async function provision(client: SharePointClient, lists: ListSpec[], confirmation: string, directory?: DirectorySpec): Promise<Check[]> {
   if (confirmation !== 'KUR') throw new SpError('Kurulum için KUR yazın.')
   const names = validate(lists)
   const account = await client.currentUser()
@@ -321,6 +332,7 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
     const info = await findListInfo(rest, title)
     if (info) existing.set(title, info)
   }
+  if (directory) await findDirectory(rest)
   client.clearSchema()
   try {
     // Preflight populated lists before making any changes, including creating groups.
@@ -339,8 +351,9 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
       plans.push({ info, spec, ...await inspect(rest, info, spec, access, existing) })
     }
     await applyPlans(rest, plans, existing, access)
+    if (directory) await setupDirectory(rest, directory, existing, access, account.Id)
   } catch (error) {
-    return [failure('Kurulum durdu. Yeniden denemeden önce denetleyin.', error), ...await audit(client, lists)]
+    return [failure('Kurulum durdu. Yeniden denemeden önce denetleyin.', error), ...await audit(client, lists, directory)]
   }
-  return audit(client, lists)
+  return audit(client, lists, directory)
 }

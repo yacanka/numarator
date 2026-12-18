@@ -1,3 +1,4 @@
+import { creatorName } from '../files/creator.ts'
 import type { DocumentFormat, SegmentConfig, SegmentTypeInfo } from '../types/index.ts'
 import { dateValues } from './calendar.ts'
 import { alphabets, validateContext, validateSettings } from './validation.ts'
@@ -106,11 +107,13 @@ export function renderNumber(
       case 'sequence': result += String(current).padStart(config.padding ?? 4, '0'); break
       case 'select':
       case 'context': result += fieldValue(segment, context, preview); break
-      case 'user_code':
-        if (typeof username === 'string' && username.trim()) result += username
+      case 'user_code': {
+        const code = typeof username === 'string' && creatorName(username.trim())
+        if (code) result += code
         else if (preview) result += '[KULLANICI]'
         else throw new Error('Kullanıcı adı bulunamadı.')
         break
+      }
       case 'random': result += randomText(config.length, config.char_type); break
       case 'checksum': result += checksum(result, config.algorithm); break
     }

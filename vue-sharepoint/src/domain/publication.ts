@@ -1,4 +1,4 @@
-import { SpError, type Store, type Row } from '../sharepoint/store.ts'
+import { readBatchSize, SpError, type Store, type Row } from '../sharepoint/store.ts'
 import { assertColumns, relations, type Relations } from './relations.ts'
 import { byKey, canonical, create, decode, encode, fail, gateKey, hash, lists, type Session } from './schema.ts'
 
@@ -47,32 +47,41 @@ export function version(row:Row) {
 function receipt(row:Row,digest:string):string[] {
   const data = decode<Receipt>(row.NumData)
   if (data.digest!==digest) fail('İşlem anahtarı başka bir istek için kullanıldı.',409)
-  if (row.NumState!=='Committed') fail('Bu istek henüz tamamlanmadı. Kurtarma ekranını kontrol edin.',409)
+  if (row.NumState!=='Committed') fail('Bu istek henüz tamamlanmadı. Gerekirse yöneticinizden kurtarma isteyin.',409)
   return data.keys
 }
 
 async function reserve(session:Session,key:string,intent:Intent) {
   const {db} = session
   const deadline = Date.now()+300000
-  // Single compare-and-swap across formats also serializes two formats that
-  // can render identical numbers. A browser timeout never steals a reservation.
-  for (let attempt=0; ;attempt++) {
-    const current = await gate(db)
-    const previous = !current.NumPending || current.NumPending===key || !attempt
-      ? await byKey(db,'Operations',key) : undefined
-    if (previous && (previous.NumState==='Committed'||current.NumPending!==key)) return receipt(previous,intent.digest)
-    if (!current.NumPending && !previous) {
-      try {
-        return await db.update(lists.Sequences,current,{
-          NumPending:key,NumData:encode({...intent,revision:version(current)}),
-        })
-      } catch (ex) {
-        if (!(ex instanceof SpError) || ex.status!==412) throw ex
+  let clearWait:(()=>void)|undefined
+  try {
+    // Single compare-and-swap across formats also serializes two formats that
+    // can render identical numbers. A browser timeout never steals a reservation.
+    for (let attempt=0; ;attempt++) {
+      const current = await gate(db)
+      const previous = !current.NumPending || current.NumPending===key || !attempt
+        ? await byKey(db,'Operations',key) : undefined
+      if (previous && (previous.NumState==='Committed'||current.NumPending!==key)) return receipt(previous,intent.digest)
+      if (current.NumPending) clearWait ??= session.onPublicationWait?.()
+      if (!current.NumPending && !previous) {
+        try {
+          return await db.update(lists.Sequences,current,{
+            NumPending:key,NumData:encode({...intent,revision:version(current)}),
+          })
+        } catch (ex) {
+          if (!(ex instanceof SpError) || ex.status!==412) throw ex
+        }
       }
+      if (Date.now()>=deadline) {
+        const help = session.user.is_staff ? 'Sistem ve kurtarma ekranını kontrol edin.' : 'Yöneticinize bildirin.'
+        fail('Bekleme süresi doldu. Önceki işlem henüz tamamlanmadı. '+help,409)
+      }
+      const wait = Math.min(2500,5 * (attempt+1)**2)
+      await new Promise(resolve=>setTimeout(resolve,wait*(0.7+Math.random()*0.6)))
     }
-    if (Date.now()>deadline) fail('Başka bir işlem sürüyor. Kurtarma ekranını kontrol edin.',409)
-    const wait = Math.min(2500,5 * (attempt+1)**2)
-    await new Promise(resolve=>setTimeout(resolve,wait*(0.7+Math.random()*0.6)))
+  } finally {
+    clearWait?.()
   }
 }
 
@@ -80,7 +89,7 @@ const idle = (revision:number) => ({NumPending:null,NumNext:null,NumData:encode(
 function canResume(session:Session,row:Row) {
   const intent = pending(row)
   if (!intent) return fail('Kurtarılacak işlem kalmadı.',409)
-  if (session.user.id!==intent.actor && !session.user.is_superuser) fail('İşlemi başlatan kullanıcı veya site sahibi gerekli.',403)
+  if (!session.user.is_staff) fail('Kurtarma için yönetici yetkisi gerekli.',403)
   return intent
 }
 // A status plan carries only the mutable columns. Rebuild from the committed
@@ -93,8 +102,7 @@ function payloadFor(c:Change,row?:Row) {
   if (Object.keys(patch).length!==keys.length || !keys.every(k=>Object.hasOwn(patch,k))) fail('Durum alanları geçersiz.')
   return encode({...decode<Record<string,unknown>>(row.NumData),...patch})
 }
-async function stage(db:Store,key:string,c:Change,links:Relations) {
-  const row = await byKey(db,c.table,c.key)
+async function stage(db:Store,key:string,c:Change,links:Relations,row?:Row) {
   const payload = payloadFor(c,row)
   if (row?.NumPending===key && row?.NumNext===payload) return
   const changes = {NumPending:key,NumNext:payload}
@@ -107,8 +115,7 @@ async function stage(db:Store,key:string,c:Change,links:Relations) {
     fail('İşlemin dayandığı kayıt değiştirildi. Yönetici incelemesi gerekiyor.',409)
   }
 }
-async function verify(db:Store,key:string,c:Change,links:Relations) {
-  const row = await byKey(db,c.table,c.key)
+async function verify(db:Store,key:string,c:Change,links:Relations,row?:Row) {
   if (!row || row.NumPending!==key || row.NumNext!==payloadFor(c,row) ||
     Object.entries(c.fields??{}).some(([name,value])=>name!=='NumDate' && row[name]!==value)) {
     return fail('Yazılan kayıt doğrulanamadı. İşlem yayımlanmadı.',409)
@@ -123,6 +130,23 @@ async function eachGroup<T>(values:T[],action:(c:T)=>Promise<void>) {
     for(const result of results) if (result.status==='rejected') throw result.reason
   }
 }
+// Share only reads within one phase. Every phase must see a fresh snapshot
+// and every update still uses its individual ETag and post-write verification.
+async function eachChange(db:Store, intent:Intent, changes:Change[],
+  action:(change:Change,row?:Row)=>Promise<unknown>) {
+  const lookup = intent.kind === 'issue' ? db.lookupMany?.bind(db) : undefined
+  const size = lookup ? readBatchSize : changes.length || 1
+  for (let i=0;i<changes.length;i+=size) {
+    const group = changes.slice(i,i+size)
+    const keys = group.filter(c=>c.table==='Documents').map(c=>c.key)
+    const rows = lookup && keys.length>1 ? await lookup(lists.Documents,'NumKey',keys) : undefined
+    await eachGroup(group,async c=>{
+      const row = rows && c.table==='Documents' ? rows.get(c.key) : await byKey(db,c.table,c.key)
+      await action(c,row)
+    })
+  }
+}
+
 function checkPlan(changes:Change[],intent:Intent,transfer=false) {
   const allowed:Record<string,string[]> = {
     issue:['Documents','Sequences'],status:['Documents','Sequences'],
@@ -195,8 +219,7 @@ async function* pages(db:Store,operation:string,intent:Intent,plan:Manifest) {
     key = page.previous
   }
 }
-async function compact(db:Store,key:string,c:Change,links:Relations) {
-  const row = await byKey(db,c.table,c.key)
+async function compact(db:Store,key:string,c:Change,links:Relations,row?:Row) {
   const payload = payloadFor(c,row)
   const columns = await links.columns(c.table,c.key,decode(payload))
   if (row && !row.NumPending && row.NumData===payload) return assertColumns(row,columns)
@@ -219,11 +242,11 @@ async function finish(db:Store,locked:Row):Promise<string[]> {
   if (intent.phase==='staging') {
     for await (const changes of pages(db,key,intent,plan)) {
       // A version may reference the format created by this very plan.
-      await eachGroup(changes.filter(c=>c.table==='Formats'),c=>stage(db,key,c,links))
-      await eachGroup(changes.filter(c=>c.table!=='Formats'),c=>stage(db,key,c,links))
+      await eachChange(db,intent,changes.filter(c=>c.table==='Formats'),(c,row)=>stage(db,key,c,links,row))
+      await eachChange(db,intent,changes.filter(c=>c.table!=='Formats'),(c,row)=>stage(db,key,c,links,row))
     }
     for await (const changes of pages(db,key,intent,plan)) {
-      await eachGroup(changes,async c=>{await verify(db,key,c,links)})
+      await eachChange(db,intent,changes,(c,row)=>verify(db,key,c,links,row))
     }
     current = await db.update(lists.Sequences,current,{
       NumData:encode({...intent,phase:'published',revision:version(current)+1}),
@@ -231,7 +254,7 @@ async function finish(db:Store,locked:Row):Promise<string[]> {
   }
   if(current.NumPending!==key || pending(current)?.phase!=='published') fail('İşlem sürümü değişti.',409)
   for await (const changes of pages(db,key,intent,plan)) {
-    await eachGroup(changes,c=>compact(db,key,c,links))
+    await eachChange(db,intent,changes,(c,row)=>compact(db,key,c,links,row))
   }
   if (!await byKey(db,'AuditLogs',key)) {
     await create(db,'AuditLogs',key,{actor:intent.actor,kind:intent.kind,started:intent.started,count:plan.keys.length})

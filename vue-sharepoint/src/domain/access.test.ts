@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MemoryStore } from '../demo/memory.ts'
 import { SpError } from '../sharepoint/store.ts'
-import { accounts, assignAccount, checkRoles, removeRole, resolveUser, roleCatalog, saveRole, seedAccess,
+import { accounts, assignAccount, readDomain, saveDomain, checkRoles, removeRole, resolveUser, roleCatalog, saveRole, seedAccess,
   syncRoles, updateAccount, updateProfile } from './access.ts'
 import { byKey, create, decode, encode, groups, lists } from './schema.ts'
 
@@ -301,4 +301,61 @@ test('profiles are owned by AuthorId and cannot change login or grant permission
   assert.equal(await byKey(db, 'Users', '1'), undefined)
   await assert.rejects(updateProfile(session, { ...input, email: 'bad' }), /e-posta/)
   await assert.rejects(updateProfile(session, { ...input, last_name: 'x'.repeat(151) }), /150/)
+})
+
+test('only admins change the shared domain and explicit accounts bypass it', async () => {
+  const {session,db,version} = await setup()
+  const regular = {...session,user:{...session.user,is_staff:false,is_superuser:false}}
+  await assert.rejects(saveDomain(regular,'DOMAIN',''),{status:403})
+  await assert.rejects(readDomain(regular),{status:403})
+  assert.deepEqual(await readDomain(session),{domain:'',version:''})
+  for (const invalid of ['a\\b','i:0#.w|DOMAIN','example@domain','a b','-abc','a..b'])
+    await assert.rejects(saveDomain(session,invalid,''),{status:400})
+  const first = await saveDomain(session,' DOMAIN ','')
+  assert.deepEqual(await readDomain(session),first)
+  await assert.rejects(saveDomain(session,'OTHER',''),{status:409})
+  await assert.rejects(assignAccount(session,'member','viewer',version,'STALE'),{status:409})
+  assert.equal(db.changes.length,0)
+  const explicit = ['OTHER\\member','other@example.test','i:0#.w|OTHER\\someone','i:0#.f|membership|external@example.test']
+  for (const name of ['member',...explicit]) await assignAccount(session,name,'viewer',version)
+  assert.deepEqual((await db.rows(lists.Users)).map(row=>row.NumLogin),['DOMAIN\\member',...explicit])
+  assert.equal((await accounts(session,1,'member')).data.filter(item=>item.duplicate).length,2)
+  assert.equal((await saveDomain(session,'',first.version)).domain,'')
+  await assert.rejects(saveDomain(session,'OTHER',first.version),{status:409})
+  await assignAccount(session,'plain','viewer',version)
+  assert.equal((await db.rows(lists.Users)).at(-1)?.NumLogin,'plain')
+})
+
+test('Windows claims are kept and another domain cannot receive the role', async t=>{
+  const {session,db,version,member} = await setup()
+  await saveDomain(session,'DOMAIN','')
+  const ensure = db.ensureUser.bind(db)
+  t.mock.method(db,'ensureUser',(value:string)=>ensure(value==='DOMAIN\\member'?login:value))
+  await assignAccount(session,'member','viewer',version)
+  assert.equal((await member()).username,login)
+  const current = await db.identity()
+  assert.equal((await resolveUser(db,{...current,LoginName:'domain\\member'})).id,current.Id)
+  await assert.rejects(resolveUser(db,{...current,LoginName:'OTHER\\member'}),{status:403})
+  await assert.rejects(assignAccount(session,'i:0#.w|i:0#.w|DOMAIN\\bad','viewer',version),{status:400})
+  const changes = db.changes.length
+  t.mock.method(db,'ensureUser',()=>ensure('i:0#.w|OTHER\\second'))
+  await assert.rejects(assignAccount(session,'second','viewer',version),{status:409})
+  assert.equal(db.changes.length,changes)
+  assert.equal((await db.rows(lists.Users)).length,1)
+})
+
+test('Windows sites send one claims prefix and keep UPN and membership providers unchanged',async t=>{
+  const {db,session,version} = await setup()
+  const windows = {...session,user:{...session.user,username:'i:0#.w|DOMAIN\\owner'}}
+  await saveDomain(windows,'DOMAIN','')
+  const names:string[] = []
+  const ensure = db.ensureUser.bind(db)
+  t.mock.method(db,'ensureUser',(value:string)=>{
+    names.push(value)
+    return ensure(value)
+  })
+  for (const input of ['member','OTHER\\second','i:0#.w|third','i:0#.w|OTHER\\fourth','fifth@example.test','i:0#.f|membership|sixth'])
+    await assignAccount(windows,input,'viewer',version)
+  assert.deepEqual([...new Set(names)],['i:0#.w|DOMAIN\\member','i:0#.w|OTHER\\second','i:0#.w|DOMAIN\\third',
+    'i:0#.w|OTHER\\fourth','fifth@example.test','i:0#.f|membership|sixth'])
 })

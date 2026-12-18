@@ -28,7 +28,7 @@ export function itemSecurity(title: string, ownItems = false) {
   if (ownItems || title === 'NUM_Test_SavedLists') return { ReadSecurity: 2, WriteSecurity: 2 }
 }
 function listSelect(title: string) {
-  return 'Id,Title,Description,BaseTemplate,ListItemEntityTypeFullName,EnableAttachments,HasUniqueRoleAssignments,ItemCount'
+  return 'Id,Title,Description,BaseTemplate,ListItemEntityTypeFullName,EnableAttachments,HasUniqueRoleAssignments,ItemCount,Hidden,DefaultViewUrl'
     + (itemSecurity(title) ? ',ReadSecurity,WriteSecurity' : '')
 }
 

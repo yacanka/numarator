@@ -1,3 +1,4 @@
+import { creatorName } from '../files/creator.ts'
 import { attachmentExtension, validateAttachment } from '../files/attachments.ts'
 import { odataString, SpError, type Row, type Store } from '../sharepoint/store.ts'
 import type { GeneratedDocument } from '../types/index.ts'
@@ -49,7 +50,7 @@ function readMetadata(row: Row, document: string, parent: Row): Metadata {
 }
 
 function details({ id, original_name, size, uploaded_by_username, uploaded_at }: Metadata): Attachment {
-  return { id, original_name, size, uploaded_by_username, uploaded_at }
+  return { id, original_name, size, uploaded_by_username: creatorName(uploaded_by_username), uploaded_at }
 }
 
 function rowsFor(db: Store, document: string, signal: AbortSignal) {

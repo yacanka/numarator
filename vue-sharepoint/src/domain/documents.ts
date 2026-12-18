@@ -1,6 +1,6 @@
 import type { GeneratedDocument as Document } from '../types/index.ts'
 import type { Store, Row } from '../sharepoint/store.ts'
-import { odataString } from '../sharepoint/store.ts'
+import { odataString, readBatchSize } from '../sharepoint/store.ts'
 import { renderNumber } from '../engine/index.ts'
 import { byKey, hash, fail, lists, requireGrant, type Session } from './schema.ts'
 import { change, consistent, gate, transact, visible, type Change } from './publication.ts'
@@ -36,6 +36,10 @@ async function numbered(db:Store,digest:string) {
 }
 async function materialize(db:Store,keys:string[]) {
   return consistent(db,async snap=>{
+    if (keys.length>1 && db.lookupMany) {
+      const rows = await db.lookupMany(lists.Documents,'NumKey',keys)
+      return keys.map(key=>readDocument(rows.get(key),snap)??fail('Belge doğrulanamadı.',409))
+    }
     const docs:Document[] = []
     for (let i=0;i<keys.length;i+=6) {
       docs.push(...await Promise.all(keys.slice(i,i+6).map(async key=>
@@ -44,6 +48,37 @@ async function materialize(db:Store,keys:string[]) {
     return docs
   })
 }
+// Consume candidate sequences in order. A collision advances the sequence,
+// but never consumes an output slot or allocates beyond the last accepted number.
+async function allocate(db:Store, count:number, start:bigint, step:bigint, render:(seq:bigint)=>string) {
+  const accepted = []
+  const used = new Set<string>()
+  let last = start
+  let attempts = 0
+  while (accepted.length < count) {
+    const length = Math.min(count-accepted.length, db.lookupMany ? readBatchSize : 1)
+    const candidates = await Promise.all(Array.from({length},async (_,i)=>{
+      const sequence = last + BigInt(i+1)*step
+      const number = render(sequence)
+      return {sequence,number,digest:await hash(number)}
+    }))
+    const found = length>1 && db.lookupMany
+      ? await db.lookupMany(lists.Documents,'NumNumber',candidates.map(c=>c.digest)) : undefined
+    for (const candidate of candidates) {
+      last = candidate.sequence
+      const digest = candidate.digest
+      if (used.has(digest) || (found ? found.has(digest) : await numbered(db,digest))) {
+        if (++attempts===5) fail('Benzersiz numara üretilemedi. Formatı kontrol edin.',409)
+        continue
+      }
+      used.add(digest)
+      accepted.push(candidate)
+      attempts = 0
+    }
+  }
+  return {accepted,last}
+}
+
 export async function issue(s:Session,formatId:string,input:Issue={},requestId?:string,channel?:string) {
   requireGrant(s.user,'numbers.generate')
   const {db,user} = s
@@ -66,31 +101,22 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
     await relations(db).verify('Formats',format!)
     const value = sequence.current(f.sequence_reset_period)
     const step = BigInt(f.sequence_step)
-    let last = value===undefined ? BigInt(f.sequence_start)-step : BigInt(value)
+    const start = value===undefined ? BigInt(f.sequence_start)-step : BigInt(value)
+    const {accepted,last} = await allocate(db,count,start,step,seq=>renderNumber(f,context_data,user.username,seq,now))
     const changes:Change[] = []
-    const numbers = new Set<string>()
     const issueKeys:string[] = []
-    for (let index=0;index<count;index++) {
-      for (let attempt=0; ;attempt++) {
-        if (attempt===5) fail('Benzersiz numara üretilemedi. Formatı kontrol edin.',409)
-        last += step
-        const number = renderNumber(f,context_data,user.username,last,now)
-        const digest = await hash(number)
-        if (numbers.has(digest) || await numbered(db,digest)) continue
-        numbers.add(digest)
-        const key = crypto.randomUUID()
-        const doc:Document = {
-          id:'',document_number:number,format:f.id,format_name:f.name,format_code:f.code,status:'active',
-          sequence_value:last.toString(),context_data,metadata,external_reference,
-          generated_by:user.id,generated_by_username:user.username,generated_at:now.toISOString(),
-          used_at:null,cancelled_at:null,cancellation_reason:'',
-        }
-        changes.push(change('Documents',key,{...doc,channel},undefined,{
-          NumFormat:f.id,NumDate:doc.generated_at,NumNumber:digest,
-        }))
-        issueKeys.push(key)
-        break
+    for (const {sequence,number,digest} of accepted) {
+      const key = crypto.randomUUID()
+      const doc:Document = {
+        id:'',document_number:number,format:f.id,format_name:f.name,format_code:f.code,status:'active',
+        sequence_value:sequence.toString(),context_data,metadata,external_reference,
+        generated_by:user.id,generated_by_username:user.username,generated_at:now.toISOString(),
+        used_at:null,cancelled_at:null,cancellation_reason:'',
       }
+      changes.push(change('Documents',key,{...doc,channel},undefined,{
+        NumFormat:f.id,NumDate:doc.generated_at,NumNumber:digest,
+      }))
+      issueKeys.push(key)
     }
     addCount(stats.value,f.id,now,count)
     changes.push(sequence.save(last),stats.save())

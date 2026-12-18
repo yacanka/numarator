@@ -117,6 +117,7 @@ test('preview uses the format start, placeholders, configured defaults and the a
     segment('context', { key: 'dept' }), segment('context', { key: 'city', default: 'ist' }),
     segment('sequence', { start: 5 }))
   assert.equal(renderNumber(fmt, {}, '', 999n, now, true), '[UNIT]-[KULLANICI][DEPT]IST0007')
+  assert.equal(renderNumber(fmt, { unit: 'IK', dept: 'a' }, 'i:0#.w|DOMAIN\\Ada.S', 999n, now), 'IK-Ada.SAIST0999')
   const context = { unit: 'IK', user_code: 'forged', dept: 'a' }
   assert.equal(renderNumber(fmt, context, 'Ada.S', 999n, now, true), 'IK-Ada.SAIST0007')
   assert.equal(renderNumber(fmt, context, 'Ada.S', 999n, now), 'IK-Ada.SAIST0999')
