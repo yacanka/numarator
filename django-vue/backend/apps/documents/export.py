@@ -2,6 +2,7 @@
 import re
 from itertools import chain
 from tempfile import SpooledTemporaryFile
+from zoneinfo import ZoneInfo
 
 from django.http import FileResponse
 from django.utils import timezone
@@ -16,6 +17,7 @@ from rest_framework.decorators import action
 from .models import DocumentStatus
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+REPORT_ZONE = ZoneInfo('Europe/Istanbul')
 HEADER_ROW = 4
 MAX_DATA_ROWS = 1_048_576 - HEADER_ROW
 COLUMNS = (
@@ -104,7 +106,7 @@ def _start_sheet(book, summary, timestamp):
         sheet.column_dimensions[get_column_letter(index)].width = width
     for row, (text, style, height) in enumerate([
         ('Numaratör   /   Belge raporu', 'title', 34),
-        (f'{timestamp:%d.%m.%Y %H:%M}   •   {timezone.get_current_timezone_name()}', 'subtitle', 23),
+        (timestamp.strftime('%d.%m.%Y %H:%M'), 'subtitle', 23),
         (summary, 'filters', 26),
     ], start=1):
         sheet.merged_cells.add(f'A{row}:L{row}')
@@ -116,7 +118,7 @@ def _start_sheet(book, summary, timestamp):
 
 
 def _local_time(timestamp):
-    return timezone.localtime(timestamp).replace(tzinfo=None) if timestamp else None
+    return timezone.localtime(timestamp, REPORT_ZONE).replace(tzinfo=None) if timestamp else None
 
 
 def _document_row(sheet, record, style):
@@ -165,7 +167,7 @@ class DocumentExportMixin:
             'status_definition__name', 'status_definition__color', 'sequence_value', 'generated_by__username', 'generated_at',
             'used_at', 'cancelled_at', 'cancellation_reason', 'external_reference',
         ).order_by('-generated_at', '-pk')
-        timestamp = timezone.localtime()
+        timestamp = timezone.localtime(timezone=REPORT_ZONE)
         output = SpooledTemporaryFile(max_size=4 * 1024 * 1024, mode='w+b')
         try:
             _write_report(output, queryset, request.query_params, timestamp)

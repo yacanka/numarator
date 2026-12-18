@@ -1,3 +1,4 @@
+import { creatorName } from './creator.ts'
 import type { DocumentStatus, GeneratedDocument } from '../types/index.ts'
 
 export { validateAttachment } from './attachments.ts'
@@ -28,7 +29,7 @@ function project(row: ExportRow): ExportRow {
     format_name: row.format_name,
     status: row.status,
     sequence_value: row.sequence_value,
-    generated_by_username: row.generated_by_username,
+    generated_by_username: creatorName(row.generated_by_username),
     generated_at: row.generated_at,
     used_at: row.used_at,
     cancelled_at: row.cancelled_at,

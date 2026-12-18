@@ -131,7 +131,7 @@ function documentRow(doc: ExportRow, row: number, statuses: StatusStyles) {
 
 function header(now: Date, summary: string) {
   const [day, month, year, hour, minute] = clock.format(now).split(/\D+/)
-  const subtitle = `${day}.${month}.${year} ${hour}:${minute}   •   ${zone}`
+  const subtitle = `${day}.${month}.${year} ${hour}:${minute}`
   const widths = columns.map(([, width], i) => `<col min="${i + 1}" max="${i + 1}" width="${width}" customWidth="1"/>`)
   const headings = columns.map(([label], i) => cell(String.fromCharCode(65 + i) + '4', 'heading', label))
   return `<worksheet xmlns="${sheetNS}">

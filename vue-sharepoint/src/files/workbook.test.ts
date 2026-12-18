@@ -51,7 +51,7 @@ test('export consumes all pages, formats local dates and preserves literal value
   const filters = { page: 3, page_size: 1, category: 2, format_id: 'id', search: '<&>', status: 'used' }
   async function* rows() {
     yield new Proxy(record, {})
-    yield { ...record, status: 'used' as const, sequence_value: '10000000000000001',
+    yield { ...record, status: 'used' as const, generated_by_username: 'i:0#.w|DOMAIN\\member', sequence_value: '10000000000000001',
       document_number: '=2+2', cancellation_reason: 'X\x08Y😀', external_reference: '</t><f>1</f>' }
     for (let i = 0; i < 520; i++) yield { ...record, document_number: 'RPT-' + i }
   }
@@ -62,7 +62,9 @@ test('export consumes all pages, formats local dates and preserves literal value
   const sheet = xml('worksheets/sheet1')
   assert.match(sheet, /topLeftCell="B5"/)
   assert.match(sheet, /<autoFilter ref="A4:L526"/)
-  assert.match(sheet, /02\.03\.2026 00:00   •   Europe\/Istanbul/)
+  assert.match(sheet, />02\.03\.2026 00:00</)
+  assert.doesNotMatch(sheet, /Europe\/Istanbul|DOMAIN/)
+  assert.match(sheet, /r="G6"[^>]*t="inlineStr"[^<]*<is><t[^>]*>member</)
   assert.match(sheet, /Format = ORDER   •   Kategori = Satış   •   Durum = Kullanıldı   •   Arama = &lt;&amp;&gt;/)
   assert.match(sheet, /r="A5"[^>]*t="inlineStr"[^<]*<is><t[^>]*>000123</)
   assert.match(sheet, /r="A6"[^>]*t="inlineStr"[^<]*<is><t[^>]*>=2\+2</)

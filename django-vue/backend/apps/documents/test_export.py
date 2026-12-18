@@ -58,6 +58,14 @@ class DocumentExportTests(TestCase):
         self.assertNotEqual(sheet['E5'].fill.fgColor.rgb, sheet['E6'].fill.fgColor.rgb)
         self.assertEqual(sheet['H6'].value, datetime(2026, 3, 2))
 
+    @override_settings(TIME_ZONE='UTC')
+    def test_istanbul_report_does_not_depend_on_server_timezone(self):
+        instant = datetime(2026, 3, 1, 21, 0, tzinfo=timezone.utc)
+        with patch('apps.documents.export.timezone.now', return_value=instant):
+            sheet = self.workbook(search='000123').active
+        self.assertEqual(sheet['A2'].value, '02.03.2026 00:00')
+        self.assertEqual(sheet['H5'].value, datetime(2026, 3, 2))
+
     def test_all_category_and_combined_filters(self):
         with self.assertNumQueries(1):
             self.assertEqual(self.workbook().active.max_row, 8)
