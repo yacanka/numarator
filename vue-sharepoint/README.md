@@ -20,7 +20,7 @@ npm audit
 
 Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
 
-`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.3.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.6.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
 
 ## Tam ekran ve pencere modu
 

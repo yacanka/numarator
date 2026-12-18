@@ -29,6 +29,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check Django and SharePoint application versions
+        run: node ../scripts/version.mjs
+      - name: Check shared Vue components
+        run: node ../.github/check-ui.mjs
       - name: Check repository launcher
         working-directory: .
         run: python launcher.py --help

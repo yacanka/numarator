@@ -4,12 +4,28 @@
 | --- | --- |
 | [django-vue/](django-vue/README.md) | Mevcut Django REST ve Vue uygulaması, Windows Manager, kurulum betikleri ve belgeler |
 | [vue-sharepoint/](vue-sharepoint/README.md) | Bağımsız Vue uygulaması, SharePoint Server 2019 liste kurulumu, tarayıcı istemcisi ve dağıtım paketi |
-| [releases/](releases/) | [Vue + SharePoint 2019 kurulum ZIP’i 1.2.2 (13 liste)](releases/Numarator_SP2019_v1.2.2.zip), Windows paketi ve SHA-256 özetleri |
+| [releases/](releases/) | SharePoint ve Windows kurulum paketleri ile SHA-256 özetleri. Önceki sürümler arşivde korunur. |
 
 Kişisel seçim listeleri ve belge durumu yönetimi için [Django geçiş adımlarını](django-vue/README.md#kategoriler-ve-durumlar)
-veya [SharePoint 1.3.0 kurulum rehberini](vue-sharepoint/deployment/KURULUM.md) izleyin.
-SharePoint 1.3.0 paketini oluşturmak için `vue-sharepoint` klasöründe `npm ci` ve
+veya [SharePoint kurulum rehberini](vue-sharepoint/deployment/KURULUM.md) izleyin.
+SharePoint paketini oluşturmak için `vue-sharepoint` klasöründe `npm ci` ve
 `npm run build` çalıştırın. ZIP ve SHA-256 özeti `vue-sharepoint/package/` altına yazılır.
+
+## Ortak uygulama sürümü
+
+Django ve SharePoint aynı uygulama sürümünü kullanır. Depo kökünde
+`node scripts/version.mjs` ile sürümleri denetleyin. Yeni sürüm için
+`node scripts/version.mjs X.Y.Z` komutunda X.Y.Z yerine hedef numarayı yazın.
+Komut iki uygulamanın npm paketlerini, kilit dosyalarını ve SharePoint kurulum
+belgelerini birlikte günceller. Git etiketi oluşturmaz ve paket yayımlamaz.
+
+İki arayüz de sürüm etiketini kendi paketinden okur. Dağıtım için iki uygulamayı
+aynı kaynak kopyasından yeniden derleyin ve aynı numaralı paketleri birlikte hazırlayın.
+Güncel sürüme ait bir paket `releases/` klasörüne eklendiğinde CI iki ZIP’i de
+arar ve SHA-256 özetlerini doğrular. Dosya adları `NumaratorManager-windows-x64_vX.Y.Z.zip`
+ve `Numarator_SP2019_vX.Y.Z.zip` biçimindedir. Windows Manager paketi kurulum
+bağımlılıklarını ayrıca indirir. Django API sözleşmesi ve SharePoint liste şeması
+ayrı sürümlendirilir.
 
 ## Mevcut uygulamayı çalıştırma
 

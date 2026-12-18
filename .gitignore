@@ -16,3 +16,5 @@ frontend/.native-build.json
 .manager-build/
 output/NumaratorManager-*.zip
 output/NumaratorManager-*.zip.sha256
+/.arayuz-farklari.md
+/.davranis-farklari.md
