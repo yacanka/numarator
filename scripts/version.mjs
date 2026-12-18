@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // Each app must remain buildable from its own directory, including offline.
 const root = new URL('../', import.meta.url)
@@ -53,6 +53,10 @@ for (const path of docs) {
 const archives = ['NumaratorManager-windows-x64_v', 'Numarator_SP2019_v'].map(prefix => prefix + version + '.zip')
 const release = name => new URL('releases/' + name, root)
 if (stable.test(version) && archives.some(name => existsSync(release(name)) || existsSync(release(name + '.sha256')))) {
+  const current = new Set(archives.flatMap(name => [name, name + '.sha256']))
+  for (const name of readdirSync(release(''))) {
+    if (/\.zip(?:\.sha256)?$/i.test(name) && !current.has(name)) errors.push('Eski veya beklenmeyen paket dosyası ' + name)
+  }
   for (const name of archives) {
     const checksum = release(name + '.sha256')
     if (!existsSync(release(name)) || !existsSync(checksum)) {

@@ -4,7 +4,7 @@
 | --- | --- |
 | [django-vue/](django-vue/README.md) | Mevcut Django REST ve Vue uygulaması, Windows Manager, kurulum betikleri ve belgeler |
 | [vue-sharepoint/](vue-sharepoint/README.md) | Bağımsız Vue uygulaması, SharePoint Server 2019 liste kurulumu, tarayıcı istemcisi ve dağıtım paketi |
-| [releases/](releases/) | SharePoint ve Windows kurulum paketleri ile SHA-256 özetleri. Önceki sürümler arşivde korunur. |
+| [releases/](releases/) | Yalnızca en güncel SharePoint ve Django Windows Manager paketleri ile SHA-256 özetleri. |
 
 Kişisel seçim listeleri ve belge durumu yönetimi için [Django geçiş adımlarını](django-vue/README.md#kategoriler-ve-durumlar)
 veya [SharePoint kurulum rehberini](vue-sharepoint/deployment/KURULUM.md) izleyin.
@@ -21,8 +21,9 @@ belgelerini birlikte günceller. Git etiketi oluşturmaz ve paket yayımlamaz.
 
 İki arayüz de sürüm etiketini kendi paketinden okur. Dağıtım için iki uygulamayı
 aynı kaynak kopyasından yeniden derleyin ve aynı numaralı paketleri birlikte hazırlayın.
-Güncel sürüme ait bir paket `releases/` klasörüne eklendiğinde CI iki ZIP’i de
-arar ve SHA-256 özetlerini doğrular. Dosya adları `NumaratorManager-windows-x64_vX.Y.Z.zip`
+Yeni paketleri `releases/` klasörüne eklerken önceki ZIP ve SHA-256 dosyalarını kaldırın.
+CI iki güncel ZIP’i ve SHA-256 özetlerini doğrular, eski paket kalırsa hata verir.
+Dosya adları `NumaratorManager-windows-x64_vX.Y.Z.zip`
 ve `Numarator_SP2019_vX.Y.Z.zip` biçimindedir. Windows Manager paketi kurulum
 bağımlılıklarını ayrıca indirir. Django API sözleşmesi ve SharePoint liste şeması
 ayrı sürümlendirilir.
