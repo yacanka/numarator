@@ -52,6 +52,33 @@ korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 
+### Seçim kodlarına göre ayrı sayaçlar
+
+Formatta **Sıra Numarası** ve en az bir **Seçim Listesi** kullanın. Ayrı sayılacak
+her listede **Her seçenek için ayrı sayaç kullan** kutusunu işaretleyip **Uygula**
+ve **Kaydet** ile onaylayın. Ayar yalnızca o formatın segmentine aittir.
+İşaret yoksa tüm seçimler aynı sayacı kullanır.
+
+Örneğin proje ve disiplin işaretliyse sırasıyla `ABC-MEK-0001`, `ABC-ELK-0001`
+ve `ABC-MEK-0002` üretilebilir. Yalnızca proje işaretliyse ikinci numara
+`ABC-ELK-0002` olur. Başlangıç, artış ve sıfırlama periyodu her kombinasyona
+ayrı uygulanır. Başlangıç değeri değişirse yalnızca ilgili dönemde henüz numara
+almamış gruplar yeni değerden başlar. Gruplanmış formatların detayında `current_sequence`
+değeri `null` olur.
+
+**Test Et** üzerinden oluşturulan numara da gerçek bir belgedir. İlk başarılı
+üretimden sonra işaretler ve işaretli alanların anahtarları kilitlenir.
+Önizleme kilitlemez, belge iptali kilidi kaldırmaz. Eski belgeli formatlar
+ortak sayaçla devam eder. Gruplandırmayı değiştirmek için formatı kopyalayın.
+Kopya kendi sayaçlarıyla başlar. Eski numaralarla çakışmayı önlemek için
+ayırt edici bir ön ek veya uygun bir başlangıç değeri seçin.
+
+Etiketleri ve segment sırasını değiştirmek sayaçları etkilemez. Yeni seçenek
+kodu yeni bir grup açar. Kaldırılan kod geri eklendiğinde eski sırasına devam eder.
+
+Entegrasyon istemcisinde `context_fields` içindeki `group_sequence: true` işaretli
+listeler birlikte sayacı belirler. Üretimde seçim kodlarını `context_data` ile gönderin.
+
 ### Kişisel listeler ve segmentler
 
 **Yönetim → Formatlar** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.
@@ -105,9 +132,12 @@ sayısını kontrol edin. Bu işlem belge numaralarını değiştirmez.
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
 
-## Lookup ve kalıcı kimlikler · şema 3
+## Lookup ve kalıcı kimlikler · şema 4
 
-Şema 2 kullanan siteler için [yükseltme adımlarını](deployment/KURULUM.md) izleyin.
+Şema 2 veya 3 kullanan siteler için [yükseltme adımlarını](deployment/KURULUM.md) izleyin.
+Şema 4, eski istemcilerin gruplandırmayı atlamasını önler. `Sequences` listesinde
+ortak sayaç anahtarı korunur. Ayrı sayaçlarda format kimliğinden sonra alan
+anahtarları ve seçilen kodların SHA-256 özeti yer alır.
 Durum kodları belgelerin `NumStatus` sütununda kalır. Ad ve renkler `DocumentStatuses`
 listesinden okunur. İstemci geçmiş ve detay sorgularında `custom_` ile başlayan
 durum kodları alabilir. Durum yazma sözleşmesi `used` ve `cancelled` ile sınırlıdır.

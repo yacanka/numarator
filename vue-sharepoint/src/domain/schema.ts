@@ -4,7 +4,7 @@ import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
 import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
 export const prefix = 'NUM_Test_'
-export const schemaVersion = '3'
+export const schemaVersion = '4'
 export const groups = {
   reader: prefix + 'Readers', writer: prefix + 'Operators', designer: prefix + 'Designers',
   uploader: prefix + 'Uploaders', downloader: prefix + 'Downloaders', admin: prefix + 'Admins',

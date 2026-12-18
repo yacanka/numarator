@@ -1,10 +1,10 @@
 import { creatorName } from '../files/creator.ts'
 import type { DocumentFormat, SegmentConfig, SegmentTypeInfo } from '../types/index.ts'
 import { dateValues } from './calendar.ts'
-import { alphabets, validateContext, validateSettings } from './validation.ts'
+import { alphabets, groupedSelections, validateContext, validateSettings } from './validation.ts'
 
 export { dateValues, periodHint, periodKey, periodStart } from './calendar.ts'
-export { validateFormat } from './validation.ts'
+export { groupedSelections, validateFormat } from './validation.ts'
 
 export const segmentTypes: SegmentTypeInfo[] = [
   { type: 'static', label: 'Sabit Metin', description: 'Her numarada aynı kalan metin', icon: 'text' },
@@ -58,6 +58,13 @@ function checksum(prefix: string, algorithm = 'mod10'): string {
     return String((11 - remainder) % 11)
   }
   return String(algorithm === 'simple' ? sum % 10 : (10 - sum % 10) % 10)
+}
+
+/** Use the same verified codes for allocation and rendering, never client-supplied counter keys. */
+export function sequenceGroup(segments: SegmentConfig[], context: Record<string, unknown>) {
+  const fields = groupedSelections(segments)
+  if (!fields.length) return
+  return Object.fromEntries(fields.map(field => [field.config.key, fieldValue(field, context, false)]))
 }
 
 function fieldValue(segment: SegmentConfig, context: Record<string, any>, preview: boolean): string {

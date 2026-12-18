@@ -22,8 +22,8 @@ async function inspect(db:Store,install:boolean) {
   if (start.NumPending) fail('Önce bekleyen işlemi mevcut uygulama sürümünde tamamlayın.',409)
   const backfill = install && !start.NumSchema
   if (start.NumSchema!==schemaVersion) {
-    if (!install || (start.NumSchema && start.NumSchema!=='2')) fail('Desteklenmeyen şema sürümü.',409)
-    await seedStatuses(db)
+    if (!install || (start.NumSchema && !['2','3'].includes(start.NumSchema))) fail('Desteklenmeyen şema sürümü.',409)
+    if (start.NumSchema!=='3') await seedStatuses(db)
   }
   await checkRoles(db)
   const links = relations(db)

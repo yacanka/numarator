@@ -104,6 +104,7 @@ class PrivateFormatSerializer(serializers.ModelSerializer):
                 fields.append({
                     'key': config['key'], 'type': 'select', 'required': True,
                     'label': segment.get('label') or config['key'], 'options': config['options'],
+                    **({'group_sequence': True} if config.get('group_sequence') else {}),
                 })
                 continue
             if segment.get('type') != 'context':

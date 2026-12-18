@@ -37,6 +37,27 @@ function setup(context: any, actions = {}) {
 
 const loadedFormat = (id: string, code: string) => ({ ...format(id, code), segments_config: [] })
 
+test('grouping needs a sequence and locks after generating without reopening the editor', async context => {
+  const { state, first, find } = setup(context)
+  const project = { type: 'select', order: 0, config: { key: 'project', group_sequence: true,
+    options: [{ label: 'Alfa', code: 'A' }] } }
+  first.resolve({ ...format(), total_generated: 0, segments_config: [project, { type: 'sequence', order: 1, config: {} }] })
+  await flushPromises()
+  assert.equal(state.groupingLocked, false)
+  state.formRef = { validate: async () => {} }
+  const seq = state.segments.pop()
+  assert.equal(await state.validateBeforeSave(), false)
+  state.segments.push(seq)
+  state.recordGeneration([{}])
+  await flushPromises()
+  assert.equal(state.groupingLocked, true)
+  assert.equal(state.removalLocked(state.segments[0]), true)
+  assert.equal(state.removalLocked(seq), true)
+  state.editSegment(0)
+  await flushPromises()
+  assert.equal(find('NCheckbox')!.props.disabled, true)
+})
+
 test('new lists are empty with independent keys and cannot be saved until configured', async context => {
   const { state, route, find } = setup(context)
   route.params.id = undefined

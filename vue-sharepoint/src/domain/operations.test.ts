@@ -22,6 +22,110 @@ async function setup(db=new MemoryStore()) {
   return {s,db,category,f}
 }
 
+function choice(key:string,group_sequence=true,codes=['A','B']) {
+  return {type:'select' as const,order:0,config:{key,group_sequence,options:codes.map(code=>({label:code,code}))}}
+}
+
+test('grouped counters use only marked codes and survive reordering, retries and concurrent batches', async()=>{
+  const {s,f} = await setup()
+  const project = choice('project'), unit = choice('unit'), office = choice('office',false)
+  const seq = {...f.segments_config[1],config:{padding:4}}
+  await saveFormat(s,'edit',f.id,{segments_config:[project,unit,office,seq],sequence_start:100,sequence_step:5})
+  const batch = (project:string,unit:string,office:string,key?:string)=>
+    issue(s,f.id,{count:2,context_data:{project,unit,office}},key)
+  const first = await batch('A','B','A','one')
+  assert.deepEqual(first.map(d=>d.document_number),['ABA0100','ABA0105'])
+  assert.deepEqual(await batch('A','B','A','one'),first)
+  const [other,a,b] = await Promise.all([batch('A','A','A'),batch('A','B','B'),batch('A','B','A')])
+  assert.equal(other[0].document_number,'AAA0100')
+  assert.deepEqual([...a,...b].map(d=>Number(d.sequence_value)).sort(),[110,115,120,125])
+  await saveFormat(s,'edit',f.id,{segments_config:[unit,project,office,seq]})
+  assert.equal((await batch('A','B','A'))[0].document_number,'BAA0130')
+  assert.equal((await detail(s,f.id)).current_sequence,null)
+})
+
+test('grouped configuration locks on successful issue, even after cancellation, but copies start unlocked',async()=>{
+  const {s,f} = await setup()
+  const seq = f.segments_config[1]
+  const project = choice('project')
+  const edit = (segments_config:typeof f.segments_config)=>saveFormat(s,'edit',f.id,{segments_config})
+  await assert.rejects(edit([project]),/sıra/i)
+  await assert.rejects(edit([{...seq,config:{group_sequence:true}}]))
+  await assert.rejects(edit([{...project,config:{...project.config,group_sequence:'false'}},seq]))
+  await edit([project,seq])
+  await assert.rejects(issue(s,f.id),/seçenek/)
+  await edit([seq])
+  await edit([project,seq])
+  const [doc] = await issue(s,f.id,{context_data:{project:'A'}})
+  await setStatus(s,[{id:doc.id}],'cancelled','Test')
+  for (const fields of [[seq],[choice('project',false),seq],[choice('other'),seq],[project,choice('unit'),seq],[project]]) {
+    await assert.rejects(edit(fields),{status:409})
+  }
+  await edit([choice('project',true,['C']),seq])
+  assert.equal((await issue(s,f.id,{context_data:{project:'C'}}))[0].sequence_value,'1')
+  await edit([project,seq])
+  assert.equal((await issue(s,f.id,{context_data:{project:'A'}}))[0].sequence_value,'2')
+  const copy = (await saveFormat(s,'duplicate',f.id))!
+  assert.equal(copy.total_generated,0)
+  assert.equal(copy.segments_config[0].config.group_sequence,true)
+  await saveFormat(s,'edit',copy.id,{segments_config:[seq]})
+})
+
+test('grouped SDK generation shares the same validated counters and receipts as the app',async()=>{
+  const {s,f} = await setup()
+  await saveFormat(s,'edit',f.id,{segments_config:[choice('project'),...f.segments_config]})
+  const registration = await registerIntegration(s,{name:'Test',all_formats:false,allowed_formats:[f.id],
+    scopes:['formats:read','numbers:generate'],expires_at:null})
+  const sdk = integrationClient(async()=>s,registration.id)
+  assert.equal((await sdk.format(f.code)).context_fields[0].group_sequence,true)
+  const generate = (project:string)=>sdk.generate(f.code,project,{context_data:{project}})
+  assert.equal((await generate('A')).sequence_value,'1')
+  assert.equal((await generate('A')).sequence_value,'1')
+  assert.equal((await generate('B')).sequence_value,'1')
+  assert.equal((await issue(s,f.id,{context_data:{project:'A'}}))[0].sequence_value,'2')
+})
+
+test('legacy documents without group fields prevent enabling grouping',async()=>{
+  const {s,f} = await setup()
+  await issue(s,f.id)
+  await assert.rejects(saveFormat(s,'edit',f.id,{segments_config:[choice('project'),...f.segments_config]}),{status:409})
+})
+
+test('new start applies only to groups without issues in the target period',async()=>{
+  const db = new MemoryStore()
+  db.now=()=>new Date('2026-06-01T12:00:00Z')
+  const {s,f} = await setup(db)
+  await saveFormat(s,'edit',f.id,{segments_config:[
+    {type:'date',order:0,config:{format:'YYYY'}},choice('project'),f.segments_config[1]]})
+  const next = async(project:string)=>(await issue(s,f.id,{context_data:{project}}))[0].sequence_value
+  assert.equal(await next('A'),'1')
+  await saveFormat(s,'edit',f.id,{sequence_start:50,sequence_reset_period:'yearly'})
+  assert.equal(await next('A'),'2')
+  assert.equal(await next('B'),'50')
+  await saveFormat(s,'edit',f.id,{sequence_reset_period:'never'})
+  assert.equal(await next('A'),'3')
+  assert.equal(await next('B'),'51')
+})
+
+test('grouped period changes preserve each maximum across an interrupted publication',async()=>{
+  const db = new Interrupted()
+  let now = new Date('2026-12-31T20:59:59Z')
+  db.now=()=>now
+  const {s,f} = await setup(db)
+  await saveFormat(s,'edit',f.id,{sequence_reset_period:'yearly',
+    segments_config:[{type:'date',order:0,config:{format:'YYYY'}},choice('project'),f.segments_config[1]]})
+  const generate = (project:string,count=1)=>issue(s,f.id,{context_data:{project},count})
+  db.mode = 'stage'
+  await assert.rejects(generate('A',3),/kayboldu/)
+  await recover(s,await gate(db))
+  assert.equal((await generate('B'))[0].sequence_value,'1')
+  now = new Date('2026-12-31T21:00:00Z')
+  assert.equal((await generate('A'))[0].sequence_value,'1')
+  await saveFormat(s,'edit',f.id,{sequence_reset_period:'never'})
+  assert.equal((await generate('A'))[0].sequence_value,'4')
+  assert.equal((await generate('B'))[0].sequence_value,'2')
+})
+
 test('10 concurrent batches of 100 publish each sequence exactly once',async()=>{
   const {s,db,f} = await setup()
   const batches = await Promise.all(Array.from({length:10},(_,i)=>issue({...s,user:{...s.user,id:i+1}},f.id,{count:100})))

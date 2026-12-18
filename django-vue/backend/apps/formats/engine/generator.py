@@ -1,23 +1,37 @@
+import hashlib
+import json
 import logging
 import threading
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import cached_property
+from itertools import islice
 from typing import Any, Dict, List, Optional
 
 from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Max
+from django.db.models.fields.json import KeyTextTransform
 from django.utils import timezone
 from redis.exceptions import RedisError
 
 from apps.core.exceptions import DuplicateNumberError, GenerationBusy
 
-from .segments import BaseSegment, ChecksumSegment, SegmentConfig, SelectSegment, UserCodeSegment, get_segment_class
+from .segments import (
+    BaseSegment, ChecksumSegment, SegmentConfig, SelectSegment, UserCodeSegment, get_segment_class, grouped_keys,
+)
 
 logger = logging.getLogger(__name__)
 _local_locks: dict[str, threading.Lock] = {}
 _local_locks_guard = threading.Lock()
+
+
+def group_digest(codes):
+    """Match SharePoint canonical JSON for the ASCII selection keys and codes."""
+    if not codes:
+        return ''
+    payload = json.dumps(codes, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
 
 class DocumentNumberGenerator:
@@ -179,7 +193,12 @@ class DocumentNumberGenerator:
         from apps.documents.models import GeneratedDocument
 
         now = timezone.now()
-        sequence_value = self._get_next_sequence(now)
+        codes = {
+            segment.config.get('key'): segment.generate({'context_data': context_data or {}})
+            for segment in self.segments
+            if isinstance(segment, SelectSegment) and segment.config.get('group_sequence') is True
+        }
+        sequence_value = self._get_next_sequence(now, group_digest(codes))
         context = self._build_context(now, sequence_value, context_data, user)
         document_number = self._render_number(context)
         self._validate_document_number(document_number)
@@ -270,25 +289,56 @@ class DocumentNumberGenerator:
                 'yearly': today.replace(month=1, day=1),
             }[period]
             documents = documents.filter(generated_at__gte=midnight(start), generated_at__lte=now)
+        key = self._get_period_key(now, period)
+        fields = sorted(grouped_keys(self.format.segments_config))
+        if fields:
+            self._resume_groups(documents, fields, key, now)
+            return
         last = documents.aggregate(last=Max('sequence_value'))['last']
         if last is None:
             return
-        key = self._get_period_key(now, period)
-        target = self.format.sequences.filter(period_key=key)
+        target = self.format.sequences.filter(period_key=key, group_key='')
         # Never lower a counter or consume a higher configured start prematurely.
         advanced = target.filter(current_value__lt=last).update(current_value=last, updated_at=now)
         if not advanced and last >= self.format.sequence_start:
             self.format.sequences.get_or_create(
-                period_key=key, defaults={'current_value': last, 'step': self.format.sequence_step},
+                period_key=key, group_key='', defaults={'current_value': last, 'step': self.format.sequence_step},
             )
 
-    def _get_next_sequence(self, now) -> int:
+    def _resume_groups(self, documents, fields, period_key, now):
+        """Group in SQL, including codes since removed from the selection list."""
+        from apps.formats.models import FormatSequence
+
+        columns = [KeyTextTransform(field, 'context_data') for field in fields]
+        maxima = documents.order_by().values_list(*columns).annotate(last=Max('sequence_value')).iterator()
+        counters = self.format.sequences.filter(period_key=period_key)
+        while batch := list(islice(maxima, 400)):
+            values = {group_digest(dict(zip(fields, row[:-1]))): row[-1] for row in batch}
+            existing = {counter.group_key: counter for counter in counters.filter(group_key__in=values)}
+            updates, additions = [], []
+            for group_key, last in values.items():
+                counter = existing.get(group_key)
+                if counter and last > counter.current_value:
+                    counter.current_value = last
+                    counter.updated_at = now
+                    updates.append(counter)
+                elif not counter:
+                    # A group with issues in this period has already consumed its start.
+                    additions.append(FormatSequence(
+                        format=self.format, period_key=period_key, group_key=group_key,
+                        current_value=last, step=self.format.sequence_step,
+                    ))
+            FormatSequence.objects.bulk_update(updates, ['current_value', 'updated_at'])
+            FormatSequence.objects.bulk_create(additions)
+
+    def _get_next_sequence(self, now, group_key) -> int:
         from apps.formats.models import FormatSequence
 
         period_key = self._get_period_key(now, self.format.sequence_reset_period)
         sequence, created = FormatSequence.objects.select_for_update().get_or_create(
             format=self.format,
             period_key=period_key,
+            group_key=group_key,
             defaults=self._sequence_defaults(),
         )
         if created:

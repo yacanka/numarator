@@ -21,6 +21,24 @@ test('five single links, person projection and indexed keys are included in the 
     assert.equal(fields.find(f=>f.name===key)?.indexed,true)
 })
 
+test('v3 upgrades keep issued documents and validate grouped counter links',async()=>{
+  const s=await createDemo()
+  const {db}=s
+  const docs=await db.rows(lists.Documents)
+  await db.update(lists.Sequences,await gate(db),{NumSchema:'3'})
+  assert.equal(await hasBootstrap(db),false)
+  await upgrade(db)
+  assert.equal((await gate(db)).NumSchema,'4')
+  assert.deepEqual(await db.rows(lists.Documents),docs)
+  const f=(await saveFormat(s,'create',undefined,{name:'Projeler',code:'PRJ',status:'active',
+    segments_config:[{type:'select',order:0,config:{key:'project',group_sequence:true,options:[{code:'A',label:'A'}]}},
+      {type:'sequence',order:1,config:{}}]}))!
+  await issue(s,f.id,{context_data:{project:'A'}})
+  const row=(await db.rows(lists.Sequences)).find(r=>r.NumKey.startsWith('counter:'+f.id+':'))!
+  assert.equal(row.NumFormat,f.id)
+  await checkIntegrity(db)
+})
+
 test('category edit, document and version lookup, person and attachment stay consistent',async()=>{
   const s=await createDemo()
   const {db}=s

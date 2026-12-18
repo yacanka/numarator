@@ -58,6 +58,24 @@ async function listEditor(context: any, overrides = {}) {
   return { ...view, source, segment, messages: harness.messages, dialogs: harness.dialogs }
 }
 
+test('grouping belongs to the segment, survives loading options and locks only grouping and the key', async context => {
+  const { state, find, props, segment } = await listEditor(context)
+  const checkbox = find('NCheckbox')!
+  assert.equal(checkbox.props.checked, false)
+  checkbox.props['onUpdate:checked'](true)
+  state.selectList('1')
+  await flushPromises()
+  assert.equal(state.localSegment.config.group_sequence, true)
+  assert.equal(state.canOverwrite, false)
+  assert.equal(Object.hasOwn(segment.config, 'group_sequence'), false)
+  props.groupingLocked = true
+  await flushPromises()
+  assert.equal(find('NCheckbox')!.props.disabled, true)
+  const inputs = flatten(find('NForm')).filter(node => node.type === 'NInput')
+  assert.equal(inputs.find(node => node.props.placeholder === 'birim').props.disabled, true)
+  assert.equal(inputs.find(node => node.props.placeholder === 'Kod').props.disabled, false)
+})
+
 test('overwrite is enabled only for valid changes to the selected list in the editor', async context => {
   const updates: any[] = []
   const { state, source, segment } = await listEditor(context, {

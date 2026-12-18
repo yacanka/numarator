@@ -62,6 +62,9 @@ try {
       await button('Seçenek ekle').waitFor()
     }
     await addList()
+    const grouping = page.getByRole('checkbox',{name:'Her seçenek için ayrı sayaç kullan'})
+    assert.equal(await grouping.isChecked(),false)
+    await grouping.click()
     assert.equal(await page.getByPlaceholder('Seçenek adı').count(),0)
     await button('Seçenek ekle').click()
     const name = page.getByLabel('1. seçenek adı',{exact:true})
@@ -102,7 +105,9 @@ try {
     await button('Güncelle').click()
     await page.locator('.saved-lists button:disabled').filter({hasText:'Güncelle'}).waitFor()
     await button('Uygula').click()
+    await shown('Ayrı sayaç')
     await addList()
+    assert.equal(await grouping.isChecked(),false)
     assert.ok(await listName.isHidden())
     await toggle.click()
     await listName.click()
@@ -379,7 +384,7 @@ try {
       code:'BIRIM',name:'Birim yazısı',status:'active',description:'Birim ve proje koduna göre yazışma',
       segments_config:[
         {type:'select',order:0,label:'Birim',description:'Yazıyı gönderen birimi seçin.',config:{
-          key:'unit',options:['Muhasebe','Satış','Finans','Arşiv','Depo','Dağıtım','Hukuk'].map((label,i)=>({label,code:'B'+i})),
+          key:'unit',group_sequence:true,options:['Muhasebe','Satış','Finans','Arşiv','Depo','Dağıtım','Hukuk'].map((label,i)=>({label,code:'B'+i})),
         }},
         {type:'separator',order:1,config:{}},
         {type:'context',order:2,label:'Proje',config:{key:'job',default:'gen',max_length:3}},
@@ -419,6 +424,12 @@ try {
     await button('Devam et').click()
     assert.equal(await field.inputValue(),'abc')
     assert.equal((await history(s)).pagination.count,3)
+    await page.locator('.n-step').first().press('Enter')
+    await page.getByRole('radio',{name:/Satış/}).check()
+    await button('Devam et').click()
+    await button('Numara Üret').click()
+    await shown('B1-ABC-0001')
+    await button('Aynı formatla tekrar').click()
     await button('Formatlara dön').click()
     await button('Birim yazısı formatını seç').waitFor()
     console.log('Guided generation, editable defaults, backward navigation, status and repeat passed.')

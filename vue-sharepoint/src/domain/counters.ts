@@ -1,7 +1,7 @@
 import type { ResetPeriod } from '../types/index.ts'
 import type { Store, Row } from '../sharepoint/store.ts'
 import { dateValues, periodKey } from '../engine/index.ts'
-import { byKey, fail } from './schema.ts'
+import { byKey, canonical, fail, hash } from './schema.ts'
 import { visible, change } from './publication.ts'
 import { isStatusCode, isSystemCode, type SystemCode } from './statusDefinitions.ts'
 
@@ -46,8 +46,8 @@ export function total(c:Counts) { return Object.values(statusTotals(c)).reduce((
 // policies needs no scan of the document history. Server time is authoritative.
 const policies:ResetPeriod[] = ['never','yearly','quarterly','monthly','weekly','daily']
 type Maxima = Partial<Record<ResetPeriod,{period:string;value:string}>>
-export async function counter(db:Store,snapshot:Row,id:string,now:Date) {
-  const key = 'counter:'+id
+export async function counter(db:Store,snapshot:Row,id:string,now:Date,group?:Record<string,string>) {
+  const key = 'counter:'+id+(group ? ':'+await hash(canonical(group)) : '')
   const row = await byKey(db,'Sequences',key)
   const maxima = visible<Maxima>(row,snapshot) ?? {}
   function current(policy:ResetPeriod) {

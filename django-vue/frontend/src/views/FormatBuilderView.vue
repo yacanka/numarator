@@ -16,7 +16,7 @@ import GenerateModal from '@/components/document/GenerateModal.vue'
 import SegmentPalette from '@/components/format/SegmentPalette.vue'
 import SegmentEditor from '@/components/format/SegmentEditor.vue'
 import FormatPreview from '@/components/format/FormatPreview.vue'
-import type { SegmentConfig, DocumentFormat, ResetPeriod, FormatStatus, SegmentType } from '@/types'
+import type { SegmentConfig, DocumentFormat, GeneratedDocument, ResetPeriod, FormatStatus, SegmentType } from '@/types'
 
 const router = useRouter()
 const route = useRoute()
@@ -52,6 +52,21 @@ const statusOptions = [
   { label: 'Aktif', value: 'active' },
   { label: 'Kullanım Dışı', value: 'deprecated' },
 ]
+
+const groupingLocked = computed(() => (savedFormat.value?.total_generated ?? 0) > 0)
+const grouped = (s: SegmentConfig) => s.type === 'select' && s.config.group_sequence === true
+const groupingKeys = (items: SegmentConfig[]) => items.filter(grouped).map(s => s.config.key).sort().join(',')
+
+function removalLocked(segment: SegmentConfig) {
+  if (!groupingLocked.value) return false
+  if (grouped(segment)) return true
+  return segment.type === 'sequence' && segments.value.some(grouped) &&
+    segments.value.filter(s => s.type === 'sequence').length === 1
+}
+
+function recordGeneration(documents: GeneratedDocument[]) {
+  if (savedFormat.value) savedFormat.value.total_generated += documents.length
+}
 
 const periodHint = computed(() => {
   const period = form.value.sequence_reset_period || 'never'
@@ -288,6 +303,10 @@ async function validateBeforeSave(): Promise<boolean> {
   }
 
   if (loadId !== latestFormatLoad) return false
+  if (segments.value.some(grouped) && !segments.value.some(s => s.type === 'sequence')) {
+    message.error('Gruplandırma için sıra numarası ekleyin.')
+    return false
+  }
   if (periodHint.value) {
     message.error(periodHint.value)
     return false
@@ -331,6 +350,10 @@ async function handleGenerate() {
     return
   }
 
+  if (groupingKeys(segments.value) !== groupingKeys(savedFormat.value.segments_config ?? [])) {
+    message.warning('Üretimden önce sayaç gruplandırmasını kaydedin.')
+    return
+  }
   if (savedFormat.value.segments_config?.some(segment => ['context', 'select'].includes(segment.type))) {
     showGenerateModal.value = true
     return
@@ -339,8 +362,11 @@ async function handleGenerate() {
   const loadId = latestFormatLoad
   generating.value = true
   try {
-    const result = await store.generateNumber(savedFormat.value.id, { context_data: {} })
+    const result = await store.generateNumber(savedFormat.value.id, {
+      context_data: {}, expected_revision: savedFormat.value.revision,
+    })
     if (loadId !== latestFormatLoad) return
+    recordGeneration([result])
     generatedNumber.value = result.document_number
     message.success('Numara oluşturuldu!')
   } catch (err: any) {
@@ -516,6 +542,7 @@ function handleBack() {
                     {{ segment.type }}
                   </n-tag>
                   <n-text>{{ segment.label || segment.type }}</n-text>
+                  <n-tag v-if="grouped(segment)" size="small" type="info">Ayrı sayaç</n-tag>
                   <n-text depth="3" style="font-size: 12px">{{ getSegmentDescription(segment) }}</n-text>
                 </div>
               </template>
@@ -525,7 +552,7 @@ function handleBack() {
                     :aria-label="(index + 1) + '. segmenti yukarı taşı'" @click="move('up', index)">↑</n-button>
                   <n-button size="small" :disabled="index === segments.length - 1"
                     :aria-label="(index + 1) + '. segmenti aşağı taşı'" @click="move('down', index)">↓</n-button>
-                  <n-button size="small" type="error" text @click="remove(index)">Kaldır</n-button>
+                  <n-button size="small" type="error" text :disabled="removalLocked(segments[index])" @click="remove(index)">Kaldır</n-button>
                   <n-button size="small" type="primary" secondary @click="editSegment(index)">Düzenle</n-button>
                 </n-space>
               </template>
@@ -546,12 +573,14 @@ function handleBack() {
         v-if="editingSegmentIndex !== null"
         ref="editor"
         :segment="segments[editingSegmentIndex]"
+        :grouping-locked="groupingLocked"
         user-code-help="Oturumdaki kullanıcı adı aynen yazılır. Özel API üzerinden üretimde anahtar sahibinin kullanıcı adı kullanılır."
         @update="(segment) => updateSegment(editingSegmentIndex!, segment)"
         @cancel="requestSegmentClose"
       />
     </n-modal>
-    <generate-modal :can-view-documents="auth.can('documents.view')" v-if="savedFormat && showGenerateModal" v-model:show="showGenerateModal" :format="savedFormat" />
+    <generate-modal :can-view-documents="auth.can('documents.view')" v-if="savedFormat && showGenerateModal"
+      v-model:show="showGenerateModal" :format="savedFormat" @generated="recordGeneration" />
   </div>
 </template>
 

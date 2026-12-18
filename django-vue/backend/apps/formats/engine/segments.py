@@ -100,6 +100,15 @@ class SequenceSegment(BaseSegment):
         if not isinstance(value, int) or value < minimum or (maximum and value > maximum):
             raise ValueError(f'{key} must be an integer in the allowed range')
 
+
+def grouped_keys(segments) -> frozenset[str]:
+    """The immutable grouping definition excludes labels, ordering and available choices."""
+    return frozenset(
+        segment['config']['key'] for segment in segments
+        if segment.get('type') == 'select' and segment.get('config', {}).get('group_sequence') is True
+    )
+
+
 class SelectSegment(BaseSegment):
     segment_type, label, description, icon = 'select', 'Seçim Listesi', 'Listeden seçilen kod', 'list'
 

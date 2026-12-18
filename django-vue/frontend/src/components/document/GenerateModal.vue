@@ -78,6 +78,7 @@ async function generate() {
   try {
     const result = await store.generateNumber(props.format.id, {
       count: count.value,
+      expected_revision: props.format.revision,
       context_data: { ...contextData.value },
     })
 

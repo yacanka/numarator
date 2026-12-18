@@ -5,7 +5,7 @@ from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from apps.core.catalog import CatalogConflict, normalized_name
 from .models import DocumentFormat, FormatCategory, FormatSequence, FormatVersion, SavedList
-from .engine.segments import SEGMENT_REGISTRY, DateSegment, SegmentConfig, SelectSegment, get_segment_class
+from .engine.segments import SEGMENT_REGISTRY, DateSegment, SegmentConfig, SelectSegment, get_segment_class, grouped_keys
 
 
 def validate_format_segments(segments, period):
@@ -20,6 +20,10 @@ def validate_format_segments(segments, period):
     for segment in segments:
         config = segment.get('config', {})
         kind = segment.get('type')
+        if 'group_sequence' in config and (kind != 'select' or type(config['group_sequence']) is not bool):
+            raise serializers.ValidationError({
+                'segments_config': 'Sayaç gruplandırması yalnızca seçim listelerinde açılıp kapatılabilir.',
+            })
         if kind == 'date':
             pattern = config.get('format', 'YYYY')
             if not isinstance(pattern, str):
@@ -35,7 +39,10 @@ def validate_format_segments(segments, period):
             if kind == 'select':
                 selections.add(key)
 
-    if period != 'never' and any(segment.get('type') == 'sequence' for segment in segments):
+    has_sequence = any(segment.get('type') == 'sequence' for segment in segments)
+    if grouped_keys(segments) and not has_sequence:
+        raise serializers.ValidationError({'segments_config': 'Gruplandırma için sıra numarası ekleyin.'})
+    if period != 'never' and has_sequence:
         validate_period_dates(dates, period)
 
 
@@ -232,16 +239,18 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
                 values[pattern] = DateSegment(SegmentConfig(format=pattern)).generate(context)
         return values
 
-    @extend_schema_field(serializers.IntegerField())
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_current_sequence(self, obj):
         from .engine.generator import DocumentNumberGenerator
         from .models import FormatSequence
 
+        if grouped_keys(obj.segments_config):
+            return None
         period_key = DocumentNumberGenerator._get_period_key(timezone.now(), obj.sequence_reset_period)
 
         seq = FormatSequence.objects.filter(
             format=obj,
-            period_key=period_key
+            period_key=period_key, group_key='',
         ).first()
 
         return seq.current_value if seq else obj.sequence_start
@@ -260,6 +269,13 @@ class DocumentFormatDetailSerializer(serializers.ModelSerializer):
             return attrs
         segments = attrs.get('segments_config', getattr(self.instance, 'segments_config', []))
         period = attrs.get('sequence_reset_period', getattr(self.instance, 'sequence_reset_period', 'never'))
+        if self.instance and 'segments_config' in attrs:
+            # Updates and first issuance hold the same format lock. Ignore client-supplied totals.
+            previous = grouped_keys(self.instance.segments_config)
+            removed_sequence = previous and not any(s['type'] == 'sequence' for s in segments)
+            if (previous != grouped_keys(segments) or removed_sequence) and self.instance.generated_documents.exists():
+                raise CatalogConflict('Bu formatla numara üretildiği için sayaç gruplandırması değiştirilemez. '
+                                      'Farklı bir yapılandırma için formatı kopyalayabilirsiniz.')
         validate_format_segments(segments, period)
         return attrs
 

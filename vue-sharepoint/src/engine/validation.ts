@@ -67,6 +67,9 @@ function validateSegment(segment: SegmentConfig) {
   if (!Number.isSafeInteger(order) || !record(config) || typeof label !== 'string' || [...label].length > 100) {
     throw new Error('Geçersiz segment yapılandırması.')
   }
+  if (Object.hasOwn(config,'group_sequence') && (type !== 'select' || typeof config.group_sequence !== 'boolean')) {
+    throw new Error('Sayaç gruplandırması yalnızca seçim listelerinde açılıp kapatılabilir.')
+  }
   const { value, format = 'YYYY', padding = 4, start = 1, step = 1, key,
     length = 6, char_type = 'alphanumeric', algorithm = 'mod10', max_length = 10 } = config
   switch (type) {
@@ -114,6 +117,10 @@ function validateSegment(segment: SegmentConfig) {
   }
 }
 
+export function groupedSelections(segments: SegmentConfig[]) {
+  return segments.filter(s => s?.type === 'select' && s.config?.group_sequence === true)
+}
+
 function validateSegments(segments: SegmentConfig[]) {
   if (!Array.isArray(segments) || !integer(segments.length, 1, 20)) {
     throw new Error('1 ile 20 arasında segment ekleyin.')
@@ -129,6 +136,9 @@ function validateSegments(segments: SegmentConfig[]) {
     }
     keys.add(key)
     if (segment.type === 'select') selections.add(key)
+  }
+  if (groupedSelections(segments).length && !segments.some(s => s.type === 'sequence')) {
+    throw new Error('Gruplandırma için sıra numarası ekleyin.')
   }
 }
 

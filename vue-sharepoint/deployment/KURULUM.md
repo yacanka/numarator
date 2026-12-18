@@ -68,11 +68,15 @@ Yeni belge numaralarında **Kullanıcı kodu** alanı da kısa adı kullanır. D
 
 **HTTP 200 ve uyarı.** Kurulum durduğunda uygulama durumu yeniden okur. Bir GET isteğinin 200 dönmesi eksik sütun veya izin bulunmasıyla uyumludur. Denetim sonucunun ilk satırındaki işlem adını ve ilgili POST yanıtını kontrol edin. Yazma sonucu belirsizse tekrar KUR çalıştırmadan önce **Yeniden denetle** ile durumu doğrulayın. Liste veya grupları silmeyin.
 
-### 1.1.x veya 1.2.x sürümünden şema 3'e geçiş
+### Şema 2 veya 3'ten şema 4'e geçiş
+
+Gruplandırmayı desteklemeyen uygulama ve entegrasyon istemcileri şema 4'te
+çalışmaz. Şema 3'ten yükseltmede yeni liste veya sütun gerekmez. Önceden
+numara üretilen formatlar ortak sayacı kullanmaya devam eder.
 
 1. Entegrasyonların yazmalarını durdurun. Önceki sürümde bekleyen işlemleri tamamlayın, eski sekmeleri kapatın. Listeleri, izinleri ve uygulama dosyalarını birlikte yedekleyin.
 2. Uygulamayı, istemci modülünü ve klasik sayfa betiğini aynı ZIP'ten güncelleyin. İlk kurulum hesabıyla `#/system` adresine girin ve **Yeniden denetle** seçeneğini kullanın.
-3. **KUR** yazarak kurulumu tamamlayın. Şema 3 için `NUM_Test_SavedLists` ve `NUM_Test_DocumentStatuses` listeleri ve dört sistem durumu oluşturulur. Kişisel listelerde okuma ve yazma yalnızca kendi öğelerine ayarlanır. Başarısız denetim varsa önce sebebini giderin. Kesintide aynı hesapla devam edin.
+3. **KUR** yazarak kurulumu tamamlayın. Şema 2'den geçiyorsanız `NUM_Test_SavedLists` ve `NUM_Test_DocumentStatuses` listeleri ve dört sistem durumu oluşturulur. Kişisel listelerde okuma ve yazma yalnızca kendi öğelerine ayarlanır. Başarısız denetim varsa önce sebebini giderin. Kesintide aynı hesapla devam edin.
 4. **İlişkileri denetle** çalıştırın. İki ayrı kullanıcıyla kişisel listelerin ayrılığını, eski belge durumlarını ve Excel raporunu doğrulayın. Eski istemcileri çalıştırmayın. Geri dönüş gerekiyorsa listeleri ve uygulamayı aynı yedekten geri yükleyin.
 
 ### 1.0.x sürümünden şema yükseltmesi

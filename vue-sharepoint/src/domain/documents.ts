@@ -1,7 +1,7 @@
 import type { GeneratedDocument as Document } from '../types/index.ts'
 import type { Store, Row } from '../sharepoint/store.ts'
 import { odataString, readBatchSize } from '../sharepoint/store.ts'
-import { renderNumber } from '../engine/index.ts'
+import { renderNumber, sequenceGroup } from '../engine/index.ts'
 import { byKey, hash, fail, lists, requireGrant, type Session } from './schema.ts'
 import { change, consistent, gate, transact, visible, type Change } from './publication.ts'
 import { counts, addCount, counter, transferCount } from './counters.ts'
@@ -90,15 +90,18 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
   const {expected_revision} = input
   const keys = await transact(s,'issue',{formatId,count,context_data,metadata,external_reference,channel,expected_revision},async now=>{
     const snap = await gate(db)
-    const [format,sequence,stats] = await Promise.all([
-      byKey(db,'Formats',formatId),counter(db,snap,formatId,now),counts(db,snap),
+    const [format,stats] = await Promise.all([
+      byKey(db,'Formats',formatId),counts(db,snap),
       requireStatus(db,snap,'active'),
     ])
     const f = visible<import('../types/index.ts').DocumentFormat & {deleted?:boolean}>(format,snap)
     if (!f || f.deleted || f.status!=='active') return fail('Yalnızca aktif formatlardan numara üretilebilir.',409)
     if (expected_revision !== undefined && expected_revision !== f.revision)
       return fail('Format değişti. Formatı yeniden seçin.',409)
-    await relations(db).verify('Formats',format!)
+    const [sequence] = await Promise.all([
+      counter(db,snap,formatId,now,sequenceGroup(f.segments_config,context_data)),
+      relations(db).verify('Formats',format!),
+    ])
     const value = sequence.current(f.sequence_reset_period)
     const step = BigInt(f.sequence_step)
     const start = value===undefined ? BigInt(f.sequence_start)-step : BigInt(value)

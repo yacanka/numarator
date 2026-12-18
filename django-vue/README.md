@@ -197,6 +197,35 @@ CI ayrıca Chromium, Docker, PostgreSQL ve Redis ile doğrulama yapar.
 - İstatistikler yapılandırılmış saat dilimini kullanır. Hafta pazartesi
   başlar. Aktivite takvimi bugün dahil son 12 ayı gösterir.
 
+### Seçim kodlarına göre ayrı sayaçlar
+
+Formatta **Sıra Numarası** ve en az bir **Seçim Listesi** kullanın. Ayrı sayılacak
+her listede **Her seçenek için ayrı sayaç kullan** kutusunu işaretleyip **Uygula**
+ve **Kaydet** ile onaylayın. Ayar yalnızca o formatın segmentine aittir.
+İşaret yoksa tüm seçimler aynı sayacı kullanır.
+
+Örneğin proje ve disiplin işaretliyse sırasıyla `ABC-MEK-0001`, `ABC-ELK-0001`
+ve `ABC-MEK-0002` üretilebilir. Yalnızca proje işaretliyse ikinci numara
+`ABC-ELK-0002` olur. Başlangıç, artış ve sıfırlama periyodu her kombinasyona
+ayrı uygulanır. Başlangıç değeri değişirse yalnızca ilgili dönemde henüz numara
+almamış gruplar yeni değerden başlar. Gruplanmış formatların detayında `current_sequence`
+değeri `null` olur.
+
+**Test Et** üzerinden oluşturulan numara da gerçek bir belgedir. İlk başarılı
+üretimden sonra işaretler ve işaretli alanların anahtarları kilitlenir.
+Önizleme kilitlemez, belge iptali kilidi kaldırmaz. Eski belgeli formatlar
+ortak sayaçla devam eder. Gruplandırmayı değiştirmek için formatı kopyalayın.
+Kopya kendi sayaçlarıyla başlar. Eski numaralarla çakışmayı önlemek için
+ayırt edici bir ön ek veya uygun bir başlangıç değeri seçin.
+
+Etiketleri ve segment sırasını değiştirmek sayaçları etkilemez. Yeni seçenek
+kodu yeni bir grup açar. Kaldırılan kod geri eklendiğinde eski sırasına devam eder.
+
+Yükseltmede üretimi durdurup veritabanını yedekleyin. Yeni sürümle
+`python manage.py migrate` çalıştırın. `formats.0005_grouped_sequences`
+mevcut sayaçlara boş grup anahtarı atar. Gruplu üretim başladıktan sonra
+eski sürüme dönmeniz gerekirse uygulama ve veritabanını aynı yedekten geri yükleyin.
+
 ### Geliştirme portları
 
 AW Center gibi ikinci bir Django/Vue uygulamasıyla aynı anda çalıştırmak için:

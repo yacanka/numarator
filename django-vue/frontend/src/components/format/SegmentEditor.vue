@@ -3,7 +3,7 @@
 import { ref, computed } from 'vue'
 import {
   NForm, NFormItem, NInput, NSelect, NInputNumber, NAutoComplete, NCollapse, NCollapseItem, NIcon,
-  NButton, NButtonGroup, NSpace, NText, NDivider, NDynamicInput, NPopconfirm,
+  NButton, NButtonGroup, NSpace, NText, NDivider, NDynamicInput, NPopconfirm, NCheckbox,
 } from 'naive-ui'
 import { AddOutline, SaveOutline, TrashOutline } from '@vicons/ionicons5'
 import { optionsError, useSavedLists } from '@/composables/useSavedLists'
@@ -12,6 +12,7 @@ import type { ListChoice, SegmentConfig } from '@/types'
 
 const props = defineProps<{
   segment: SegmentConfig
+  groupingLocked?: boolean
   userCodeHelp?: string
 }>()
 
@@ -70,6 +71,12 @@ const {
   loadLists, selectList, createList, overwriteList, deleteList,
 } = useSavedLists(choices, localSegment.value.type === 'select')
 defineExpose({ dirty, savingList })
+
+function setGrouping(checked: boolean) {
+  if (props.groupingLocked) return
+  if (checked) localSegment.value.config.group_sequence = true
+  else delete localSegment.value.config.group_sequence
+}
 
 function createChoice(): ListChoice {
   return { label: '', code: '' }
@@ -134,8 +141,22 @@ function handleSave() {
 
       <template v-else-if="localSegment.type === 'select'">
         <n-form-item label="Seçim anahtarı">
-          <n-input v-model:value="localSegment.config.key" placeholder="birim" :maxlength="50" />
+          <n-input v-model:value="localSegment.config.key" placeholder="birim" :maxlength="50"
+            :disabled="groupingLocked && localSegment.config.group_sequence === true" />
         </n-form-item>
+        <div class="grouping">
+          <n-checkbox :checked="localSegment.config.group_sequence === true" :disabled="groupingLocked"
+            :aria-disabled="groupingLocked"
+            @update:checked="setGrouping">Her seçenek için ayrı sayaç kullan</n-checkbox>
+          <n-text v-if="groupingLocked" depth="3">
+            Bu formatla numara üretildiği için sayaç gruplandırması değiştirilemez.
+            Farklı bir yapılandırma için formatı kopyalayabilirsiniz.
+          </n-text>
+          <n-text v-else depth="3">
+            Birden fazla listede etkinleştirildiğinde her seçim kombinasyonu ayrı numaralandırılır.
+            İlk üretimden sonra bu ayar kilitlenir.
+          </n-text>
+        </div>
         <n-collapse class="saved-lists">
           <n-collapse-item title="Kayıtlı Listeler" name="saved">
             <div v-if="loadFailed" role="alert">
@@ -286,6 +307,11 @@ function handleSave() {
 </template>
 
 <style scoped>
+.grouping {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 16px;
+}
 .saved-lists {
   box-sizing: border-box;
   padding: 12px;

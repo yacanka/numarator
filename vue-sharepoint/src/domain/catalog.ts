@@ -1,7 +1,7 @@
 import type { DocumentFormat, FormatCategory } from '../types/index.ts'
 import type { Row, Store } from '../sharepoint/store.ts'
 import { odataString } from '../sharepoint/store.ts'
-import { dateValues, renderNumber, validateFormat } from '../engine/index.ts'
+import { dateValues, groupedSelections, renderNumber, validateFormat } from '../engine/index.ts'
 import { byKey, fail, lists, page, requireGrant, type Session } from './schema.ts'
 import { change, consistent, gate, transact, visible } from './publication.ts'
 import { counter, counts } from './counters.ts'
@@ -65,7 +65,8 @@ export async function detail(s:Session,id:string) {
     const f = requireFormat((await catalog(s.db,snap)).formats,id)
     const now = s.db.now()
     return {...f,preview:renderNumber(f,{},s.user.username,0n,now,true),preview_dates:dateValues(now),
-      current_sequence:(await counter(s.db,snap,id,now)).current(f.sequence_reset_period)}
+      current_sequence:groupedSelections(f.segments_config).length ? null
+        : (await counter(s.db,snap,id,now)).current(f.sequence_reset_period)}
   })
 }
 export async function versions(s:Session,id:string) {
@@ -144,6 +145,16 @@ function duplicated(f:Format,used:Set<string>):Partial<Format> {
   }
   return fail('Benzersiz kopya adı bulunamadı.')
 }
+function checkGrouping(source:Format,next:Format) {
+  if (!source.total_generated || !Array.isArray(next.segments_config)) return
+  const keys = (f:Format)=>groupedSelections(f.segments_config).map(s=>s.config.key).sort()
+  const previous = keys(source)
+  if (JSON.stringify(previous)!==JSON.stringify(keys(next)) ||
+      (previous.length && !next.segments_config.some(s=>s?.type==='sequence'))) {
+    fail('Bu formatla numara üretildiği için sayaç gruplandırması değiştirilemez. Farklı bir yapılandırma için formatı kopyalayabilirsiniz.',409)
+  }
+}
+
 export async function saveFormat(s:Session,action:Action,id?:string,input:Partial<DocumentFormat>={}) {
   const grant = {create:'create',edit:'edit',duplicate:'create',activate:'activate',deactivate:'activate',delete:'delete'}
   requireGrant(s.user,'formats.'+grant[action])
@@ -170,6 +181,7 @@ export async function saveFormat(s:Session,action:Action,id?:string,input:Partia
     if (used.has(next.code)) fail('Format kodu kullanılıyor.',409)
     if (next.category && (!categories.has(next.category)||categories.get(next.category)?.deleted)) fail('Geçersiz kategori.')
     if (!Array.isArray(next.tags)||next.tags.some(t=>typeof t!=='string')) fail('Geçersiz etiketler.')
+    if (!fresh && source) checkGrouping(source,next)
     validateFormat(next)
     const changes = [change('Formats',key,next,fresh?undefined:await byKey(s.db,'Formats',key))]
     changes.push(versionChange(next,action,s.user.username))

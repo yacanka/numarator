@@ -62,7 +62,11 @@ export function relations(db:Store) {
           NumReference:data.external_reference||null}
       }
       case 'Sequences':
-        if (key.startsWith('counter:')) return {NumFormat:(await parent('Formats',key.slice(8))).NumKey}
+        if (key.startsWith('counter:')) {
+          const match = /^counter:([^:]+)(?::[0-9a-f]{64})?$/.exec(key)
+          if (!match) return fail('Geçersiz sayaç anahtarı.',409)
+          return {NumFormat:(await parent('Formats',match[1])).NumKey}
+        }
         return {}
       default: return {}
     }

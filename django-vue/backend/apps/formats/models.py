@@ -146,20 +146,21 @@ class SavedList(models.Model):
 
 
 class FormatSequence(models.Model):
-    """Tracks current sequence value per format and period"""
+    """One counter per format, reset period and selected code combination."""
     format = models.ForeignKey(
         DocumentFormat,
         on_delete=models.CASCADE,
         related_name='sequences'
     )
     period_key = models.CharField(max_length=20)
+    group_key = models.CharField(max_length=64, blank=True, default='')
     current_value = models.BigIntegerField(default=1)
     step = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = [('format', 'period_key')]
+        unique_together = [('format', 'period_key', 'group_key')]
         verbose_name = 'Format Sequence'
 
     def __str__(self):

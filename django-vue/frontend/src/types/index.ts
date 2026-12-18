@@ -105,7 +105,7 @@ export interface DocumentFormat {
   total_generated: number
   preview: string
   preview_dates?: Record<string, string>
-  current_sequence?: number
+  current_sequence?: number | null
   tags: string[]
   created_at: string
   updated_at: string

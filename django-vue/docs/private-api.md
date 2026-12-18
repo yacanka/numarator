@@ -128,6 +128,11 @@ curl --fail-with-body \
 `key` değeri `birim`, seçenek kodu `MH` ise önizleme ve üretim isteklerinde
 `{"context_data":{"birim":"MH"}}` gönderin. Eksik veya tanımsız kod reddedilir.
 
+`required_context` içinde `group_sequence: true` taşıyan seçim listelerinin
+kodları birlikte sayacı belirler. Örneğin `{"context_data":{"project":"ABC","unit":"MH"}}`
+gönderildiğinde iki alan da işaretliyse `ABC` ve `MH` kombinasyonu kendi sırasını alır.
+Ek bir grup anahtarı göndermeyin. İlk başarılı üretim gruplandırmayı kilitler.
+
 **Kullanıcı Kodu** segmenti API anahtarının sahibinin kullanıcı adını aynen
 kullanır. İstekten değiştirilmez. Bu segment için `context_data` alanı gerekmez.
 Numaraya dahil olan kullanıcı adı, numarayı gören herkese görünür.
