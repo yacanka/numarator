@@ -111,9 +111,11 @@ async function missingFields(rest: SharePointRest, info: Info, spec: ListSpec, l
       missing.push(field)
       continue
     }
+    // Keep a stricter key if an earlier installation successfully created it.
+    const legacyKey = spec.title === 'NUM_Test_SavedLists' && field.name === 'NumKey' && actual.EnforceUniqueValues === true
     if (actual.InternalName !== field.name || actual.Hidden || actual.TypeAsString !== field.type
         || actual.ReadOnlyField || actual.RichText || actual.AppendOnly
-        || !!actual.Required !== !!field.required || !!actual.EnforceUniqueValues !== !!field.unique
+        || !!actual.Required !== !!field.required || (!legacyKey && !!actual.EnforceUniqueValues !== !!field.unique)
         || ((field.indexed || field.unique) && !actual.Indexed))
       throw new SpError(`${field.name} sütununun türü, zorunluluğu veya dizini farklı.`)
     verifyRelation(field, actual, lists)

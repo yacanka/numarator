@@ -135,6 +135,8 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
       if (state.ignoreField) return send({})
       if (state.malformedField) return new Response('<html>private</html>')
       const xml: string = body.parameters.SchemaXml
+      if (table.list?.Title === 'NUM_Test_SavedLists' && table.list.ReadSecurity === 2 && xml.includes('EnforceUniqueValues="TRUE"'))
+        return new Response(null, { status: 500 })
       if (state.failProfileKey && table.list?.Title === 'NUM_Test_Profiles' && xml.includes('Name="NumKey"'))
         return new Response(null, { status: 500 })
       state.xml.push(xml)
@@ -263,7 +265,7 @@ for (const title of ['NUM_Test_Profiles','NUM_Test_SavedLists']) {
   test(title+' applies the expected read scope and limits edits to the author', async () => {
     const { client, state } = site()
     const ownItems = title === 'NUM_Test_SavedLists'
-    const privateList = [{ ...schema[0], title, ownItems }]
+    const privateList = appSchema.filter(spec => spec.title === title)
     assert.ok((await provision(client, privateList, 'KUR')).every(check => check.ok))
     assert.equal(state.list!.ReadSecurity, ownItems ? 2 : 1)
     assert.equal(state.list!.WriteSecurity, 2)
@@ -458,6 +460,57 @@ function fullSite() {
   state.extra.set('Numaratör', links)
   return {client,state,links}
 }
+
+test('KUR resumes from SavedLists.NumKey HTTP 500 with the original lists, grants and private access', async () => {
+  const {client,state} = fullSite()
+  const previous = structuredClone(appSchema)
+  const saved = state.extra.get('NUM_Test_SavedLists')!
+  const legacy = previous.filter(s=>!['NUM_Test_SavedLists','NUM_Test_DocumentStatuses'].includes(s.title))
+  assert.ok((await provision(client,legacy,'KUR')).every(c=>c.ok))
+  state.extra.get('NUM_Test_Documents')!.list!.ItemCount = 23
+  previous.find(s=>s.title==='NUM_Test_SavedLists')!.fields[0].unique = true
+  const failed = await provision(client,previous,'KUR',directory)
+  assert.match(failed[0].message,/NUM_Test_SavedLists.NumKey.*HTTP 500/)
+  assert.deepEqual(failed.filter(c=>c.missing).map(c=>c.name),['NUM_Test_DocumentStatuses','NUM_Test_SavedLists','Numaratör'])
+  assert.equal(saved.fields.length,0)
+  const tables = [state,state.target,...legacy.flatMap(s=>state.extra.get(s.title)??[])]
+  const snapshot = () => tables.map(t=>[t.list!.Id,t.list!.ItemCount,[...t.assignments],t.fields])
+  const before = structuredClone(snapshot())
+  const savedId = saved.list!.Id
+  const statuses = state.extra.get('NUM_Test_DocumentStatuses')!
+  const statusId = statuses.list!.Id
+  state.writes = []
+  const resumed = await provision(client,appSchema,'KUR',directory)
+  assert.ok(resumed.every(c=>c.ok),JSON.stringify(resumed.filter(c=>!c.ok)))
+  assert.deepEqual(snapshot(),before)
+  assert.equal(saved.list!.Id,savedId)
+  assert.equal(statuses.list!.Id,statusId)
+  assert.equal(state.writes.filter(p=>p==='web/lists').length,1) // Only the links directory.
+  assert.equal(saved.list!.ReadSecurity,2)
+  assert.equal(saved.list!.WriteSecurity,2)
+  assert.deepEqual(saved.fields.map(f=>f.InternalName),['NumKey','NumData'])
+  assert.ok(saved.fields[0].Required && saved.fields[0].Indexed && !saved.fields[0].EnforceUniqueValues)
+  assert.ok(statuses.fields[0].EnforceUniqueValues)
+  assert.equal(state.links.length,15)
+  state.writes = []
+  assert.ok((await provision(client,appSchema,'KUR',directory)).every(c=>c.ok))
+  assert.deepEqual(state.writes,[])
+})
+
+test('KUR accepts an existing unique private key but still requires its index and other unique keys',async()=>{
+  const {client,state} = fullSite()
+  assert.ok((await provision(client,appSchema,'KUR')).every(c=>c.ok))
+  const saved = state.extra.get('NUM_Test_SavedLists')!
+  saved.list!.ItemCount = 3
+  saved.fields[0].EnforceUniqueValues = true
+  state.writes = []
+  assert.ok((await provision(client,appSchema,'KUR')).every(c=>c.ok))
+  assert.deepEqual(state.writes,[])
+  saved.fields[0].Indexed = false
+  state.extra.get('NUM_Test_Documents')!.fields[0].EnforceUniqueValues = false
+  const invalid = await audit(client,appSchema)
+  assert.deepEqual(invalid.filter(c=>!c.ok && !c.missing).map(c=>c.name),['NUM_Test_Documents','NUM_Test_SavedLists'])
+})
 
 test('KUR verifies the administrator directory before hiding lists and resumes without duplicate links', async () => {
   const {client,state,links} = fullSite()

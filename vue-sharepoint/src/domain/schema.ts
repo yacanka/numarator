@@ -4,7 +4,7 @@ import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
 import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
 export const prefix = 'NUM_Test_'
-export const schemaVersion = '4'
+export const schemaVersion = '5'
 export const groups = {
   reader: prefix + 'Readers', writer: prefix + 'Operators', designer: prefix + 'Designers',
   uploader: prefix + 'Uploaders', downloader: prefix + 'Downloaders', admin: prefix + 'Admins',
@@ -54,7 +54,8 @@ const acl: Record<Table, string[]> = {
   DocumentStatuses:[groups.designer], SavedLists:[groups.designer],
 }
 export const schema: ListSpec[] = names.map(table => {
-  const fields: FieldSpec[] = [{...indexed('NumKey',true),required:true},note('NumData')]
+  // SharePoint 2019 can reject unique columns on author-only lists (ReadSecurity=2).
+  const fields: FieldSpec[] = [{...indexed('NumKey',table!=='SavedLists'),required:true},note('NumData')]
   if (['Categories','Formats','FormatVersions','Sequences','Documents','Operations','DocumentStatuses'].includes(table)) {
     fields.push(note('NumNext'),indexed('NumPending'))
   }

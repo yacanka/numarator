@@ -49,6 +49,62 @@ test('saved lists are private even when an account has broader SharePoint permis
   await assert.rejects(saveList(editor,undefined,{name:'iş alanları',options}),{status:409})
 })
 
+test('concurrent private list creation without a unique field leaves one name and one winner',async()=>{
+  const {db} = server()
+  await initializeGate(db)
+  const s = {...await createDemo(),db}
+  const insert = db.create.bind(db)
+  db.create = async (table,fields)=>{
+    if (table===lists.SavedLists) await new Promise(resolve=>setTimeout(resolve,30))
+    return insert(table,fields)
+  }
+  const results = await Promise.allSettled(['İş Alanları','iş   alanları'].map(name=>saveList(s,undefined,{name,options})))
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+  assert.ok(results.some(r=>r.status==='rejected' && r.reason.status===409))
+  assert.equal((await db.rows(lists.SavedLists)).length,1)
+  assert.equal((await savedLists(s)).length,1)
+  assert.equal(pending(await gate(db)),undefined)
+})
+
+test('a lost private allocation response leaves no visible content, releases the gate and reuses the row',async()=>{
+  const {db} = server()
+  await initializeGate(db)
+  const s = {...await createDemo(),db}
+  const insert = db.create.bind(db)
+  const input = {name:'Özel seçim',options}
+  db.create = async (table,fields)=>{
+    const row = await insert(table,fields)
+    if (table!==lists.SavedLists) return row
+    const lock = await gate(db)
+    assert.equal(pending(lock)?.kind,'saved-list')
+    assert.ok(!lock.NumData.includes(input.name) && !lock.NumData.includes(row.NumKey))
+    throw new SpError('Yanıt alınamadı.',500,true)
+  }
+  await assert.rejects(saveList(s,undefined,input),{uncertain:true})
+  assert.equal(pending(await gate(db)),undefined)
+  assert.deepEqual(await savedLists(s),[])
+  const restored = await saveList(s,undefined,input)
+  assert.deepEqual(await savedLists(s),[restored])
+  assert.equal((await db.rows(lists.SavedLists)).length,1)
+})
+
+test('v4 upgrades preserve private entries, document numbers and grouped counters',async()=>{
+  const s = await createDemo()
+  const {db} = s
+  const list = await saveList(s,undefined,{name:'Kayıt',options})
+  const previous = await gate(db)
+  const counters = async()=> (await db.rows(lists.Sequences)).filter(r=>r.Id!==previous.Id)
+  const before = await counters()
+  const documents = await db.rows(lists.Documents)
+  await db.update(lists.Sequences,previous,{NumSchema:'4'})
+  assert.equal(await hasBootstrap(db),false)
+  await upgrade(db)
+  assert.equal(await hasBootstrap(db),true)
+  assert.deepEqual(await savedLists(s),[list])
+  assert.deepEqual(await counters(),before)
+  assert.deepEqual(await db.rows(lists.Documents),documents)
+})
+
 test('an existing v2 site gains status definitions without rewriting documents or resetting custom labels',async()=>{
   const db = new MemoryStore()
   const original = await createDemo()

@@ -1,7 +1,8 @@
 import { validateOptions } from '../engine/validation.ts'
-import type { Row } from '../sharepoint/store.ts'
+import { SpError, type Row } from '../sharepoint/store.ts'
 import type { SavedList, User } from '../types/index.ts'
-import { byKey, canonical, create, decode, encode, fail, hash, lists, normalized, type Session } from './schema.ts'
+import { byKey, canonical, decode, encode, fail, hash, lists, normalized, type Session } from './schema.ts'
+import { reserveSavedListRow } from './publication.ts'
 
 function requireEditor(user:User) {
   if (!Number.isSafeInteger(user.id) || user.id<1 ||
@@ -32,29 +33,35 @@ export async function savedLists({db,user}:Session) {
     .sort((a,b)=>a.name.localeCompare(b.name,'tr'))
 }
 
-export async function saveList({db,user}:Session,id:string|undefined,input:Partial<SavedList>,remove=false) {
+export async function saveList(session:Session,id:string|undefined,input:Partial<SavedList>,remove=false) {
+  const {db,user} = session
   requireEditor(user)
   if (remove && !id) return fail('Liste seçin.')
-  // The unique key enforces one name per account even across concurrent tabs.
   const key = id ?? await hash(canonical([user.id,normalized(nameOf(input.name))]))
-  const row = await byKey(db,'SavedLists',key)
-  const previous = row && readList(row,user.id)
+  const existing = await byKey(db,'SavedLists',key)
+  if (!existing && id!==undefined) return fail('Liste bulunamadı.',404)
+  if (!remove) validateOptions(input.options)
+  const row = existing ?? await reserveSavedListRow(session,key)
+  const previous = readList(row,user.id)
   if (id && !previous) return fail('Liste bulunamadı.',404)
   if (!id && previous) return fail('Bu adla bir listeniz var. Farklı bir ad girin.',409)
   if (previous && input.revision!==previous.revision) return fail('Liste değişti. Yeniden yükleyin.',409)
-  if (remove && row) {
+  if (remove) {
     // AddEdit has no delete right. Clear both the name and the actual choices.
     await db.update(lists.SavedLists,row,{Title:key,NumData:encode({deleted:true})})
     return
   }
   const name = nameOf(input.name ?? previous?.name)
   if (previous && previous.name!==name) return fail('Liste adını değiştirmek için yeni liste olarak kaydedin.')
-  validateOptions(input.options)
   const value = {name,options:input.options}
   if (previous && canonical(previous.options)===canonical(value.options)) return fail('Liste değişmedi.')
-  const saved = row
-    ? await db.update(lists.SavedLists,row,{Title:name,NumData:encode(value)})
-    : await create(db,'SavedLists',key,value,{Title:name})
+  let saved:Row
+  try {
+    saved = await db.update(lists.SavedLists,row,{Title:name,NumData:encode(value)})
+  } catch (error) {
+    if (error instanceof SpError && error.status===412) return fail('Liste değişti. Yeniden yükleyin.',409)
+    throw error
+  }
   const result = readList(saved,user.id)
   if (!result || result.name!==name || canonical(result.options)!==canonical(value.options)) {
     return fail('Liste değişti. Yeniden yükleyin.',409)

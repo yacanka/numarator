@@ -25,7 +25,7 @@ export function server(login = 'owner') {
       InternalName: field.name, EntityPropertyName: field.name,
       Required: !!field.required, TypeAsString: field.type, ReadOnlyField: false,
     }))
-    return { meta, fields, entity, items: [] as Item[] }
+    return { meta, fields, entity, unique: spec.fields.filter(f=>f.unique), items: [] as Item[] }
   })
   const seen = { digests: 0, inserts: 0, merges: 0, stale: 0, windows: 0, batches: [] as number[], requests: 0, batchFailure: 0 }
   function read(items: Item[], filter: string | null) {
@@ -113,7 +113,7 @@ export function server(login = 'owner') {
     assert.ok(Object.keys(changes).every(key => table.fields.some(field =>
       field.InternalName + (['Lookup','User'].includes(field.TypeAsString)?'Id':'') === key)))
     if (!match[1]) {
-      if (table.items.some(row => row.NumKey === changes.NumKey || (changes.NumNumber && row.NumNumber === changes.NumNumber)))
+      if (table.items.some(row => table.unique.some(f=>changes[f.name] && row[f.name]===changes[f.name])))
         return new Response(null, { status: 409 })
       const saved = { ...changes, Id: table.items.length + 1, AuthorId: 1, version: 1 }
       table.items.push(saved)

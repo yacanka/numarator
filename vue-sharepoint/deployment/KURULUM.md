@@ -1,4 +1,4 @@
-# Numaratör 1.6.0 · SharePoint Server 2019
+# Numaratör 1.6.1 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -16,12 +16,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v1.6.0.zip'
+$zip = 'Numarator_SP2019_v1.6.1.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.6.0'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-1.6.1'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -68,10 +68,20 @@ Yeni belge numaralarında **Kullanıcı kodu** alanı da kısa adı kullanır. D
 
 **HTTP 200 ve uyarı.** Kurulum durduğunda uygulama durumu yeniden okur. Bir GET isteğinin 200 dönmesi eksik sütun veya izin bulunmasıyla uyumludur. Denetim sonucunun ilk satırındaki işlem adını ve ilgili POST yanıtını kontrol edin. Yazma sonucu belirsizse tekrar KUR çalıştırmadan önce **Yeniden denetle** ile durumu doğrulayın. Liste veya grupları silmeyin.
 
-### Şema 2 veya 3'ten şema 4'e geçiş
+### SavedLists.NumKey adımında yarım kalan kurulum
 
-Gruplandırmayı desteklemeyen uygulama ve entegrasyon istemcileri şema 4'te
-çalışmaz. Şema 3'ten yükseltmede yeni liste veya sütun gerekmez. Önceden
+**Listeleri ve grupları silmeyin.** `NUM_Test_SavedLists.NumKey` sütunu oluşturulurken
+HTTP 500 aldıysanız aşağıdaki adımları aynı sitede uygulayın. **Yeniden denetle**
+sonrasında yalnızca eksikler varsa **KUR** mevcut listeleri kullanarak eksik
+sütunları, izinleri ve yönetici bağlantılarını tamamlar. Kişisel listelerin
+okuma ve düzenleme sınırlarını değiştirmeyin. Yeni `NumKey` sütunu zorunlu ve
+dizinlidir. Önceden oluşturulmuş benzersiz dizin korunur. Kayıt içeren bir
+listede zorunlu sütun veya izin eksikse kurulumu durdurup uyarıyı inceleyin.
+
+### Şema 2, 3 veya 4'ten şema 5'e geçiş
+
+Eski uygulama ve entegrasyon istemcileri şema 5'te çalışmaz. Şema 3 veya
+4'ten yükseltmede yeni liste veya sütun gerekmez. Önceden
 numara üretilen formatlar ortak sayacı kullanmaya devam eder.
 
 1. Entegrasyonların yazmalarını durdurun. Önceki sürümde bekleyen işlemleri tamamlayın, eski sekmeleri kapatın. Listeleri, izinleri ve uygulama dosyalarını birlikte yedekleyin.

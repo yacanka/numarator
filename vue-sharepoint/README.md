@@ -20,7 +20,7 @@ npm audit
 
 Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
 
-`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.6.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v1.6.1.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
 
 ## Tam ekran ve pencere modu
 
@@ -132,10 +132,16 @@ sayısını kontrol edin. Bu işlem belge numaralarını değiştirmez.
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
 
-## Lookup ve kalıcı kimlikler · şema 4
+## Lookup ve kalıcı kimlikler · şema 5
 
-Şema 2 veya 3 kullanan siteler için [yükseltme adımlarını](deployment/KURULUM.md) izleyin.
-Şema 4, eski istemcilerin gruplandırmayı atlamasını önler. `Sequences` listesinde
+Şema 2, 3 veya 4 kullanan siteler için [yükseltme adımlarını](deployment/KURULUM.md) izleyin.
+Şema 5, kişisel liste adlarının eşzamanlı oluşturulmasında yeni denetimi
+atlayabilecek eski istemcileri engeller. `SavedLists.NumKey` zorunlu ve dizinlidir.
+Yeni kurulumda bu sütunda benzersizlik zorlanmaz. Mevcut benzersiz dizin korunur.
+İlk kayıt için ortak kilit altında boş bir satır ayrılır. Ad ve seçenekler yalnızca
+kişisel listeye ETag denetimiyle yazılır.
+
+`Sequences` listesinde
 ortak sayaç anahtarı korunur. Ayrı sayaçlarda format kimliğinden sonra alan
 anahtarları ve seçilen kodların SHA-256 özeti yer alır.
 Durum kodları belgelerin `NumStatus` sütununda kalır. Ad ve renkler `DocumentStatuses`
