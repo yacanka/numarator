@@ -6,6 +6,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios'
 import { useAuthStore } from '@/stores/auth'
+import { maintenanceNotice } from '@/stores/maintenance'
 import { shouldRefreshAccessToken } from '@/api/authRefreshPolicy'
 
 type RetriableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean }
@@ -42,6 +43,12 @@ class ApiClient {
   }
 
   private async handleUnauthorizedResponse(error: any) {
+    const notice = error.response?.data?.error?.details?.maintenance
+    if (error.response?.status === 503 && notice) {
+      maintenanceNotice.value = notice
+      useAuthStore().clearSession()
+      return Promise.reject(error)
+    }
     const originalRequest = error.config as RetriableRequestConfig | undefined
 
     if (this.signingOut || !originalRequest || !shouldRefreshAccessToken(error.response?.status, originalRequest)) {

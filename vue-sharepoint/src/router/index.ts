@@ -2,6 +2,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { managementTabs } from './management'
 import { useAuthStore } from '@/stores/auth'
+import { maintenanceNotice } from '@/stores/maintenance'
 import { isSiteOwner } from '@/runtime'
 import { SpError } from '@/sharepoint/store'
 
@@ -104,6 +105,7 @@ router.beforeEach(async (to) => {
       await authStore.fetchUser()
     } catch (error) {
       authStore.clearSession()
+      if (maintenanceNotice.value) return
       const status = error instanceof SpError ? error.status : 0
       if (system || status === 404 || status === 503) {
         try {

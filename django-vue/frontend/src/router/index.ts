@@ -2,6 +2,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { managementTabs } from './management'
 import { useAuthStore } from '@/stores/auth'
+import { fetchNotice } from '@/api/maintenance'
+import { maintenanceNotice } from '@/stores/maintenance'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -88,13 +90,22 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  if (to.name === 'Register') return
   const authStore = useAuthStore()
+  if (to.meta.public && !authStore.isAdmin) {
+    try {
+      maintenanceNotice.value = await fetchNotice()
+    } catch {
+      // Login and registration still enforce maintenance on the server.
+    }
+    if (maintenanceNotice.value || to.name === 'Register') return
+  }
 
   if (!authStore.user) {
     try {
       await authStore.fetchUser()
     } catch {
+      // The notice replaces RouterView. Preserve the original URL for a retry.
+      if (maintenanceNotice.value) return
       if (!to.meta.public) return { name: 'Login', query: { redirect: to.fullPath } }
     }
   }

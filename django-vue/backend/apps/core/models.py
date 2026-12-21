@@ -37,6 +37,14 @@ class SoftDeleteModel(TimeStampedModel):
         abstract = True
 
 
+class MaintenanceSettings(models.Model):
+    """One application-wide notice. The first save claims the empty version."""
+    enabled = models.BooleanField(default=False)
+    title = models.CharField(max_length=120, blank=True)
+    description = models.CharField(max_length=2000, blank=True)
+    version = models.CharField(max_length=32, blank=True)
+
+
 class Role(models.TextChoices):
     """Initial role keys. Staff access remains independent of editable roles."""
     VIEWER = 'viewer', 'İzleyici'

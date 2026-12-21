@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status
 from apps.core.catalog import CatalogConflict, CatalogViewSet
 from apps.core.permissions import FormatAccess, SavedListAccess
+from apps.core.maintenance import ApplicationAvailable
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db.models import Count, Q
@@ -35,7 +36,7 @@ class SavedListViewSet(CatalogViewSet):
 
     queryset = SavedList.objects.all()
     serializer_class = SavedListSerializer
-    permission_classes = [SavedListAccess]
+    permission_classes = [ApplicationAvailable, SavedListAccess]
     http_method_names = ['get', 'post', 'put', 'delete', 'head', 'options']
 
     def get_queryset(self):
@@ -49,7 +50,7 @@ class FormatCategoryViewSet(CatalogViewSet):
 
     queryset = FormatCategory.objects.all()
     serializer_class = FormatCategorySerializer
-    permission_classes = [FormatAccess]
+    permission_classes = [ApplicationAvailable, FormatAccess]
     delete_serializer = CategoryDeletionSerializer
     # Existing category clients do not send revision tokens.
     require_revision = False
@@ -87,7 +88,7 @@ class FormatCategoryViewSet(CatalogViewSet):
 
 
 class DocumentFormatViewSet(viewsets.ModelViewSet):
-    permission_classes = [FormatAccess]
+    permission_classes = [ApplicationAvailable, FormatAccess]
     filter_backends = [DjangoFilterBackend]
     filterset_class = DocumentFormatFilter
 

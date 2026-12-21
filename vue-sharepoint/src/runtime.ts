@@ -1,6 +1,7 @@
 import { SharePointClient } from './sharepoint/client.ts'
 import { SpError, type Store } from './sharepoint/store.ts'
 import { resolveUser, seedAccess } from './domain/access.ts'
+import { activeMaintenance, type Notice } from './domain/maintenance.ts'
 import { initializeGate, schemaVersion, type Session } from './domain/schema.ts'
 import { gate } from './domain/publication.ts'
 import { upgrade } from './domain/integrity.ts'
@@ -36,7 +37,10 @@ export async function isSiteOwner() {
   return target instanceof SharePointClient && (await target.currentUser()).isOwner
 }
 
-export async function initialize(web?: string) {
+// Keep this module independent of Vue. The standalone SDK also imports connect().
+let onMaintenance: ((notice: Notice) => void) | undefined
+export async function initialize(web?: string, notify?: (notice: Notice) => void) {
+  onMaintenance = notify
   if (web) {
     db = new SharePointClient(web)
     return
@@ -52,7 +56,17 @@ export async function initialize(web?: string) {
 let inflight:Promise<Session>|undefined
 export function session():Promise<Session> {
   if (localOnly && demo) return Promise.resolve(demo)
-  return inflight ??= connect(database()).finally(()=>{inflight=undefined})
+  return inflight ??= interactiveSession().finally(()=>{inflight=undefined})
+}
+
+async function interactiveSession() {
+  const current = await connect(database())
+  const notice = await activeMaintenance(current)
+  if (notice) {
+    onMaintenance?.(notice)
+    throw new SpError(notice.title, 503)
+  }
+  return current
 }
 export async function connect(target:Store):Promise<Session> {
   if (!(target instanceof SharePointClient)) throw new SpError('Kullanıcı oturumu gerekli.')

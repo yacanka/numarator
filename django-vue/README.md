@@ -77,6 +77,18 @@ ayarlarını ilk yüklemeden önce kontrol edin.
 
 [Geçmiş belge aktarımı ve hatalı numaralar için tasarım önerisi](docs/historical-documents.md)
 
+### Bakım modu
+
+Güncellemede `core.0003_maintenancesettings` migration’ını uygulayın. Bakım modu
+başlangıçta kapalıdır. **Ayarlar → Bakım modu** anahtarını açın, başlığı ve
+açıklamayı girin. **Önizle** ile mesajı kontrol edip **Bakımı başlat** ile yayımlayın.
+Mesaj giriş yapmadan da görülebildiği için hassas bilgi yazmayın.
+
+Bakım sırasında yönetici **Yönetici girişi** ile oturum açabilir. Diğer kullanıcıların
+giriş, davetle kayıt ve uygulama istekleri engellenir. Açık sekmeler 30 saniyede bir
+ve ön plana geldiklerinde durumu kontrol eder. Özel entegrasyon API’si çalışmaya
+devam eder. Erişimi geri vermek için anahtarı kapatıp **Erişimi aç** seçeneğini kullanın.
+
 ### Kişisel listeler ve segmentler
 
 **Yönetim → Formatlar** ekranında **Seçim Listesi** ekleyip **Düzenle** seçeneğini açın.

@@ -5,13 +5,14 @@ import App from './App.vue'
 import router from './router'
 import './styles/main.css'
 import { initialize } from './runtime'
+import { maintenanceNotice } from './stores/maintenance'
 import { applicationRoot, sharePointRoot } from './host'
 import logo from './assets/numarator.svg?inline'
 
 // Keep the entry module evaluable while a development seed chunk imports
 // shared helpers. Top-level await would deadlock that dependency cycle.
 async function start(root: HTMLElement, web?: string) {
-  await initialize(web)
+  await initialize(web, notice => { maintenanceNotice.value = notice })
   const shadow = sharePointRoot()
   if (shadow) {
     const icon = document.createElement('link')

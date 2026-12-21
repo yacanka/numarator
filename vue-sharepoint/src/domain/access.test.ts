@@ -5,6 +5,7 @@ import { SpError } from '../sharepoint/store.ts'
 import { accounts, assignAccount, readDomain, saveDomain, checkRoles, removeRole, resolveUser, roleCatalog, saveRole, seedAccess,
   syncRoles, updateAccount, updateProfile } from './access.ts'
 import { byKey, create, decode, encode, groups, lists } from './schema.ts'
+import { activeMaintenance, readMaintenance, saveMaintenance } from './maintenance.ts'
 
 const owner = { Id: 1, LoginName: 'site-owner', Title: 'Site Sahibi', Groups: [], isOwner: true }
 const login = 'i:0#.w|DOMAIN\\member'
@@ -301,6 +302,27 @@ test('profiles are owned by AuthorId and cannot change login or grant permission
   assert.equal(await byKey(db, 'Users', '1'), undefined)
   await assert.rejects(updateProfile(session, { ...input, email: 'bad' }), /e-posta/)
   await assert.rejects(updateProfile(session, { ...input, last_name: 'x'.repeat(151) }), /150/)
+})
+
+test('maintenance protects drafts, checks versions and leaves administrators connected', async () => {
+  const {session} = await setup()
+  const regular = {...session,user:{...session.user,is_staff:false,is_superuser:false}}
+  const input = {enabled:true,title:'Planlı bakım',description:'İlk satır\nİkinci satır',version:''}
+  assert.equal(await activeMaintenance(regular), null)
+  await assert.rejects(readMaintenance(regular), {status:403})
+  await assert.rejects(saveMaintenance(regular,input), {status:403})
+  for (const edit of [{title:'  '},{description:''},{title:'a'.repeat(121)},{description:'a'.repeat(2001)}])
+    await assert.rejects(saveMaintenance(session,{...input,...edit}), {status:400})
+  const saved = await saveMaintenance(session,input)
+  assert.deepEqual(await readMaintenance(session), saved)
+  assert.deepEqual(await activeMaintenance(regular), {title:input.title,description:input.description})
+  assert.equal(await activeMaintenance(session), null)
+  await assert.rejects(saveMaintenance(session,input), {status:409})
+  const updated = await saveMaintenance(session,{...saved,title:'  Bakım uzatıldı  '})
+  assert.equal((await activeMaintenance(regular))?.title,'Bakım uzatıldı')
+  await assert.rejects(saveMaintenance(session,{...saved,enabled:false}), {status:409})
+  await saveMaintenance(session,{...updated,enabled:false})
+  assert.equal(await activeMaintenance(regular), null)
 })
 
 test('only admins change the shared domain and explicit accounts bypass it', async () => {

@@ -15,12 +15,13 @@ from django.utils.http import urlsafe_base64_encode
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import generics, serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from .auth_urls import AuthSuccessSerializer, CurrentUserSerializer, enforce_csrf
+from .maintenance import ApplicationAvailable
 from .models import AccessRole, Invitation, Role, UserRole
 from .permissions import default_role
 
@@ -216,7 +217,7 @@ class RegistrationThrottle(AnonRateThrottle):
 
 class Register(APIView):
     authentication_classes = []
-    permission_classes = [AllowAny]
+    permission_classes = [ApplicationAvailable]
     throttle_classes = [RegistrationThrottle]
 
     @extend_schema(request=RegistrationSerializer, responses={201: AuthSuccessSerializer})

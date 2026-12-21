@@ -11,11 +11,13 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 from drf_spectacular.utils import extend_schema, extend_schema_field
 
 from apps.core.throttles import TokenObtainRateThrottle, TokenRefreshRateThrottle
 from .codes import GRANTS
+from .maintenance import ApplicationAvailable, MaintenanceActive, active_notice, check_availability
 from .models import AccessRole, Role
 
 
@@ -148,6 +150,7 @@ class CookieTokenObtainPairView(APIView):
         enforce_csrf(request)
         serializer = TokenObtainPairSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
+        check_availability(serializer.user)
         get_user_model().objects.filter(pk=serializer.user.pk).update(last_login=timezone.now())
         response = Response({'success': True}, status=status.HTTP_200_OK)
         set_auth_cookies(response, serializer.validated_data['access'], serializer.validated_data['refresh'])
@@ -173,6 +176,11 @@ class CookieTokenRefreshView(APIView):
             serializer.is_valid(raise_exception=True)
         except TokenError as error:
             raise InvalidToken(error.args[0]) from error
+        if notice := active_notice():
+            auth = JWTAuthentication()
+            token = auth.get_validated_token(serializer.validated_data['access'])
+            if not auth.get_user(token).is_staff:
+                raise MaintenanceActive(notice)
         response = Response({'success': True}, status=status.HTTP_200_OK)
         set_auth_cookies(response, serializer.validated_data['access'])
         return response
@@ -196,7 +204,7 @@ class LogoutView(APIView):
 class CurrentUserView(APIView):
     """Return and update the authenticated user's public profile."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ApplicationAvailable]
 
     @extend_schema(responses=CurrentUserSerializer)
     def get(self, request):

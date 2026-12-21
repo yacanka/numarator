@@ -18,6 +18,7 @@ import {
   useMessage,
 } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
+import MaintenanceSettings from '@/components/MaintenanceSettings.vue'
 import { usePreferencesStore } from '@/stores/preferences'
 import type { InterfaceDensity, ThemePreference, UserProfileUpdate } from '@/types'
 
@@ -127,6 +128,7 @@ function selectDensity(nextDensity: InterfaceDensity) {
 
       <n-grid-item>
         <n-space vertical size="large">
+          <MaintenanceSettings v-if="authStore.isAdmin" />
           <slot name="admin-settings" />
           <n-card title="Tema" :bordered="false">
             <n-text depth="3">Göz konforu için açık veya koyu tema seçin.</n-text>

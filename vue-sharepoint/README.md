@@ -120,6 +120,19 @@ Bir kategoriyi silerken bağlı formatları başka kategoriye taşıyabilir veya
 **Kategorisiz** seçebilirsiniz. **Aktar ve sil** öncesinde etkilenecek kayıt
 sayısını kontrol edin. Bu işlem belge numaralarını değiştirmez.
 
+### Bakım modu
+
+**Ayarlar → Bakım modu** anahtarını açın, başlığı ve açıklamayı girin.
+**Önizle** ile mesajı kontrol edip **Bakımı başlat** ile yayımlayın.
+Yönetici ve site sahibi uygulamaya girmeye devam eder. Diğer kullanıcılar
+girişte ve yeni işlemlerde bakım mesajını görür. Açık sekmeler 30 saniyede bir
+ve ön plana geldiklerinde durumu kontrol eder. Erişimi geri vermek için
+anahtarı kapatıp **Erişimi aç** seçeneğini kullanın.
+
+Ayar mevcut `NUM_Settings` listesinde saklanır. Kayıt yoksa erişim açıktır.
+Listeyi okuyabilen kullanıcılar önceki mesajı da görebileceğinden hassas bilgi yazmayın.
+Bakım modu uygulama arayüzü içindir. Liste izinleri ve bağımsız entegrasyon istemcisi değişmez.
+
 ## Veri ve yetki sınırları
 
 [15 teknik listenin görevleri ve tek belge üretimindeki istekler](deployment/KURULUM.md#numaratör-listelerinin-görevleri)

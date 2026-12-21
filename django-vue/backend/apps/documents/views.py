@@ -2,6 +2,7 @@
 import logging
 from rest_framework import viewsets, status
 from apps.core.catalog import CatalogConflict, CatalogViewSet
+from apps.core.maintenance import ApplicationAvailable
 from apps.core.permissions import DocumentStatusAccess, NumberAccess, has_permission
 from apps.core.exceptions import StatusConflict
 from django.db import IntegrityError, transaction
@@ -48,7 +49,7 @@ class DocumentStatusViewSet(CatalogViewSet):
 
     queryset = DocumentStatus.objects.all()
     serializer_class = DocumentStatusSerializer
-    permission_classes = [DocumentStatusAccess]
+    permission_classes = [ApplicationAvailable, DocumentStatusAccess]
     delete_serializer = StatusDeletionSerializer
 
     def display_queryset(self):
@@ -81,7 +82,7 @@ class DocumentStatusViewSet(CatalogViewSet):
 
 
 class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSet):
-    permission_classes = [NumberAccess]
+    permission_classes = [ApplicationAvailable, NumberAccess]
     serializer_class = GeneratedDocumentSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_class = GeneratedDocumentFilter

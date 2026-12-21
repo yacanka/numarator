@@ -6,9 +6,13 @@ import { usePreferencesStore } from '@/stores/preferences'
 import { useDisplayModeStore } from '@/stores/displayMode'
 import { useAuthStore } from '@/stores/auth'
 import AccessHome from '@/views/AccessHome.vue'
+import MaintenanceView from '@/views/MaintenanceView.vue'
+import { maintenanceNotice, useMaintenanceWatch } from '@/stores/maintenance'
+import { fetchNotice } from '@/api/maintenance'
 import { sharePointRoot } from '@/host'
 
 const auth = useAuthStore()
+useMaintenanceWatch(() => auth.isAdmin, fetchNotice)
 const shadow = sharePointRoot()
 if (shadow) useDisplayModeStore()
 const preferencesStore = usePreferencesStore()
@@ -30,7 +34,8 @@ const themeOverrides = {
     :theme-overrides="themeOverrides"
     :component-size="preferencesStore.componentSize"
   >
-    <n-message-provider>
+    <MaintenanceView v-if="maintenanceNotice" :notice="maintenanceNotice" />
+    <n-message-provider v-else>
       <n-dialog-provider>
         <AccessHome v-if="auth.landing" :state="auth.landing" />
         <RouterView v-else />
