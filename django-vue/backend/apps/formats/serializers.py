@@ -167,12 +167,14 @@ class SavedListSerializer(serializers.ModelSerializer):
 
 
 class DocumentFormatOptionSerializer(serializers.ModelSerializer):
+    is_favorite = serializers.BooleanField(required=False, help_text='Only present in the production catalog.')
+
     class Meta:
         model = DocumentFormat
-        fields = ['id', 'code', 'name', 'status']
+        fields = ['id', 'code', 'name', 'status', 'is_favorite']
 
 
-class DocumentFormatListSerializer(serializers.ModelSerializer):
+class DocumentFormatListSerializer(DocumentFormatOptionSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
     category_color = serializers.CharField(source='category.color', read_only=True)
     total_generated = serializers.IntegerField(read_only=True)
@@ -192,9 +194,27 @@ class DocumentFormatListSerializer(serializers.ModelSerializer):
             'id', 'code', 'name', 'description', 'status',
             'category', 'category_name', 'category_color',
             'sequence_reset_period', 'example_output',
-            'total_generated', 'preview', 'tags',
+            'total_generated', 'preview', 'tags', 'is_favorite',
             'created_at', 'updated_at',
         ]
+
+
+class FormatFavoriteSerializer(serializers.Serializer):
+    favorite = serializers.BooleanField()
+
+    def validate_favorite(self, value):
+        if type(self.initial_data.get('favorite')) is not bool:
+            raise serializers.ValidationError('Favori seçimi geçersiz.')
+        return value
+
+
+class FormatFavoriteStateSerializer(serializers.Serializer):
+    is_favorite = serializers.BooleanField()
+
+
+class FormatFavoriteResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = FormatFavoriteStateSerializer()
 
 
 class DocumentFormatDetailSerializer(serializers.ModelSerializer):

@@ -1,14 +1,30 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { reactive } from 'vue'
 import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
 import { document, getStatuses } from '../../test-support/fixtures.ts'
 
-function setup(context: any, count = 1, permissions: string[] = ['numbers.status', 'numbers.cancel']) {
+function storage() {
+  const values = new Map<string, string>()
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+    values,
+  }
+}
+
+function setup(context: any, count = 1, permissions: string[] = ['numbers.status', 'numbers.cancel'],
+  options: { id?: number; site?: string; format?: string; local?: ReturnType<typeof storage>; session?: ReturnType<typeof storage> } = {}) {
+  const requests: any[] = []
+  const creators = [{ id: 7, username: 'user' }, { id: 9, username: 'other' }, { id: 11, username: 'other' }]
+  const route = reactive({ query: { format_id: options.format } })
   const records = Array.from({ length: count }, (_, index) => document(`document-${index + 1}`, `DOC-${index + 1}`))
   const exports: unknown[] = []
   const downloads: string[] = []
   const documentsApi = {
     getStatuses,
+    async getCreators() { return { data: { data: creators } } },
     async exportDocuments(filters: unknown) {
       exports.push(JSON.parse(JSON.stringify(filters)))
       return { data: new Blob(['workbook']) }
@@ -19,6 +35,7 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
       return { data: { data: updated } }
     },
     async getDocuments(filters: any) {
+      requests.push(JSON.parse(JSON.stringify(filters)))
       const filtered = records.filter(item => !filters.status || item.status === filters.status)
       const offset = (filters.page - 1) * filters.page_size
       if (offset > 0 && offset >= filtered.length) throw { response: { status: 404 } }
@@ -33,24 +50,34 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
     },
   }
   const harness = createVueHarness({
-    '@/stores/auth': { useAuthStore: () => ({ can: (code: string) => permissions.includes(code) }) },
-    'vue-router': { useRoute: () => ({ query: {} }), RouterLink: 'a' },
-    '@/api/formats': { formatsApi: { getFormats: async () => ({
-      data: { data: [], pagination: { count: 0, total_pages: 1 } },
-    }) } },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: options.id ?? 7 }, can: (code: string) => permissions.includes(code) }) },
+    'vue-router': {
+      useRoute: () => route,
+      useRouter: () => ({ replace: ({ query }: typeof route) => { route.query = query } }),
+      RouterLink: 'a',
+    },
+    '@/api/formats': { formatsApi: {
+      getFormats: async () => ({ data: { data: [], pagination: { count: 0, total_pages: 1 } } }),
+      getFormat: async (id: string) => {
+        if (id === 'removed') throw { response: { status: 404 } }
+        return { data: { data: { id, code: 'FMT', name: 'Rapor' } } }
+      },
+    } },
     '@/api/documents': { documentsApi },
     '@/stores/formats': { useFormatsStore: () => ({
-      formats: [], categories: [], fetchCategories: async () => {}, fetchAllFormats: async () => {},
+      formats: [], categories: [{ id: 4, name: 'Test' }], fetchCategories: async () => {}, fetchAllFormats: async () => {},
     }) },
   }, {
     navigator: { clipboard: { writeText: async (text: string) => copies.push(text) } },
     document: { createElement: () => ({ download: '', click() { downloads.push(this.download) } }) },
     AbortController,
+    localStorage: options.local ?? storage(),
+    sessionStorage: options.session ?? storage(),
   })
   const copies: string[] = []
   const view = harness.mount('@/views/DocumentsView.vue')
   context.after(view.unmount)
-  return { ...view, documentsApi, records, copies, exports, downloads, messages: harness.messages }
+  return { ...view, documentsApi, records, copies, exports, downloads, requests, route, messages: harness.messages }
 }
 
 test('catalog changes reach status choices, filters and the document list without changing document keys', async t => {
@@ -227,4 +254,111 @@ test('changing status with the all filter keeps the document and total visible',
   assert.equal(view.state.documents.length, 1)
   assert.equal(view.state.documents[0].status, 'used')
   assert.equal(view.state.pagination.itemCount, 1)
+})
+
+test('creator filter includes me without admin access, resets selection and scopes filtered Excel', async t => {
+  const { state, requests, exports } = setup(t, 21, ['documents.export'])
+  await flushPromises()
+  state.handlePageChange(2)
+  await flushPromises()
+  state.selectedIds = ['document-21']
+  await state.loadCreators()
+  assert.deepEqual(Array.from(state.creatorOptions, (o: any) => o.value), [0, 7, 9, 11])
+  assert.equal(state.creatorOptions[1].label, 'Ben')
+  assert.notEqual(state.creatorOptions[2].label, state.creatorOptions[3].label)
+  state.creatorFilter = 7
+  await flushPromises()
+  assert.equal(state.selectedIds.length, 0)
+  assert.deepEqual(requests.at(-1), { page: 1, page_size: 20, generated_by: 7 })
+  state.creatorFilter = 9
+  state.statusFilter = 'active'
+  await flushPromises()
+  assert.equal(requests.at(-1).generated_by, 9)
+  state.openExport()
+  await state.downloadReport()
+  assert.deepEqual(exports, [{ generated_by: 9, status: 'active' }])
+})
+
+test('filters persist per account, search expires with tab and direct links do not overwrite them', async t => {
+  const local = storage()
+  const session = storage()
+  const permissions = ['formats.view', 'categories.view']
+  const first = setup(t, 1, permissions, { local, session })
+  await flushPromises()
+  first.state.creatorFilter = 9
+  first.state.statusFilter = 'used'
+  first.state.categoryFilter = 4
+  first.state.formatFilter = 'format-1'
+  first.state.searchQuery = 'NUM-123'
+  await flushPromises()
+  assert.ok(![...local.values.values()].join('').includes('NUM-123'))
+  const preset = {
+    generated_by: 9, status: 'used', category: 4, format_id: 'format-1', page: 1, page_size: 20,
+  }
+  const linked = setup(t, 1, permissions, { local, session, format: 'format-2' })
+  await flushPromises()
+  assert.deepEqual(linked.requests[0], { format_id: 'format-2', page: 1, page_size: 20 })
+  linked.route.query.format_id = undefined
+  await flushPromises()
+  assert.deepEqual(linked.requests.at(-1), { ...preset, search: 'NUM-123' })
+  const other = setup(t, 1, permissions, { local, session, id: 42 })
+  const nextTab = setup(t, 1, permissions, { local })
+  await flushPromises()
+  assert.deepEqual(other.requests[0], { page: 1, page_size: 20 })
+  assert.deepEqual(nextTab.requests[0], preset)
+  assert.equal(nextTab.state.formatFallback('format-1').label, 'FMT - Rapor')
+  const limited = setup(t, 1, [], { local })
+  await flushPromises()
+  assert.equal(limited.state.formatFilter, null)
+  assert.equal(limited.state.categoryFilter, null)
+  linked.state.clearFilters()
+  await flushPromises()
+  assert.deepEqual(linked.requests.at(-1), { page: 1, page_size: 20 })
+  assert.equal(local.values.size + session.values.size, 0)
+})
+
+test('invalid selections are dropped and clearing a direct link also clears browser preferences', async t => {
+  const local = storage()
+  const permissions = ['categories.view', 'formats.view']
+  const first = setup(t, 1, permissions, { local })
+  await flushPromises()
+  first.state.creatorFilter = 7
+  await flushPromises()
+  const [key] = local.values.keys()
+  local.setItem(key, JSON.stringify({
+    formatFilter: 'removed', categoryFilter: 99, statusFilter: 'retired', creatorFilter: 999,
+    dateFrom: '2026-02-31', searchQuery: 'ignored',
+  }))
+  const restored = setup(t, 1, permissions, { local })
+  await flushPromises()
+  assert.deepEqual(restored.requests.at(-1), { page: 1, page_size: 20 })
+  assert.equal(local.values.size, 0)
+  local.setItem(key, JSON.stringify({ creatorFilter: 7 }))
+  const linked = setup(t, 1, permissions, { local, format: 'format-1' })
+  await flushPromises()
+  linked.state.clearFilters()
+  await flushPromises()
+  assert.equal(linked.route.query.format_id, undefined)
+  assert.equal(local.values.size, 0)
+  assert.deepEqual(linked.requests.at(-1), { page: 1, page_size: 20 })
+})
+
+test('filters work without browser storage and a failed creator lookup can be retried', async t => {
+  const blocked = storage()
+  blocked.getItem = blocked.setItem = blocked.removeItem = () => { throw new Error('disabled') }
+  const { state, requests, documentsApi, messages } = setup(t, 1, [], { local: blocked, session: blocked })
+  await flushPromises()
+  const getCreators = documentsApi.getCreators
+  documentsApi.getCreators = async () => { throw new Error('offline') }
+  await state.loadCreators()
+  assert.equal(messages.at(-1)?.[0], 'error')
+  state.creatorFilter = 7
+  await flushPromises()
+  assert.equal(requests.at(-1).generated_by, 7)
+  documentsApi.getCreators = getCreators
+  await state.loadCreators()
+  assert.equal(state.creatorOptions.length, 4)
+  state.clearFilters()
+  await flushPromises()
+  assert.equal(requests.at(-1).generated_by, undefined)
 })

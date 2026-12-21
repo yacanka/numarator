@@ -69,6 +69,21 @@ Güncellemede `core.0004_bulk_generation` geçişi, numara üretme izni olan
 **Format yöneticisi** rolüne toplu üretimi ekler. Özel rollere otomatik
 olarak verilmez. Gerekirse **Kullanıcılar → Roller ve Yetkiler** ekranından tanımlayın.
 
+**Üretim** ekranında kartın sağ üstündeki yıldız formatı ilk sıraya taşır.
+Yıldıza tekrar basınca format normal sırasına döner. Favoriler hesabınıza
+bağlıdır ve arama ile kategori filtrelerine uyar.
+
+**Dashboard → Son Ürettiklerim** arayüzde ürettiğiniz son beş numarayı gösterir.
+**Tüm Son Üretilenler** tüm kullanıcıların ve entegrasyonların son beş numarasını
+gösterir. Her numara ayrı satırdadır. Sağdaki düğmeyle numarayı kopyalayabilirsiniz.
+
+**Belgeler → Oluşturan** alanında **Ben** seçeneği, hesabınıza bağlı
+entegrasyonların ürettiklerini de getirir. Bir kullanıcı arayabilir veya
+**Tüm kullanıcılar** seçeneğine dönebilirsiniz. Filtre seçimleri aynı hesap
+ve tarayıcıda korunur. Numara araması sekme kapatılınca silinir.
+**Filtreleri temizle** kayıtlı filtreleri sıfırlar. Format bağlantıları
+kayıtlı filtrelerinizi değiştirmez.
+
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 

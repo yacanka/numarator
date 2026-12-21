@@ -52,6 +52,23 @@ izni 2–100 adet için gereklidir. Bu izin başlangıçta format yöneticisine
 ve yöneticilere verilir. Operatör **Üretim** ekranından tek numara üretir
 ve **Yönetim** menüsünü görmez.
 
+**Üretim** ekranında kartın sağ üstündeki yıldız formatı ilk sıraya taşır.
+Yıldıza tekrar basınca format normal sırasına döner. Favoriler hesabınıza
+bağlıdır ve arama ile kategori filtrelerine uyar.
+
+**Dashboard → Son Ürettiklerim** arayüzde ürettiğiniz son beş numarayı gösterir.
+**Tüm Son Üretilenler** tüm kullanıcıların ve entegrasyonların son beş numarasını
+gösterir. Her numara ayrı satırdadır. Sağdaki düğmeyle numarayı kopyalayabilirsiniz.
+
+**Belgeler → Oluşturan** alanında **Ben** seçeneği, hesabınıza bağlı
+entegrasyonların ürettiklerini de getirir. Bir kullanıcı arayabilir veya
+**Tüm kullanıcılar** seçeneğine dönebilirsiniz. Filtre seçimleri aynı hesap
+ve tarayıcıda korunur. Numara araması sekme kapatılınca silinir.
+**Filtreleri temizle** kayıtlı filtreleri sıfırlar. Format bağlantıları
+kayıtlı filtrelerinizi değiştirmez.
+
+Kişisel favoriler canlı sitede `NUM_Favorites` listesinde tutulur.
+
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 

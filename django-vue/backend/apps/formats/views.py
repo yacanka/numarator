@@ -3,24 +3,26 @@ from contextlib import contextmanager
 from itertools import count
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import viewsets, status
+from rest_framework import serializers, viewsets, status
 from apps.core.catalog import CatalogConflict, CatalogViewSet
 from apps.core.maintenance import ApplicationAvailable
 from apps.core.permissions import FormatAccess, SavedListAccess, has_permission
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
-from django.db.models import Count, Q
+from django.db.models import Count, F, FilteredRelation, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
-from .models import DocumentFormat, FormatCategory, SavedList
+from .models import DocumentFormat, FormatCategory, FormatFavorite, SavedList
 from .serializers import (
     CategoryDeletionSerializer,
     DocumentFormatListSerializer,
     DocumentFormatOptionSerializer,
     DocumentFormatDetailSerializer,
     FormatCategorySerializer,
+    FormatFavoriteResponseSerializer,
+    FormatFavoriteSerializer,
     GenerateDocumentSerializer,
     SavedListSerializer,
     validate_required_format_context,
@@ -93,17 +95,29 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_class = DocumentFormatFilter
 
+    def production_list(self):
+        return self.action == 'list' and self.request.query_params.get('production') == '1'
+
     def compact_list(self):
         return self.action == 'list' and self.request.query_params.get('compact') == '1'
 
     def get_queryset(self):
+        if self.action == 'favorite':
+            return DocumentFormat.objects.filter(status='active').only('id')
         if self.compact_list():
-            return DocumentFormat.objects.only('id', 'code', 'name', 'status').order_by('-created_at', 'pk')
-        return DocumentFormat.objects.select_related(
-            'category', 'created_by'
-        ).annotate(
-            _total_generated=Count('generated_documents')
-        ).order_by('-created_at', 'pk')
+            queryset = DocumentFormat.objects.only('id', 'code', 'name', 'status')
+        else:
+            queryset = DocumentFormat.objects.select_related('category', 'created_by').annotate(
+                _total_generated=Count('generated_documents')
+            )
+        if self.production_list():
+            # A unique owner/format pair keeps the document count unchanged.
+            return queryset.filter(status='active').alias(
+                mine=FilteredRelation('favorites', condition=Q(favorites__owner=self.request.user)),
+            ).annotate(is_favorite=Q(mine__isnull=False)).order_by(
+                F('mine__pk').desc(nulls_last=True), '-created_at', 'pk',
+            )
+        return queryset.order_by('-created_at', 'pk')
 
     def get_serializer_class(self):
         if self.compact_list():
@@ -114,15 +128,31 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
 
     @extend_schema(parameters=[
         OpenApiParameter('compact', str, enum=['1'], description='Return only id, code, name and status for selectors.'),
+        OpenApiParameter('production', str, enum=['1'], description='Active formats with personal favorites first.'),
     ])
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
-        serializer = self.get_serializer(queryset, many=True)
-        return Response({'success': True, 'data': serializer.data})
+        data = self.get_serializer(page if page is not None else queryset, many=True).data
+        response = self.get_paginated_response(data) if page is not None else Response({'success': True, 'data': data})
+        if self.production_list():
+            response['Cache-Control'] = 'private, no-store'
+        return response
+
+    @extend_schema(request=FormatFavoriteSerializer, responses=FormatFavoriteResponseSerializer)
+    @action(detail=True, methods=['post'], filter_backends=[])
+    def favorite(self, request, pk=None):
+        """Set the current user's preference. Retrying a request preserves the original order."""
+        serializer = FormatFavoriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        selected = serializer.validated_data['favorite']
+        if selected:
+            FormatFavorite.objects.get_or_create(owner=request.user, format=self.get_object())
+        else:
+            # A stale card can still be removed after the format was archived.
+            format_id = serializers.UUIDField().run_validation(pk)
+            FormatFavorite.objects.filter(owner=request.user, format_id=format_id).delete()
+        return Response({'success': True, 'data': {'is_favorite': selected}})
 
     def create(self, request, *args, **kwargs):
         """Create a category and wrap the 201 response payload."""

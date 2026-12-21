@@ -2,6 +2,7 @@ import type { GeneratedDocument as Document, DocumentFormat } from '../types/ind
 import { odataString, type Row } from '../sharepoint/store.ts'
 import { dateValues, periodStart } from '../engine/index.ts'
 import { exportWorkbook } from '../files/index.ts'
+import { creatorName } from '../files/creator.ts'
 import { fail, lists, page, pageBounds, requireGrant, type Session } from './schema.ts'
 import { consistent, gate, version } from './publication.ts'
 import { catalog } from './catalog.ts'
@@ -68,15 +69,18 @@ function indexedClauses(source:Catalog,f:Filters,allowed?:string[]) {
 
 /** Anchor once, then read bounded ID windows. Neither $skip nor an unindexed
  * substring filter is safe on lists past SharePoint's list view threshold. */
-export async function* scan(s:Session,snap:Row,source:Catalog,filters:Filters,signal?:AbortSignal,allowed?:string[],windowSize=2000) {
-  const {db} = s
-  // A published NumNext may be visible before NumStatus has been compacted.
-  const clauses = snap.NumPending ? '' : indexedClauses(source,filters,allowed)
+async function* documentWindows({db}:Session,select:string[],signal?:AbortSignal,clauses='',windowSize=2000) {
   const [anchor] = await db.rows(lists.Documents,{select:['Id'],orderBy:'Id desc',top:1,signal})
   for(let end=anchor?.Id??0;end>0;end-=windowSize) {
     const start = Math.max(1,end-windowSize+1)
-    const rows = await db.rows(lists.Documents,{filter:'Id ge '+start+' and Id le '+end+clauses,
-      select:['NumData','NumNext','NumPending'],orderBy:'Id desc',signal})
+    yield await db.rows(lists.Documents,{filter:'Id ge '+start+' and Id le '+end+clauses,select,orderBy:'Id desc',signal})
+  }
+}
+
+export async function* scan(s:Session,snap:Row,source:Catalog,filters:Filters,signal?:AbortSignal,allowed?:string[],windowSize=2000) {
+  // A published NumNext may be visible before NumStatus has been compacted.
+  const clauses = snap.NumPending ? '' : indexedClauses(source,filters,allowed)
+  for await (const rows of documentWindows(s,['NumData','NumNext','NumPending'],signal,clauses,windowSize)) {
     for (const row of rows) {
       signal?.throwIfAborted()
       const doc = readDocument(row,snap)
@@ -86,6 +90,45 @@ export async function* scan(s:Session,snap:Row,source:Catalog,filters:Filters,si
       if (matches(doc,f,filters)) yield {...doc,format_name:f.name,format_code:f.code,category_name:f.category_name??null}
     }
   }
+}
+export async function recent(s:Session,scope:unknown,signal?:AbortSignal) {
+  requireGrant(s.user,'dashboard.view')
+  requireGrant(s.user,'documents.view')
+  if (scope!=='mine' && scope!=='all') return fail('Üretim kapsamı geçersiz.')
+  if (!Number.isSafeInteger(s.user.id) || s.user.id<1) return fail('Oturum doğrulanamadı.',403)
+  const mine = scope==='mine'
+  const filters = mine ? {generated_by:s.user.id} : {}
+  return consistent(s.db,async snap=>{
+    const source = await catalog(s.db,snap)
+    const docs:Document[] = []
+    for await (const doc of scan(s,snap,source,filters,signal,undefined,mine?2000:100)) {
+      if (mine && 'channel' in doc && doc.channel) continue
+      docs.push(doc)
+      if (docs.length===5) break
+    }
+    return docs
+  })
+}
+
+// Read only the identity projections, not the full document archive or the
+// administrator's account directory. Staged rows need a visibility check.
+export async function creators(s:Session,signal?:AbortSignal) {
+  requireGrant(s.user,'documents.view')
+  return consistent(s.db,async snap=>{
+    const users = new Map<number,string>()
+    for await (const rows of documentWindows(s,['NumActor','NumLogin','NumPending'],signal)) {
+      for (const row of rows) {
+        signal?.throwIfAborted()
+        const id = Number(row.NumActor)
+        if (!Number.isSafeInteger(id) || id<1 || users.has(id)) continue
+        if (row.NumPending && !readDocument(await s.db.get(lists.Documents,row.Id),snap)) continue
+        const username = creatorName(row.NumLogin)
+        if (username) users.set(id,username)
+      }
+    }
+    return [...users].map(([id,username])=>({id,username}))
+      .sort((a,b)=>a.username.localeCompare(b.username,'tr') || a.id-b.id)
+  })
 }
 export function history(s:Session,filters:Filters={},signal?:AbortSignal,allowed?:string[]) {
   requireGrant(s.user,'documents.view')

@@ -5,11 +5,12 @@ import { dateValues, groupedSelections, renderNumber, validateFormat } from '../
 import { byKey, fail, lists, page, requireGrant, type Session } from './schema.ts'
 import { change, consistent, gate, transact, visible } from './publication.ts'
 import { counter, counts } from './counters.ts'
+import { favoriteRanks } from './favorites.ts'
 
 type Stored<T> = T & {deleted?:boolean}
 type Category = Stored<FormatCategory>
 type Format = Stored<DocumentFormat>
-type Filters = {page?:number;page_size?:number;category?:string;status?:string;search?:string;compact?:number}
+type Filters = {page?:number;page_size?:number;category?:string;status?:string;search?:string;compact?:number;production?:number}
 
 export async function catalog(db:Store,snapshot:Row,includeDeleted=false) {
   const [cats,rows,stats] = await Promise.all([
@@ -43,16 +44,22 @@ export function categoryList(s:Session) {
 export function formatList(s:Session,filters:Filters={},allowed?:string[]) {
   requireGrant(s.user,'formats.view')
   return consistent(s.db,async snap=>{
-    const {formats} = await catalog(s.db,snap)
+    const [{formats},ranks] = await Promise.all([
+      catalog(s.db,snap),filters.production===1 ? favoriteRanks(s) : undefined,
+    ])
     const text = filters.search?.toLocaleLowerCase('tr')
     const items = [...formats.values()].filter(f=>(!allowed || allowed.includes(f.id))
+      && (!ranks || f.status==='active')
       && (!filters.status || f.status===filters.status)
       && (!filters.category || f.category===String(filters.category))
       && (!text || [f.name,f.code,f.description,...f.tags].join(' ').toLocaleLowerCase('tr').includes(text)))
+    if (ranks) items.sort((a,b)=>(ranks.get(a.id)??ranks.size)-(ranks.get(b.id)??ranks.size))
     const result = page(items,filters)
-    return {...result,data:result.data.map(f=>filters.compact ?
-      {id:f.id,code:f.code,name:f.name,status:f.status} :
-      {...f,preview:renderNumber(f,{},s.user.username,0n,s.db.now(),true)})}
+    return {...result,data:result.data.map(f=>{
+      const item = filters.compact ? {id:f.id,code:f.code,name:f.name,status:f.status} :
+        {...f,preview:renderNumber(f,{},s.user.username,0n,s.db.now(),true)}
+      return ranks ? {...item,is_favorite:ranks.has(f.id)} : item
+    })}
   })
 }
 export function requireFormat(formats:Map<string,Format>,id:string) {

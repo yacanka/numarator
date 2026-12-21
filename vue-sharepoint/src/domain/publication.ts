@@ -87,20 +87,20 @@ async function reserve(session:Session,key:string,intent:Intent) {
 
 const idle = (revision:number) => ({NumPending:null,NumNext:null,NumData:encode({revision})})
 
-/** Serialize first allocation only. The shared gate never stores a private
- * name, its hash or options. A cancelled planner can leave only a deleted
- * slot, and must release its own ETag before the caller can populate it. */
-export async function reserveSavedListRow(session:Session,listKey:string) {
+/** Serialize first allocation only. The shared gate never holds private data.
+ * A cancelled planner can leave only an empty slot. The caller can populate
+ * that slot only after releasing the gate with its own ETag. */
+export async function reservePrivateRow(session:Session,table:'SavedLists'|'Favorites',listKey:string) {
   const {db,user} = session
   const key = await hash(crypto.randomUUID())
   const lock = await reserve(session,key,{
-    kind:'saved-list',actor:user.id,username:user.username,started:db.now().toISOString(),
+    kind:table==='SavedLists'?'saved-list':'favorites',actor:user.id,username:user.username,started:db.now().toISOString(),
     phase:'planning',digest:key,
   })
   if (Array.isArray(lock) || lock.NumPending!==key || pending(lock)?.phase!=='planning')
     return fail('İşlem kilidi değişti.',409)
   try {
-    return await byKey(db,'SavedLists',listKey) ?? await create(db,'SavedLists',listKey,{deleted:true})
+    return await byKey(db,table,listKey) ?? await create(db,table,listKey,table==='SavedLists'?{deleted:true}:[])
   } finally {
     await db.update(lists.Sequences,lock,idle(version(lock)))
   }

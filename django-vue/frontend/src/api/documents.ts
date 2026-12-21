@@ -15,6 +15,7 @@ export interface DocumentDetail extends GeneratedDocument {
 }
 
 export interface DocumentFilters {
+  generated_by?: number
   format_id?: string
   category?: number
   status?: string
@@ -26,6 +27,12 @@ export interface DocumentFilters {
 }
 
 export const documentsApi = {
+  getCreators: (signal?: AbortSignal) =>
+    apiClient.get<ApiResponse<{ id: number; username: string }[]>>('/documents/creators/', { signal }),
+
+  getRecent: (scope: 'mine' | 'all', signal?: AbortSignal) =>
+    apiClient.get<ApiResponse<GeneratedDocument[]>>('/documents/recent/', { params: { scope }, signal }),
+
   getStatuses: () => apiClient.get<ApiResponse<DocumentStatus[]>>('/document-statuses/'),
 
   createStatus: (input: Pick<DocumentStatus, 'name' | 'color' | 'order'>) =>

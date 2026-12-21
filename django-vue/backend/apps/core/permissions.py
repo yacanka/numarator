@@ -64,6 +64,8 @@ class DocumentStatusAccess(BasePermission):
 class NumberAccess(BasePermission):
     def has_permission(self, request, view):
         action = view.action
+        if action == 'recent':
+            return has_permission(request.user, 'dashboard.view') and has_permission(request.user, 'documents.view')
         if action == 'attachments':
             grant = 'files.view' if request.method in SAFE_METHODS else 'files.upload'
         elif action in ('bulk_status', 'update_status'):
@@ -83,6 +85,8 @@ class FormatAccess(BasePermission):
         if view.basename == 'category':
             grant = 'categories.view' if request.method in SAFE_METHODS else 'categories.manage'
             return has_permission(request.user, grant)
+        if view.action == 'favorite' or (view.action == 'list' and request.query_params.get('production') == '1'):
+            return has_permission(request.user, 'formats.view') and has_permission(request.user, 'numbers.generate')
         grant = {
             'stats': 'dashboard.view', 'generate': 'numbers.generate',
             'create': 'formats.create', 'duplicate': 'formats.create',

@@ -87,6 +87,7 @@ export interface FormatCategory {
 }
 
 export interface DocumentFormat {
+  is_favorite?: boolean
   revision?: string
   id: string
   code: string

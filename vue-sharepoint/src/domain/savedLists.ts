@@ -2,7 +2,7 @@ import { validateOptions } from '../engine/validation.ts'
 import { SpError, type Row } from '../sharepoint/store.ts'
 import type { SavedList, User } from '../types/index.ts'
 import { byKey, canonical, decode, encode, fail, hash, lists, normalized, type Session } from './schema.ts'
-import { reserveSavedListRow } from './publication.ts'
+import { reservePrivateRow } from './publication.ts'
 
 function requireEditor(user:User) {
   if (!Number.isSafeInteger(user.id) || user.id<1 ||
@@ -41,7 +41,7 @@ export async function saveList(session:Session,id:string|undefined,input:Partial
   const existing = await byKey(db,'SavedLists',key)
   if (!existing && id!==undefined) return fail('Liste bulunamadı.',404)
   if (!remove) validateOptions(input.options)
-  const row = existing ?? await reserveSavedListRow(session,key)
+  const row = existing ?? await reservePrivateRow(session,'SavedLists',key)
   const previous = readList(row,user.id)
   if (id && !previous) return fail('Liste bulunamadı.',404)
   if (!id && previous) return fail('Bu adla bir listeniz var. Farklı bir ad girin.',409)

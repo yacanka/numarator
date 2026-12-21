@@ -1,7 +1,41 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
+import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
 import { getStatuses } from '../../test-support/fixtures.ts'
+
+test('recent tabs discard stale responses, copy the selected number and retry independently', async context => {
+  const mine = deferred<any>()
+  const copied: string[] = []
+  const calls: string[] = []
+  const result = (number: string) => ({ data: { data: [
+    { id: number, document_number: number, generated_at: '2026-01-02T10:00:00Z' },
+  ] } })
+  const harness = createVueHarness({
+    '@/api/documents': { documentsApi: { async getRecent(scope: string) {
+      calls.push(scope)
+      if (calls.length === 1) return mine.promise
+      if (calls.length === 3) throw new Error('offline')
+      return result(scope === 'mine' ? 'MAN-1' : 'API-2')
+    } } },
+  }, { AbortController, navigator: { clipboard: { writeText: (text: string) => copied.push(text) } } })
+  const view = harness.mount('@/components/document/RecentDocuments.vue')
+  context.after(view.unmount)
+  view.state.scope = 'all'
+  await flushPromises()
+  mine.resolve(result('MAN-1'))
+  await flushPromises()
+  assert.equal(view.find('strong')?.text, 'API-2')
+  await view.state.copy(view.state.rows[0].document_number)
+  assert.deepEqual(copied, ['API-2'])
+  view.state.scope = 'mine'
+  await flushPromises()
+  assert.equal(view.find('strong'), undefined)
+  assert.equal(view.state.failed, true)
+  view.state.retry++
+  await flushPromises()
+  assert.equal(view.find('strong')?.text, 'MAN-1')
+  assert.deepEqual(calls, ['mine', 'all', 'mine', 'mine'])
+})
 
 test('a failed document count does not replace the format count with zero and can be retried', async context => {
   let offline = true

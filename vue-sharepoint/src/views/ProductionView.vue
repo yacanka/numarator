@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NEmpty, NIcon, NInput, NPagination, NSelect, NSkeleton, NText, useMessage } from 'naive-ui'
 import { SearchOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 import { useFormatsStore } from '@/stores/formats'
+import { formatsApi } from '@/api/formats'
 import { batchSize, useFormatPages } from '@/composables/useFormatPages'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import ProductionFormatCard from '@/components/production/ProductionFormatCard.vue'
@@ -21,9 +22,12 @@ const page = ref(1)
 const pageSize = 20
 const failed = ref(false)
 const opening = ref('')
+const saving = ref('')
+const busy = computed(() => !!(opening.value || saving.value))
 const selected = ref<DocumentFormat | null>(null)
 const { items, batch, total, loading, load, search } = useFormatPages(false, () => { failed.value = true })
 const filters = computed(() => ({
+  production: 1 as const,
   status: 'active',
   search: query.value.trim() || undefined,
   category: category.value ?? undefined,
@@ -38,7 +42,7 @@ function changePage(next: number, refresh = false) {
   const target = Math.ceil(next * pageSize / batchSize)
   if (refresh || batch.value !== target) {
     failed.value = false
-    load(filters.value, target)
+    return load(filters.value, target)
   }
 }
 
@@ -56,8 +60,26 @@ watch(filters, () => {
   search(filters.value)
 })
 
+async function toggleFavorite(item: DocumentFormat, button: HTMLButtonElement) {
+  if (busy.value || !auth.can('numbers.generate')) return
+  saving.value = item.id
+  try {
+    const { data } = await formatsApi.setFavorite(item.id, !item.is_favorite)
+    if (disposed) return
+    message.success(data.data.is_favorite ? 'Favorilere eklendi.' : 'Favorilerden çıkarıldı.')
+    // Ordering is global, even when the selected card came from a later batch.
+    await changePage(1, true)
+  } catch {
+    if (!disposed) message.error('Favori kaydedilemedi. Tekrar deneyin.')
+  } finally {
+    saving.value = ''
+    await nextTick()
+    if (button.isConnected) button.focus()
+  }
+}
+
 async function openFormat(id: string) {
-  if (opening.value || !auth.can('numbers.generate')) return
+  if (busy.value || !auth.can('numbers.generate')) return
   opening.value = id
   try {
     const detail = await store.fetchFormat(id)
@@ -91,15 +113,15 @@ function showCatalog() {
           <n-text depth="2">Numara üretmek için bir format seçin.</n-text>
         </div>
         <div class="filters">
-          <n-input v-model:value="query" clearable placeholder="Format adı veya kodu" :disabled="!!opening"
+          <n-input v-model:value="query" clearable placeholder="Format adı veya kodu" :disabled="busy"
             :input-props="{ 'aria-label': 'Format ara' }">
             <template #prefix><n-icon :component="SearchOutline" /></template>
           </n-input>
           <n-select v-if="auth.can('categories.view')" v-model:value="category" clearable
-            :options="categories" :disabled="!!opening" placeholder="Tüm kategoriler" aria-label="Kategori" />
+            :options="categories" :disabled="busy" placeholder="Tüm kategoriler" aria-label="Kategori" />
         </div>
       </header>
-      <section v-if="loading" class="cards" aria-label="Formatlar yükleniyor" aria-busy="true">
+      <section v-if="loading && !saving" class="cards" aria-label="Formatlar yükleniyor" aria-busy="true">
         <n-skeleton v-for="index in 3" :key="index" height="232px" :sharp="false" />
       </section>
       <n-alert v-else-if="failed" role="alert" type="error">
@@ -114,10 +136,11 @@ function showCatalog() {
       <template v-else>
         <section class="cards" aria-label="Aktif formatlar">
           <production-format-card v-for="item in visible" :key="item.id" :format="item"
-            :disabled="!!opening" :loading="opening === item.id" @select="openFormat(item.id)" />
+            :disabled="busy" :loading="opening === item.id" :saving="saving === item.id"
+            @favorite="toggleFavorite(item, $event)" @select="openFormat(item.id)" />
         </section>
         <n-pagination v-if="total > pageSize" :page="page" :page-size="pageSize" :item-count="total"
-          :disabled="!!opening" :simple="narrow" @update:page="changePage" />
+          :disabled="busy" :simple="narrow" @update:page="changePage" />
       </template>
     </template>
   </main>

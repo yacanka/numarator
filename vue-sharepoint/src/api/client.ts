@@ -4,7 +4,8 @@ import { asApiError } from '../domain/errors.ts'
 import { canonical, fail, hash, requireGrant, type Session } from '../domain/schema.ts'
 import { categoryList, detail, formatList, saveCategory, saveFormat, versions } from '../domain/catalog.ts'
 import { documentDetail, issue, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
-import { history, report, statistics } from '../domain/queries.ts'
+import { creators, history, recent, report, statistics } from '../domain/queries.ts'
+import { setFavorite } from '../domain/favorites.ts'
 import { savedLists, saveList } from '../domain/savedLists.ts'
 import { statusList, saveStatus } from '../domain/statuses.ts'
 import { renderNumber, segmentTypes } from '../engine/index.ts'
@@ -31,6 +32,7 @@ async function formats(s:Session,method:string,id:string,action:string,input:any
     return success(segmentTypes)
   }
   if (action==='generate') return success(await generate(s,id,input))
+  if (action==='favorite' && method==='post') return success(await setFavorite(s,id,input.favorite))
   if (action==='versions') return success(await versions(s,id))
   if (action==='duplicate'||action==='activate'||action==='deactivate') return success(await saveFormat(s,action,id))
   if (method==='delete') return success(await saveFormat(s,'delete',id))
@@ -43,6 +45,8 @@ async function documents(s:Session,id:string,action:string,input:any,signal?:Abo
   switch (id) {
     case '': return history(s,input,signal)
     case 'stats': return success((await statistics(s)).documents)
+    case 'recent': return success(await recent(s,input.scope,signal))
+    case 'creators': return success(await creators(s,signal))
     case 'validate': return success(await validateNumber(s,input.number))
     case 'export': return report(s,input,signal??new AbortController().signal)
     case 'bulk-status': return success(await setStatus(s,input.documents,input.status,input.reason))

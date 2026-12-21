@@ -1,7 +1,7 @@
 <!-- src/views/DocumentsView.vue -->
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import {
   NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace, NDatePicker,
   NText, NCheckbox, NModal, NDropdown, useMessage, type DataTableColumns,
@@ -9,6 +9,8 @@ import {
 import { creatorName } from '@/files/creator'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
 import { useFormatPages } from '@/composables/useFormatPages'
+import { formatsApi, type FormatOption } from '@/api/formats'
+import { useDocumentFilters } from '@/composables/useDocumentFilters'
 import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useFormatsStore } from '@/stores/formats'
@@ -16,7 +18,6 @@ import { useAuthStore } from '@/stores/auth'
 import type { GeneratedDocument } from '@/types'
 
 const narrow = useNarrowScreen()
-const route = useRoute()
 const message = useMessage()
 const formatsStore = useFormatsStore()
 const auth = useAuthStore()
@@ -24,9 +25,10 @@ const SEARCH_DEBOUNCE_MS = 300
 
 const documents = ref<GeneratedDocument[]>([])
 const loading = ref(false)
-const searchQuery = ref('')
-const dateFrom = ref<string | null>(null)
-const dateTo = ref<string | null>(null)
+const {
+  searchQuery, statusFilter, formatFilter, categoryFilter, creatorFilter, dateFrom, dateTo,
+  hasFilters, clearFilters, creatorOptions, creatorsLoading, loadCreators,
+} = useDocumentFilters()
 const checking = ref(false)
 const verification = ref('')
 async function verifyExact() {
@@ -42,9 +44,6 @@ async function verifyExact() {
   } catch { message.error('Numara doğrulanamadı.') }
   finally { checking.value = false }
 }
-const statusFilter = ref('all')
-const formatFilter = ref<string | null>(auth.can('formats.view') ? normalizeFormatId(route.query.format_id) : null)
-const categoryFilter = ref<string | null>(null)
 const exportOpen = ref(false)
 const exporting = ref(false)
 const exportScope = ref<'filtered' | 'all' | 'format' | 'category'>('filtered')
@@ -87,9 +86,35 @@ function rowStatusOptions(row: GeneratedDocument) {
 
 const { items: choices, remote, load, batch, loading: choicesLoading, search, openFormatMenu, scrollFormats } =
   useFormatPages(true, () => message.error('Format listesi alınamadı'))
+const selectedFormat = ref<FormatOption | null>(null)
 const formatOptions = computed(() =>
   choices.value.map((format) => ({ label: `${format.code} - ${format.name}`, value: format.id }))
 )
+function formatFallback(value: string) {
+  const item = selectedFormat.value
+  return { value, label: item?.id === value ? item.code + ' - ' + item.name : value }
+}
+
+// A saved selection can be outside the first page of a remotely searched catalog.
+watch([formatFilter, choicesLoading], async ([id, pending], _, onCleanup) => {
+  if (selectedFormat.value?.id !== id) selectedFormat.value = null
+  if (!id || pending || selectedFormat.value) return
+  const current = choices.value.find(f => f.id === id)
+  if (current) {
+    selectedFormat.value = current
+    return
+  }
+  let stale = false
+  onCleanup(() => { stale = true })
+  try {
+    const { data } = await formatsApi.getFormat(id)
+    if (!stale) selectedFormat.value = 'data' in data ? data.data : data
+  } catch (error: any) {
+    if (stale) return
+    if ([403, 404].includes(error.response?.status)) formatFilter.value = null
+    else message.error('Seçilen format alınamadı.')
+  }
+})
 
 const categoryOptions = computed(() =>
   formatsStore.categories.map((category) => ({ label: category.name, value: category.id }))
@@ -107,7 +132,11 @@ const columns: DataTableColumns<GeneratedDocument> = [
 
 onMounted(async () => {
   if (auth.can('categories.view')) {
-    formatsStore.fetchCategories().catch(() => message.error('Format kategorileri alınamadı'))
+    formatsStore.fetchCategories().then(() => {
+      if (categoryFilter.value !== null && !categoryOptions.value.some(o => o.value === categoryFilter.value)) {
+        categoryFilter.value = null
+      }
+    }).catch(() => message.error('Format kategorileri alınamadı'))
   }
   if (auth.can('formats.view')) load()
   await fetchDocuments()
@@ -124,13 +153,13 @@ watch(searchQuery, () => {
   searchDebounceTimer = setTimeout(fetchDocuments, SEARCH_DEBOUNCE_MS)
 })
 
-watch([statusFilter, formatFilter, categoryFilter, dateFrom, dateTo], () => {
+watch([statusFilter, formatFilter, categoryFilter, creatorFilter, dateFrom, dateTo], () => {
   pagination.value.page = 1
   fetchDocuments()
 })
 
-watch(() => route.query.format_id, (formatId) => {
-  formatFilter.value = auth.can('formats.view') ? normalizeFormatId(formatId) : null
+watch(documentStatusOptions, options => {
+  if (options.length && !options.some(o => o.value === statusFilter.value)) statusFilter.value = 'all'
 })
 
 onBeforeUnmount(() => {
@@ -139,10 +168,6 @@ onBeforeUnmount(() => {
   clearSearchDebounce()
   latestFetchId += 1
 })
-
-function normalizeFormatId(formatId: unknown) {
-  return typeof formatId === 'string' ? formatId : null
-}
 
 function clearSearchDebounce() {
   if (searchDebounceTimer === undefined) return
@@ -153,6 +178,7 @@ function clearSearchDebounce() {
 function currentFilters(): DocumentFilters {
   return {
     search: searchQuery.value || undefined,
+    generated_by: creatorFilter.value || undefined,
     format_id: formatFilter.value || undefined,
     category: categoryFilter.value ?? undefined,
     status: statusFilter.value === 'all' ? undefined : statusFilter.value,
@@ -397,6 +423,7 @@ async function submitBulk() {
         <n-select
           v-if="auth.can('formats.view')"
           v-model:value="formatFilter"
+          :fallback-option="formatFallback"
           :options="formatOptions"
           :remote="remote"
           :loading="choicesLoading"
@@ -409,7 +436,11 @@ async function submitBulk() {
           placeholder="Format seçin"
           style="width: 280px"
         />
+        <n-select v-model:value="creatorFilter" :options="creatorOptions" filterable
+          :loading="creatorsLoading" @update:show="loadCreators" aria-label="Oluşturan"
+          placeholder="Oluşturan" style="width: 220px" />
         <div class="actions">
+          <n-button :disabled="!hasFilters || saving" @click="clearFilters">Filtreleri temizle</n-button>
           <n-button :disabled="saving" :loading="loading" @click="fetchDocuments">Yenile</n-button>
           <n-dropdown trigger="click" :options="actions" :disabled="busy || !selected.length" @select="bulkAction">
             <n-button type="primary" :disabled="busy || !selected.length">Toplu İşlemler ({{ selected.length }})</n-button>
@@ -510,7 +541,7 @@ async function submitBulk() {
 </template>
 
 <style scoped>
-.actions { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.actions { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .document-card { overflow-wrap: anywhere; }
 :deep(.number) { font: 700 16px monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
 :deep(.number:hover) { color: #2080f0; }

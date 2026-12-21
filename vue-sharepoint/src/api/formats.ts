@@ -10,6 +10,7 @@ import type {
 } from '@/types'
 
 export interface FormatFilters {
+  production?: 1
   status?: string
   category?: FormatCategory['id']
   search?: string
@@ -25,6 +26,9 @@ export interface GenerateParams {
 }
 
 export const formatsApi = {
+  setFavorite: (id: string, favorite: boolean) =>
+    apiClient.post<ApiResponse<{ is_favorite: boolean }>>(`/formats/${id}/favorite/`, { favorite }),
+
   // Categories
   getCategories: () =>
     apiClient.get<ApiResponse<FormatCategory[]>>('/categories/'),

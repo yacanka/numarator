@@ -25,9 +25,11 @@ from .serializers import (
     AttachmentResponseSerializer,
     AttachmentSerializer,
     AttachmentUploadSerializer,
+    DocumentCreatorsResponseSerializer,
     DocumentDetailResponseSerializer,
     DocumentDetailSerializer,
     GeneratedDocumentSerializer,
+    RecentDocumentsResponseSerializer,
     CancelDocumentSerializer,
     BulkStatusSerializer,
     DocumentStatusSerializer,
@@ -99,6 +101,33 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
             return self.get_paginated_response(serializer.data)
         serializer = self.get_serializer(queryset, many=True)
         return Response({'success': True, 'data': serializer.data})
+
+    @extend_schema(
+        parameters=[OpenApiParameter('scope', str, enum=['mine', 'all'], required=True)],
+        responses=RecentDocumentsResponseSerializer,
+    )
+    @action(detail=False, methods=['get'], filter_backends=[], pagination_class=None)
+    def recent(self, request):
+        """Show the latest five documents overall or issued manually by the current user."""
+        scope = request.query_params.get('scope')
+        queryset = self.get_queryset()
+        if scope == 'mine':
+            queryset = queryset.filter(generated_by=request.user, source_credential__isnull=True)
+        elif scope != 'all':
+            raise ValidationError({'scope': 'Geçerli bir üretim kapsamı seçin.'})
+        documents = queryset.order_by('-generated_at', '-pk')[:5]
+        data = self.get_serializer(documents, many=True).data
+        return Response({'success': True, 'data': data}, headers={'Cache-Control': 'private, no-store'})
+
+    @extend_schema(responses=DocumentCreatorsResponseSerializer)
+    @action(detail=False, methods=['get'], filter_backends=[], pagination_class=None)
+    def creators(self, request):
+        """List only accounts that appear in accessible documents."""
+        creators = self.get_queryset().exclude(generated_by=None).order_by(
+            'generated_by__username', 'generated_by_id',
+        ).values_list('generated_by_id', 'generated_by__username').distinct()
+        data = [{'id': pk, 'username': name} for pk, name in creators]
+        return Response({'success': True, 'data': data}, headers={'Cache-Control': 'private, no-store'})
 
     @extend_schema(responses=DocumentDetailResponseSerializer)
     def retrieve(self, request, *args, **kwargs):

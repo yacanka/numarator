@@ -111,6 +111,18 @@ class DocumentFormat(SoftDeleteModel):
         return self.status == 'active'
 
 
+class FormatFavorite(models.Model):
+    """The generated integer key records favorite order without modifying the format."""
+
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='format_favorites')
+    format = models.ForeignKey(DocumentFormat, on_delete=models.CASCADE, related_name='favorites')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['owner', 'format'], name='one_favorite_per_owner_format'),
+        ]
+
+
 class FormatCategory(models.Model):
     name = models.CharField(max_length=100)
     code = models.SlugField(max_length=50, unique=True)

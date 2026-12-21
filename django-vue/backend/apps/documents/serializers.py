@@ -60,6 +60,21 @@ class GeneratedDocumentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'document_number', 'sequence_value', 'generated_at']
 
 
+class RecentDocumentsResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = GeneratedDocumentSerializer(many=True)
+
+
+class DocumentCreatorSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    username = serializers.CharField()
+
+
+class DocumentCreatorsResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = DocumentCreatorSerializer(many=True)
+
+
 class DocumentDetailSerializer(GeneratedDocumentSerializer):
     category_name = serializers.CharField(source='format.category.name', allow_null=True, read_only=True)
     format_description = serializers.CharField(source='format.description', read_only=True)

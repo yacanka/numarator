@@ -8,7 +8,16 @@ function setup(context: any, file: string, count = 101) {
   const formats = Array.from({ length: count }, (_, index) => format(`format-${index + 1}`, `FORMAT_${index + 1}`))
   const pages: number[] = []
   const apiClient = {
-    async post(url: string) {
+    async post(url: string, data?: { favorite: boolean }) {
+      const target = formats.findIndex(f => url === `/formats/${f.id}/favorite/`)
+      if (target >= 0 && data) {
+        if (target === 1) throw new Error('offline')
+        const [format] = formats.splice(target, 1)
+        Object.assign(format, { is_favorite: data.favorite })
+        if (data.favorite) formats.unshift(format)
+        else formats.push(format)
+        return { data: { data: { is_favorite: data.favorite } } }
+      }
       const row = formats.find(f => url === `/formats/${f.id}/deactivate/`)
       if (!row) throw new Error('Unknown action')
       row.status = 'deprecated'
@@ -20,7 +29,10 @@ function setup(context: any, file: string, count = 101) {
         ? formats.filter(f => f.code.includes(config.params?.search || '') &&
             (!config.params?.status || config.params.status === f.status))
         : []
-      if (url === '/formats/') pages.push(config.params.page)
+      if (url === '/formats/') {
+        if (file.endsWith('ProductionView.vue')) assert.equal(config.params.production, 1)
+        pages.push(config.params.page)
+      }
       const page = config.params?.page || 1
       const pageSize = Math.min(config.params?.page_size || 20, 100)
       if (page > Math.max(1, Math.ceil(source.length / pageSize))) throw { response: { status: 404 } }
@@ -33,7 +45,7 @@ function setup(context: any, file: string, count = 101) {
   }
   const harness = createVueHarness({
     '@/stores/auth': { useAuthStore: () => ({
-      can: (grant: string) => ['formats.view', 'formats.activate', 'formats.delete', 'categories.view'].includes(grant),
+      can: (grant: string) => ['formats.view', 'formats.activate', 'formats.delete', 'categories.view', 'numbers.generate'].includes(grant),
     }) },
     '@/api/client': { apiClient }, './client': { apiClient },
     '@/api/attachments': { attachmentsApi: {} },
@@ -43,6 +55,25 @@ function setup(context: any, file: string, count = 101) {
   context.after(view.unmount)
   return { ...view, formats, pages, messages: harness.messages }
 }
+
+test('favorite on the second batch moves to the front without opening the wizard', async context => {
+  const view = setup(context, '@/views/ProductionView.vue', 101)
+  await flushPromises()
+  await view.state.changePage(6)
+  assert.equal(view.state.visible[0].id, 'format-101')
+  view.find('button')!.props.onClick({ currentTarget: {} })
+  await flushPromises()
+  assert.equal(view.state.selected, null)
+  assert.equal(view.state.page, 1)
+  assert.equal(view.state.visible[0].id, 'format-101')
+  assert.equal(view.find('button')!.props['aria-pressed'], true)
+  await view.state.toggleFavorite(view.state.visible[1], {})
+  assert.equal(view.messages.at(-1)?.[0], 'error')
+  assert.equal(view.state.visible[0].id, 'format-101')
+  await view.state.toggleFavorite(view.state.visible[0], {})
+  assert.equal(view.state.visible[0].id, 'format-1')
+  assert.deepEqual(view.pages, [1, 2, 1, 1])
+})
 
 test('production pages keep the active filter when paging, searching and returning from a format', async context => {
   const view = setup(context, '@/views/ProductionView.vue', 202)

@@ -11,6 +11,7 @@ import {
   TodayOutline, CalendarOutline, GridOutline,
 } from '@vicons/ionicons5'
 import ActivityCalendar from '@/components/ActivityCalendar.vue'
+import RecentDocuments from '@/components/document/RecentDocuments.vue'
 import { useAuthStore } from '@/stores/auth'
 import { canOpenPage } from '@/router/management'
 import { formatsApi } from '@/api/formats'
@@ -128,8 +129,14 @@ onMounted(loadStats)
         </span>
       </n-space>
 
+      </n-spin>
+
+      <recent-documents v-if="auth.user && auth.can('dashboard.view') && auth.can('documents.view')"
+        :key="auth.user.id" />
+
       <!-- Bottom Row -->
-        <n-grid v-if="docStats" :cols="2" :x-gap="16" :y-gap="16" style="margin-top: 16px" responsive="screen" :item-responsive="true">
+      <n-spin :show="loading">
+        <n-grid v-if="docStats" :cols="2" :x-gap="16" :y-gap="16" responsive="screen" :item-responsive="true">
           <n-gi v-if="docStats.activity?.length" span="2" style="min-width: 0">
             <n-card title="Günlük aktivite">
               <activity-calendar :days="docStats.activity" />
