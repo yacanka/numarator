@@ -4,11 +4,25 @@ export const managementTabs = [
   { name: 'Categories', path: '/categories', label: 'Kategoriler', permission: 'categories.view' },
 ] as const
 
-export function visibleTabs(can: (permission: string) => boolean) {
-  return managementTabs.filter(tab => can(tab.permission))
+type Can = (permission: string) => boolean
+
+// Production needs catalog reads for selection and filtering. Keep read-only browsing
+// for viewers, but a producer needs an action on the corresponding management tab.
+export function canOpenPage(can: Can, permission: string) {
+  if (!can(permission)) return false
+  if (!can('numbers.generate')) return true
+  if (permission === 'categories.view') return can('categories.manage')
+  if (permission === 'formats.view') {
+    return ['numbers.bulk_generate', 'formats.create', 'formats.edit', 'formats.delete', 'formats.activate'].some(can)
+  }
+  return true
 }
 
-export function managementLink(can: (permission: string) => boolean, saved: string | null) {
+export function visibleTabs(can: Can) {
+  return managementTabs.filter(tab => canOpenPage(can, tab.permission))
+}
+
+export function managementLink(can: Can, saved: string | null) {
   const tabs = visibleTabs(can)
   return (tabs.find(tab => tab.name === saved) ?? tabs[0])?.path
 }

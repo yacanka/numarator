@@ -1,9 +1,8 @@
 import { groupInfo, marker } from './catalog.ts'
+import { roleName } from './names.ts'
 import type { ListSpec } from './provision.ts'
 import { checkId, type SharePointRest } from './rest.ts'
 import { SpError } from './store.ts'
-
-const roleName = 'NUM_Test_AddEdit'
 
 export async function roles(rest: SharePointRest) {
   const definitions = await rest.all('web/roledefinitions?$select=Id,Name,Description,RoleTypeKind,BasePermissions')
@@ -22,7 +21,7 @@ export async function roles(rest: SharePointRest) {
   const writeLow = low | 2 | 4
   if (writer && (writer.Description !== marker || Number(writer.BasePermissions?.Low) !== writeLow
       || Number(writer.BasePermissions?.High) !== high))
-    throw new SpError('NUM_Test_AddEdit izinleri beklenenden farklı. Mevcut düzey değiştirilmedi.')
+    throw new SpError(roleName + ' izinleri beklenenden farklı. Mevcut düzey değiştirilmedi.')
   return {
     ownerGroup: checkId(owners.Id), admin: checkId(admin?.Id),
     read: checkId(reader?.Id), write: writer && checkId(writer.Id),

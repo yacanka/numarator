@@ -2,7 +2,12 @@
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
+**Canlıya sıfırdan kurulum.** Bu paket `NUM_` önekini kullanır. Örneğin favoriler `NUM_Favorites`, belgeler `NUM_Documents` ve sayaçlar `NUM_Sequences` listesinde tutulur. Test kurulumunun kayıtları, sayaçları, kullanıcı atamaları ve entegrasyonları taşınmaz. Eski listeler silinmez veya yeniden adlandırılmaz.
+
 ## Dağıtımdan önce
+
+- Hedef sitede önceki kurulumdan kalan **Numaratör** bağlantı listesi bulunmamalı. Başka bir kuruluma ait aynı adlı liste varsa işlem yazma yapmadan durur. Bu durumda temiz bir hedef site seçin.
+- Uygulama, Betik Düzenleyicisi kodu ve entegrasyon istemcisi aynı ZIP'ten alınmalıdır. Eski istemciler eski listeleri hedefler.
 
 - Hedef sitede HTTPS, klasik sayfa, Betik Düzenleyicisi ve `SiteAssets` kitaplığının kullanılabildiğini doğrulayın. Güncel bir Edge veya Chrome sürümüyle çalışın. Sayfanın JavaScript modüllerini, CSS dosyalarını ve aynı kaynaktaki Web Worker dosyalarını yükleyebildiğini kontrol edin.
 - Sayfa ve uygulama dosyaları için kullanıcılara okuma izni verin. Bu dosyaları değiştirebilen kişiler kullanıcıların oturumuyla kod çalıştırabileceği için yazma erişimini dağıtım sorumlularıyla sınırlayın.
@@ -50,64 +55,25 @@ Esc yalnızca iç menü ve pencereleri kapatır. Tarayıcının adres çubuğu v
 
 Yeni belge numaralarında **Kullanıcı kodu** alanı da kısa adı kullanır. Daha önce üretilmiş numaralar değişmez. Bu alanı kullanan formatların önizlemesini ve varsa dış sistemlerin numara desenlerini yükseltmeden önce kontrol edin.
 
-## Mevcut kurulumu güncelleme
+## Canlı kurulumun erişim sınırları
 
-### 1.3.0 kurulumunda liste bağlantılarını etkinleştirme
+Kurulum, `NUM_Readers`, `NUM_Operators`, `NUM_Designers`, `NUM_Uploaders`, `NUM_Downloaders` ve `NUM_Admins` gruplarını kullanır. Canlı hesapların rollerini kurulumdan sonra **Kullanıcılar** ekranında atayın. Entegrasyonları yeni sitede yeniden tanımlayın.
 
-1. Yazmaları durdurun, bekleyen işlemleri tamamlayın ve siteyi yedekleyin. Önce deneme sitesinde aynı ZIP içindeki `SiteAssets/Numarator/` dosyalarını ve `Script-Editor.txt` içeriğini birlikte güncelleyin.
-2. Site sahibi hesabıyla `#/system` ekranını açın. **Yeniden denetle** yazma yapmaz. **Numaratör** eksikse `KUR` ile tamamlayın. Aynı adlı yabancı bir liste veya değiştirilmiş bir bağlantı varsa kurulumu durdurup inceleyin.
-3. **Site İçeriği → Numaratör** altında 15 Türkçe bağlantıyı doğrulayın. Bağlantı listesi site sahiplerine tam denetim, `NUM_Test_Admins` grubuna okuma izni verir. Kurulum hesabının bu listeye geçici doğrudan izni kaldırılır. Kurulumu site sahipleri grubundaki veya site koleksiyonu yöneticisi olan bir hesapla yapın.
-4. Teknik listeler yerinde kalır ve bağlantılar doğrulandığında gizlenir. Görünürlük değişikliği kesilirse aynı hesapla tekrar denetleyip `KUR` ile sürdürün. Önceki uygulama dosyalarını yüklemek görünürlük değişikliğini geri almaz. Geri dönüşte site sahibi, listelerin önceki görünürlük ayarlarını yedekteki değerlerle karşılaştırmalıdır.
-5. Normal kullanıcıyla bağlantı listesinin ve **Sistem ve kurtarma** menüsünün görünmediğini sınayın. Ataması olmayan bir hesap ana sayfada uyarı görmelidir. Yöneticiler dışındaki kullanıcıları doğrudan `#/system` adresine yönlendirmeyin.
+`NUM_Profiles` listesine erişimi olan kullanıcılar profillerdeki ad, soyad ve e-posta bilgilerini okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. `NUM_SavedLists` ve `NUM_Favorites` listelerinde normal kullanıcıların erişimi kendi öğeleriyle sınırlıdır.
 
-### Önceki kurulumlar
-
-**1.2.0 veya 1.2.1 kurulumu yarıda kaldıysa** mevcut listeleri, grupları ve kayıtları koruyun. Sayfayı, uygulama dosyalarını, verileri ve izinleri yedekleyin. Yazmaları durdurun. Aynı sitede `SiteAssets/Numarator/` içeriğini ve mevcut Betik Düzenleyicisi içindeki kodu aynı ZIP'ten güncelleyin. İlk kurulum hesabıyla sayfayı `#/system` adresinde yenileyin. **Yeniden denetle** sonrasında yalnızca **Eksik** öğeler varsa **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. **Hazır** görünüyorsa yeniden kurulum gerekmez. **Uyarı** varsa önce ilgili satırı inceleyin.
-
-**Profil erişimi.** KUR işlemi eski `NUM_Test_Profiles` listesinde yalnızca `ReadSecurity` değerini 2'den 1'e geçirir. Listeye erişimi olan kullanıcılar tüm profillerdeki ad, soyad ve e-posta bilgilerini okuyabilir. `WriteSecurity` değeri 2 kalır. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kurulum ayarı yeniden okuyup doğrular, eksik sütunları ve ilişkileri ekler ve eksik grup izinlerini tamamlar. Kayıt içeren listede zorunlu sütun veya izin eksikse işlem durur.
-
-**HTTP 200 ve uyarı.** Kurulum durduğunda uygulama durumu yeniden okur. Bir GET isteğinin 200 dönmesi eksik sütun veya izin bulunmasıyla uyumludur. Denetim sonucunun ilk satırındaki işlem adını ve ilgili POST yanıtını kontrol edin. Yazma sonucu belirsizse tekrar KUR çalıştırmadan önce **Yeniden denetle** ile durumu doğrulayın. Liste veya grupları silmeyin.
-
-### SavedLists.NumKey adımında yarım kalan kurulum
-
-**Listeleri ve grupları silmeyin.** `NUM_Test_SavedLists.NumKey` sütunu oluşturulurken
-HTTP 500 aldıysanız aşağıdaki adımları aynı sitede uygulayın. **Yeniden denetle**
-sonrasında yalnızca eksikler varsa **KUR** mevcut listeleri kullanarak eksik
-sütunları, izinleri ve yönetici bağlantılarını tamamlar. Kişisel listelerin
-okuma ve düzenleme sınırlarını değiştirmeyin. Yeni `NumKey` sütunu zorunlu ve
-dizinlidir. Önceden oluşturulmuş benzersiz dizin korunur. Kayıt içeren bir
-listede zorunlu sütun veya izin eksikse kurulumu durdurup uyarıyı inceleyin.
-
-### Şema 2, 3 veya 4'ten şema 5'e geçiş
-
-Eski uygulama ve entegrasyon istemcileri şema 5'te çalışmaz. Şema 3 veya
-4'ten yükseltmede yeni liste veya sütun gerekmez. Önceden
-numara üretilen formatlar ortak sayacı kullanmaya devam eder.
-
-1. Entegrasyonların yazmalarını durdurun. Önceki sürümde bekleyen işlemleri tamamlayın, eski sekmeleri kapatın. Listeleri, izinleri ve uygulama dosyalarını birlikte yedekleyin.
-2. Uygulamayı, istemci modülünü ve klasik sayfa betiğini aynı ZIP'ten güncelleyin. İlk kurulum hesabıyla `#/system` adresine girin ve **Yeniden denetle** seçeneğini kullanın.
-3. **KUR** yazarak kurulumu tamamlayın. Şema 2'den geçiyorsanız `NUM_Test_SavedLists` ve `NUM_Test_DocumentStatuses` listeleri ve dört sistem durumu oluşturulur. Kişisel listelerde okuma ve yazma yalnızca kendi öğelerine ayarlanır. Başarısız denetim varsa önce sebebini giderin. Kesintide aynı hesapla devam edin.
-4. **İlişkileri denetle** çalıştırın. İki ayrı kullanıcıyla kişisel listelerin ayrılığını, eski belge durumlarını ve Excel raporunu doğrulayın. Eski istemcileri çalıştırmayın. Geri dönüş gerekiyorsa listeleri ve uygulamayı aynı yedekten geri yükleyin.
-
-### 1.0.x sürümünden şema yükseltmesi
-
-1. **1.0.x sürümünden geçerken** önce mevcut uygulamada bekleyen üretim ve rol eşitleme işlemlerini tamamlayın. Listeleri, izinleri, eski betiği ve uygulama klasörünü yedekleyin. Yükseltmeyi önce test kopyasında deneyin. Büyük listelerde indeks veya Lookup eklenmesi çiftlik eşiklerine takılırsa SharePoint yöneticisiyle bakım zamanı planlayın.
-2. Eski sekmeleri kapatın ve entegrasyonlar dahil bütün yazmaları durdurun. Yeni dosyaları doğrudan `SiteAssets/Numarator/` içine yükleyin. Aynı ZIP'in `ScriptEditor.html` içeriğini kullanın. İstemci adresi `SiteAssets/Numarator/client/numarator.js` olmalıdır.
-3. İlk kurulumu yapan hesapla `#/system` adresine girin. **KUR** eksik sütunları ve rol kayıtlarını oluşturur, bağlantıları eski verilerden doldurur ve kayıtları yeniden doğrular. Liste öğelerinin başlıkları okunabilir adlara dönüşür. Yükseltme sırasında SharePoint değişiklik tarihi ve düzenleyen kişi alanlarını güncelleyebilir. Eski kayıtlar silinmez. Büyük arşivlerde pencereyi açık tutun.
-4. Bağlantı kesilirse aynı hesapla denetimi yenileyip **KUR** ile devam edin. Tutarsız UUID, yanlış hedef, bekleyen işlem veya yetki hatasında yazmaları açmayın. Bildirilen kaydı ve yedeği inceleyin. Geçiş kısmen tamamlanmış olabilir.
-5. **İlişkileri denetle** ve **TEST** sonuçlarını kontrol edin. Eski bir belgenin ekini, kullanıcı rollerini ve son sıra değerini kontrol ettikten sonra yeni sürümle erişimi açın. Eski istemciler yeni sütunları güncellemez. Şema yükseltmesinden sonra yalnızca betiği geri almak güvenli bir geri dönüş sağlamaz.
+**Site İçeriği → Numaratör** altında 18 Türkçe bağlantı yer alır. Bağlantı listesinde site sahiplerinin tam denetim, `NUM_Admins` grubunun okuma izni vardır. Yetkili bir site sahibi veya site koleksiyonu yöneticisiyle kurulum yapın. Kurulum yarıda kalırsa aynı hesapla **Yeniden denetle** seçeneğini kullanın. Yalnızca eksikler varsa **KUR** ile devam edin.
 
 ## İlk kurulum ve kabul
 
-1. Site yöneticisi hesabıyla **Yeniden denetle** seçeneğini kullanın. Denetim sonuçlarını inceleyin. İlk kurulumda eksik `NUM_Test_` listeleri, grupları ve izin düzeyi görülebilir. İşaretleri veya izinleri uyuşmayan mevcut nesneler varsa çakışmayı yöneticiyle inceleyin.
-2. Kurulum için **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. Bu işlem eksik liste, alan, dizin, grup, izin düzeyi ve başlangıç kayıtlarını oluşturur. Site İçeriği’nde **Numaratör** bağlantı listesini doğrular ve 15 teknik listeyi gizler. Yeni listelerin izin devralması kesilir. Teknik listelerde kurulum hesabı ve site sahipleri tam denetimi korur. Bağlantı listesinde kurulum hesabının geçici izni kaldırılır. `NUM_Test_AddEdit` ekleme ve düzenleme izni verir, silme izni vermez.
+1. Site yöneticisi hesabıyla **Yeniden denetle** seçeneğini kullanın. Denetim sonuçlarını inceleyin. İlk kurulumda eksik `NUM_` listeleri, grupları ve izin düzeyi görülebilir. İşaretleri veya izinleri uyuşmayan mevcut nesneler varsa çakışmayı yöneticiyle inceleyin.
+2. Kurulum için **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. Bu işlem eksik liste, alan, dizin, grup, izin düzeyi ve başlangıç kayıtlarını oluşturur. Site İçeriği’nde **Numaratör** bağlantı listesini doğrular ve 18 teknik listeyi gizler. Yeni listelerin izin devralması kesilir. Teknik listelerde kurulum hesabı ve site sahipleri tam denetimi korur. Bağlantı listesinde kurulum hesabının geçici izni kaldırılır. `NUM_AddEdit` ekleme ve düzenleme izni verir, silme izni vermez.
 3. **Hazır** durumunu doğrulayın. Kurulum kesildiyse aynı hesapla yeniden denetleyin. Gerekirse **Başlangıç kayıtlarını tamamla** seçeneğini kullanın. Beklenmeyen yetkileri veya dolu listelerin yapısını otomatik olarak değiştirmeye çalışmayın.
-4. Kabul sınaması için **TEST** yazıp **Sınamayı başlat** seçeneğini kullanın. Bu işlem `NUM_Test_Settings` ve `NUM_Test_Attachments` listelerine kalıcı deneme kayıtları ve küçük bir metin dosyası ekler. Belge numarası üretmeden ETag çakışmasını, anahtar benzersizliğini ve yüklenen dosyanın içeriğini sınar. JSON raporunu indirip sürüm kaydına ekleyin.
+4. Kabul sınaması için **TEST** yazıp **Sınamayı başlat** seçeneğini kullanın. Bu işlem `NUM_Settings` ve `NUM_Attachments` listelerine kalıcı deneme kayıtları ve küçük bir metin dosyası ekler. Belge numarası üretmeden ETag çakışmasını, anahtar benzersizliğini ve yüklenen dosyanın içeriğini sınar. JSON raporunu indirip sürüm kaydına ekleyin.
 5. **Uygulamaya dön** seçeneğini kullanın. **Kullanıcılar** ekranında deneme hesaplarına gerekli rolleri atayın. İzleyici ve operatör hesaplarıyla ayrı oturumlarda sayfaya erişimi, belge işlemlerini ve ek izinlerini sınayın. Deneme sitesinde iki eşzamanlı oturumla numara üretimini, ardından Excel indirmeyi kontrol edin.
 
 ## Numaratör listelerinin görevleri
 
-**Site İçeriği → Numaratör** yöneticiler için bağlantı listesidir. Aşağıdaki 15 teknik listenin her birine `NUM_Test_` öneki eklenir. Örneğin belgeler `NUM_Test_Documents` listesinde tutulur.
+**Site İçeriği → Numaratör** yöneticiler için bağlantı listesidir. Aşağıdaki 18 teknik listenin her birine `NUM_` öneki eklenir. Örneğin belgeler `NUM_Documents` listesinde tutulur.
 
 | Liste | Görevi |
 | --- | --- |
@@ -126,6 +92,11 @@ numara üretilen formatlar ortak sayacı kullanmaya devam eder.
 | Profiles | Kullanıcıların ad, soyad ve e-posta bilgilerini saklar. |
 | DocumentStatuses | Sistem ve kullanıcı tanımlı belge durumlarının adını, rengini ve sırasını tutar. |
 | SavedLists | Format alanlarında yeniden kullanılabilen kişisel seçim listelerini saklar. |
+| Favorites | Her kullanıcının yıldızladığı formatların kimliklerini sıralı olarak saklar. |
+| Announcements | Adminlerin duyuru metinlerini, yayın tarihlerini, hedef kitleyi ve gösterim sıklığını saklar. |
+| AnnouncementReads | Duyuru onaylarını hesap bazında saklar. Normal kullanıcı yalnızca kendi kaydını okur ve düzenler. |
+
+Şema 8 için site sahibi **Sistem ve kurtarma** ekranında kurulumu denetlemeli ve eksik listeleri oluşturmalıdır. Hedefleme uygulamanın giriş penceresi için geçerlidir. `NUM_Announcements` listesine doğrudan okuma izni olanlar tüm duyuruları görebileceği için özel veya gizli içerik yayımlamayın.
 
 ### Tek belge üretiminde istekler
 
@@ -145,6 +116,8 @@ Yerel REST testinde oturum ve liste bilgileri hazırken, daha önce kullanılmı
 | Ek yükleme kesildi | Önce ek listesini yenileyin. Kayıt görünmüyorsa aynı hesapla aynı belgeye aynı dosyayı seçin. İstemci, bekleyen kaydın adını ve SHA-256 özetini doğrulayarak tamamlamayı dener. |
 
 ## Önceki sürüme dönüş
+
+Test sürümünün dosyaları canlı listelere bağlanmaz. Aşağıdaki adımlar yalnızca aynı liste adlarını ve uyumlu şemayı kullanan canlı sürümler içindir.
 
 1. Yeni yazma işlemlerini durdurun ve açık sekmeleri kapatmadan önce bekleyen işlemleri denetleyin. Etkin işlemler tamamlanana kadar sürüm değiştirmeyin.
 2. Önceki uygulama sürümünün mevcut liste şeması ve verilerle uyumlu olduğunu doğrulayın. Uyumluluk bilinmiyorsa erişimi sınırlı tutup bir yedek üzerinde sınayın.

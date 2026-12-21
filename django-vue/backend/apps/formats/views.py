@@ -5,9 +5,10 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status
 from apps.core.catalog import CatalogConflict, CatalogViewSet
-from apps.core.permissions import FormatAccess, SavedListAccess
 from apps.core.maintenance import ApplicationAvailable
+from apps.core.permissions import FormatAccess, SavedListAccess, has_permission
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from django.db.models import Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
@@ -169,6 +170,8 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
         serializer = GenerateDocumentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         count = serializer.validated_data['count']
+        if count > 1 and not has_permission(request.user, 'numbers.bulk_generate'):
+            raise PermissionDenied('Toplu numara üretme yetkiniz yok.')
 
         try:
             with self.locked_instance() as fmt:

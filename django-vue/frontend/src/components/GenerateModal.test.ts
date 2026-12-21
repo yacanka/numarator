@@ -29,8 +29,24 @@ test('required context must be entered before issuing a document', async context
   assert.equal(view.emitted.length, 1)
 })
 
+test('a single-number grant hides the quantity and rejects a stale batch', async context => {
+  const view = setup(context)
+  assert.equal(view.find('NInputNumber'), undefined)
+  view.state.count = 2
+  await view.state.generate()
+  assert.equal(view.emitted.length, 0)
+  view.state.count = 1
+  await view.state.generate()
+  assert.equal(view.emitted.length, 1)
+  view.props.canGenerateBulk = true
+  await flushPromises()
+  assert.equal(view.find('NInputNumber')!.props.max, 100)
+})
+
 test('modal close event clears generated numbers and context before another format opens', async context => {
   const view = setup(context)
+  view.props.canGenerateBulk = true
+  await flushPromises()
   view.state.contextData = { department: 'FIN' }
   view.state.count = 3
   await view.state.generate()

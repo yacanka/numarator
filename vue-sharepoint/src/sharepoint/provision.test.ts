@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SharePointClient } from './client.ts'
-import { marker } from './catalog.ts'
+import { checkName, marker } from './catalog.ts'
 import { audit, provision, type ListSpec } from './provision.ts'
 import { schema as appSchema, directory } from '../domain/schema.ts'
 
 const schema: ListSpec[] = [{
-  title: 'NUM_Test_Formats', fields: [
+  title: 'NUM_Formats', fields: [
     { name: 'NumKey', type: 'Text', required: true, unique: true },
     { name: 'NumData', type: 'Note' },
-  ], read: ['NUM_Test_Readers'], write: ['NUM_Test_Users'],
+  ], read: ['NUM_Readers'], write: ['NUM_Users'],
 }]
 const web = 'https://team.invalid'
 const id = '01234567-89ab-cdef-0123-456789abcdef'
 const categoryId = 'ab234567-89ab-cdef-0123-456789abcdef'
-const categories = 'NUM_Test_Categories'
+const categories = 'NUM_Categories'
 type Entity = Record<string, any>
 const emptyTable = () => ({ list: undefined as Entity | undefined, fields: [] as Entity[], assignments: new Map<number,number>() })
 
@@ -52,7 +52,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     if (!write && (path === 'web/sitegroups' || path === 'web/lists')) {
       if (discoveryFailure) return new Response(null, { status: discoveryFailure })
       const filter = new URL(String(url)).searchParams.get('$filter')
-      const title = filter?.match(/^Title eq '(NUM_Test_\w+|Numaratör)'$/)?.[1]
+      const title = filter?.match(/^Title eq '(NUM_\w+|Numaratör)'$/)?.[1]
       if (!title) return new Response(null, { status: 400 })
       const rows = path === 'web/sitegroups' ? state.groups : [state.list, state.target.list, state.extra.get(title)?.list]
       return collection(rows.filter(row => row?.Title === title))
@@ -135,9 +135,9 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
       if (state.ignoreField) return send({})
       if (state.malformedField) return new Response('<html>private</html>')
       const xml: string = body.parameters.SchemaXml
-      if (table.list?.Title === 'NUM_Test_SavedLists' && table.list.ReadSecurity === 2 && xml.includes('EnforceUniqueValues="TRUE"'))
+      if (table.list?.Title === 'NUM_SavedLists' && table.list.ReadSecurity === 2 && xml.includes('EnforceUniqueValues="TRUE"'))
         return new Response(null, { status: 500 })
-      if (state.failProfileKey && table.list?.Title === 'NUM_Test_Profiles' && xml.includes('Name="NumKey"'))
+      if (state.failProfileKey && table.list?.Title === 'NUM_Profiles' && xml.includes('Name="NumKey"'))
         return new Response(null, { status: 500 })
       state.xml.push(xml)
       table.fields.push({
@@ -173,7 +173,7 @@ test('collection errors never authorize creating missing objects', async () => {
   for (const status of [400,403,404,500]) {
     const { client, state } = site(404,status)
     const checks = await audit(client, schema)
-    assert.deepEqual(checks.filter(check => check.missing).map(check => check.name), ['NUM_Test_AddEdit'])
+    assert.deepEqual(checks.filter(check => check.missing).map(check => check.name), ['NUM_AddEdit'])
     assert.equal(checks.filter(check => !check.ok && check.message.includes('HTTP ' + status)).length, 3)
     await assert.rejects(provision(client, schema, 'KUR'), { status })
     await assert.rejects(provision(client, [{ ...schema[0], read: [], write: [] }], 'KUR'), { status })
@@ -195,7 +195,7 @@ test('audit is read-only and installation requires valid scope, owner, confirmat
   const { client, state } = site()
   assert.ok((await audit(client, schema)).some(check => !check.ok))
   await assert.rejects(provision(client, schema, 'kur'), /KUR/)
-  await assert.rejects(provision(client, [{ ...schema[0], title: 'Existing' }], 'KUR'), /NUM_Test_/)
+  await assert.rejects(provision(client, [{ ...schema[0], title: 'Existing' }], 'KUR'), /NUM_/)
   state.owner = false
   await assert.rejects(provision(client, schema, 'KUR'), { status: 403 })
   state.owner = true
@@ -230,18 +230,18 @@ test('denied custom permissions do not fall back to a broader role', async () =>
 })
 
 const profilePath = `web/lists(guid'${id}')`
-const profiles = [{ ...schema[0], title: 'NUM_Test_Profiles' }]
+const profiles = [{ ...schema[0], title: 'NUM_Profiles' }]
 
 test('resume all 13 legacy lists from a failure at Profiles.NumKey without recreating installed objects', async () => {
   const { client, state } = site()
-  const legacy = appSchema.filter(s => !['NUM_Test_SavedLists', 'NUM_Test_DocumentStatuses'].includes(s.title))
+  const legacy = appSchema.slice(0,13)
   assert.equal(legacy.length, 13)
   for (const spec of legacy) {
-    if (![categories, 'NUM_Test_Profiles'].includes(spec.title)) state.extra.set(spec.title, emptyTable())
+    if (![categories, 'NUM_Profiles'].includes(spec.title)) state.extra.set(spec.title, emptyTable())
   }
   state.failProfileKey = true
   const interrupted = await provision(client, legacy, 'KUR')
-  assert.match(interrupted[0].message, /NUM_Test_Profiles.NumKey.*HTTP 500/)
+  assert.match(interrupted[0].message, /NUM_Profiles.NumKey.*HTTP 500/)
   assert.equal(interrupted.filter(c => !c.ok).length, 14)
   assert.equal(state.groups.length, 6)
   assert.equal(state.fields.length, 0)
@@ -261,10 +261,10 @@ test('resume all 13 legacy lists from a failure at Profiles.NumKey without recre
   assert.deepEqual(state.writes, [])
 })
 
-for (const title of ['NUM_Test_Profiles','NUM_Test_SavedLists']) {
+for (const title of ['NUM_Profiles','NUM_SavedLists','NUM_Favorites','NUM_AnnouncementReads']) {
   test(title+' applies the expected read scope and limits edits to the author', async () => {
     const { client, state } = site()
-    const ownItems = title === 'NUM_Test_SavedLists'
+    const ownItems = title !== 'NUM_Profiles'
     const privateList = appSchema.filter(spec => spec.title === title)
     assert.ok((await provision(client, privateList, 'KUR')).every(check => check.ok))
     assert.equal(state.list!.ReadSecurity, ownItems ? 2 : 1)
@@ -283,7 +283,7 @@ test('resume legacy profiles after field failure, verify before continuing, then
   const { client, state } = site()
   state.failField = true
   const failed = await provision(client, profiles, 'KUR')
-  assert.match(failed[0].message, /NUM_Test_Profiles.NumKey.*HTTP 503/)
+  assert.match(failed[0].message, /NUM_Profiles.NumKey.*HTTP 503/)
   state.failField = false
   state.list!.ReadSecurity = 2
   state.writes = []
@@ -291,7 +291,7 @@ test('resume legacy profiles after field failure, verify before continuing, then
   assert.deepEqual(state.writes, [])
   state.ignoreMerge = true
   const stopped = await provision(client, profiles, 'KUR')
-  assert.match(stopped[0].message, /NUM_Test_Profiles.*doğrulanamadı/)
+  assert.match(stopped[0].message, /NUM_Profiles.*doğrulanamadı/)
   assert.deepEqual(state.writes, [profilePath])
   state.ignoreMerge = false
   state.writes = []
@@ -328,7 +328,7 @@ test('HTTP 200 with unverified or malformed field result stops before granting a
     state.malformedField = malformed
     state.ignoreField = !malformed
     const checks = await provision(client, profiles, 'KUR')
-    assert.match(checks[0].message, /NUM_Test_Profiles.*NumKey/)
+    assert.match(checks[0].message, /NUM_Profiles.*NumKey/)
     if (malformed) assert.match(checks[0].message, /HTTP 200.*belirsiz/)
     assert.doesNotMatch(checks[0].message, /private/)
     assert.equal(state.assignments.size, 2)
@@ -352,7 +352,7 @@ test('an interrupted empty installation can resume, inherited permissions on pop
 
 test('group changes are idempotent, owner-only and confined to managed groups', async () => {
   const { client, state } = site()
-  const group = 'NUM_Test_Readers'
+  const group = 'NUM_Readers'
   state.groups = [{ Id: 4, Title: group, Description: marker, AllowMembersEditMembership: false, AutoAcceptRequestToJoinLeave: false }]
   await client.changeGroup(group, 'sample', true)
   await client.changeGroup(group, 'sample', true)
@@ -442,7 +442,7 @@ test('missing grants, required fields, changed installer and inherited permissio
 
 test('invalid physical targets and unsafe or missing display fields fail before any writes', async () => {
   const { client, state } = site()
-  for (const change of [{ target: undefined }, { target: 'Other' }, { target: 'NUM_Test_Missing' },
+  for (const change of [{ target: undefined }, { target: 'Other' }, { target: 'NUM_Missing' },
     { display: 'Missing' }, { display: 'NumData' }, { display: 'Title" Mult="TRUE' }]) {
     const spec = structuredClone(relations)
     Object.assign(spec[0].fields[2], change)
@@ -454,30 +454,82 @@ test('invalid physical targets and unsafe or missing display fields fail before 
 function fullSite() {
   const {client,state} = site()
   for (const spec of appSchema) {
-    if (![categories,'NUM_Test_Profiles'].includes(spec.title)) state.extra.set(spec.title, emptyTable())
+    if (![categories,'NUM_Profiles'].includes(spec.title)) state.extra.set(spec.title, emptyTable())
   }
   const links = emptyTable()
   state.extra.set('Numaratör', links)
   return {client,state,links}
 }
 
+test('fresh production installation uses one namespace for all lists, links, groups and permissions', async () => {
+  const expected = [
+    'NUM_Categories','NUM_Formats','NUM_FormatVersions','NUM_Sequences','NUM_Documents','NUM_Operations',
+    'NUM_Attachments','NUM_Roles','NUM_Users','NUM_Integrations','NUM_AuditLogs','NUM_Settings',
+    'NUM_Profiles','NUM_DocumentStatuses','NUM_SavedLists','NUM_Favorites',
+    'NUM_Announcements','NUM_AnnouncementReads',
+  ]
+  assert.deepEqual(appSchema.map(spec => spec.title), expected)
+  assert.equal(marker, 'Numarator / NUM_ / v1')
+  assert.throws(() => checkName('NUM_Test_Documents'))
+  assert.throws(() => checkName('NUM_TEST_Operators'))
+  const { client, state } = fullSite()
+  const checks = await provision(client, appSchema, 'KUR', directory)
+  assert.ok(checks.every(check => check.ok), JSON.stringify(checks.filter(check => !check.ok)))
+  assert.deepEqual(state.links.map(row => row.NumKey), expected)
+  assert.deepEqual(state.groups.map(group => group.Title).sort(), [
+    'NUM_Admins','NUM_Designers','NUM_Downloaders','NUM_Operators','NUM_Readers','NUM_Uploaders',
+  ])
+  assert.equal(state.levels.at(-1)?.Name, 'NUM_AddEdit')
+  state.writes = []
+  assert.ok((await provision(client, appSchema, 'KUR', directory)).every(check => check.ok))
+  assert.deepEqual(state.writes, [])
+})
+
+for (const [version,count] of [[6,15],[7,16]]) test('v'+version+' upgrade adds only new lists and directory links',async()=>{
+  const {client,state} = fullSite()
+  const previous = appSchema.slice(0,count)
+  const oldDirectory = {...directory,labels:new Map([...directory.labels].slice(0,count))}
+  assert.ok((await provision(client,previous,'KUR',oldDirectory)).every(c=>c.ok))
+  const documents = state.extra.get('NUM_Documents')!
+  documents.list!.ItemCount = 123
+  const original = structuredClone(documents)
+  const links = structuredClone(state.links)
+  assert.equal(links.length,count)
+  state.writes = []
+  const result = await provision(client,appSchema,'KUR',directory)
+  assert.ok(result.every(c=>c.ok),JSON.stringify(result.filter(c=>!c.ok)))
+  assert.deepEqual(documents,original)
+  assert.deepEqual(state.links.slice(0,count),links)
+  assert.equal(state.links.length,18)
+  assert.equal(state.links[15].NumKey,'NUM_Favorites')
+  assert.deepEqual(state.links.slice(16).map(link=>link.NumKey),['NUM_Announcements','NUM_AnnouncementReads'])
+  assert.equal(state.writes.filter(path=>path==='web/lists').length,18-count)
+  const favorites = state.extra.get('NUM_Favorites')!.list!
+  assert.ok(favorites.Hidden && favorites.ReadSecurity===2 && favorites.WriteSecurity===2)
+  const reads = state.extra.get('NUM_AnnouncementReads')!.list!
+  assert.ok(reads.Hidden && reads.ReadSecurity===2 && reads.WriteSecurity===2)
+  state.writes = []
+  assert.ok((await provision(client,appSchema,'KUR',directory)).every(c=>c.ok))
+  assert.deepEqual(state.writes,[])
+})
+
 test('KUR resumes from SavedLists.NumKey HTTP 500 with the original lists, grants and private access', async () => {
   const {client,state} = fullSite()
-  const previous = structuredClone(appSchema)
-  const saved = state.extra.get('NUM_Test_SavedLists')!
-  const legacy = previous.filter(s=>!['NUM_Test_SavedLists','NUM_Test_DocumentStatuses'].includes(s.title))
+  const previous = structuredClone(appSchema.slice(0,15))
+  const saved = state.extra.get('NUM_SavedLists')!
+  const legacy = previous.filter(s=>!['NUM_SavedLists','NUM_DocumentStatuses'].includes(s.title))
   assert.ok((await provision(client,legacy,'KUR')).every(c=>c.ok))
-  state.extra.get('NUM_Test_Documents')!.list!.ItemCount = 23
-  previous.find(s=>s.title==='NUM_Test_SavedLists')!.fields[0].unique = true
+  state.extra.get('NUM_Documents')!.list!.ItemCount = 23
+  previous.find(s=>s.title==='NUM_SavedLists')!.fields[0].unique = true
   const failed = await provision(client,previous,'KUR',directory)
-  assert.match(failed[0].message,/NUM_Test_SavedLists.NumKey.*HTTP 500/)
-  assert.deepEqual(failed.filter(c=>c.missing).map(c=>c.name),['NUM_Test_DocumentStatuses','NUM_Test_SavedLists','Numaratör'])
+  assert.match(failed[0].message,/NUM_SavedLists.NumKey.*HTTP 500/)
+  assert.deepEqual(failed.filter(c=>c.missing).map(c=>c.name),['NUM_DocumentStatuses','NUM_SavedLists','Numaratör'])
   assert.equal(saved.fields.length,0)
   const tables = [state,state.target,...legacy.flatMap(s=>state.extra.get(s.title)??[])]
   const snapshot = () => tables.map(t=>[t.list!.Id,t.list!.ItemCount,[...t.assignments],t.fields])
   const before = structuredClone(snapshot())
   const savedId = saved.list!.Id
-  const statuses = state.extra.get('NUM_Test_DocumentStatuses')!
+  const statuses = state.extra.get('NUM_DocumentStatuses')!
   const statusId = statuses.list!.Id
   state.writes = []
   const resumed = await provision(client,appSchema,'KUR',directory)
@@ -485,13 +537,13 @@ test('KUR resumes from SavedLists.NumKey HTTP 500 with the original lists, grant
   assert.deepEqual(snapshot(),before)
   assert.equal(saved.list!.Id,savedId)
   assert.equal(statuses.list!.Id,statusId)
-  assert.equal(state.writes.filter(p=>p==='web/lists').length,1) // Only the links directory.
+  assert.equal(state.writes.filter(p=>p==='web/lists').length,4) // Favorites, announcements, reads and the directory.
   assert.equal(saved.list!.ReadSecurity,2)
   assert.equal(saved.list!.WriteSecurity,2)
   assert.deepEqual(saved.fields.map(f=>f.InternalName),['NumKey','NumData'])
   assert.ok(saved.fields[0].Required && saved.fields[0].Indexed && !saved.fields[0].EnforceUniqueValues)
   assert.ok(statuses.fields[0].EnforceUniqueValues)
-  assert.equal(state.links.length,15)
+  assert.equal(state.links.length,18)
   state.writes = []
   assert.ok((await provision(client,appSchema,'KUR',directory)).every(c=>c.ok))
   assert.deepEqual(state.writes,[])
@@ -500,16 +552,16 @@ test('KUR resumes from SavedLists.NumKey HTTP 500 with the original lists, grant
 test('KUR accepts an existing unique private key but still requires its index and other unique keys',async()=>{
   const {client,state} = fullSite()
   assert.ok((await provision(client,appSchema,'KUR')).every(c=>c.ok))
-  const saved = state.extra.get('NUM_Test_SavedLists')!
+  const saved = state.extra.get('NUM_SavedLists')!
   saved.list!.ItemCount = 3
   saved.fields[0].EnforceUniqueValues = true
   state.writes = []
   assert.ok((await provision(client,appSchema,'KUR')).every(c=>c.ok))
   assert.deepEqual(state.writes,[])
   saved.fields[0].Indexed = false
-  state.extra.get('NUM_Test_Documents')!.fields[0].EnforceUniqueValues = false
+  state.extra.get('NUM_Documents')!.fields[0].EnforceUniqueValues = false
   const invalid = await audit(client,appSchema)
-  assert.deepEqual(invalid.filter(c=>!c.ok && !c.missing).map(c=>c.name),['NUM_Test_Documents','NUM_Test_SavedLists'])
+  assert.deepEqual(invalid.filter(c=>!c.ok && !c.missing).map(c=>c.name),['NUM_Documents','NUM_SavedLists'])
 })
 
 test('KUR verifies the administrator directory before hiding lists and resumes without duplicate links', async () => {
@@ -520,7 +572,7 @@ test('KUR verifies the administrator directory before hiding lists and resumes w
   const failed = await provision(client,appSchema,'KUR',directory)
   assert.match(failed[0].message,/503/)
   const data = [state, state.target, ...[...state.extra.values()].filter(t=>t!==links)]
-  assert.equal(data.length,15)
+  assert.equal(data.length,18)
   assert.ok(data.every(t=>t.list?.Hidden === false))
   assert.equal(state.links.length,3)
   assert.equal(links.list?.Hidden,true)
@@ -536,14 +588,27 @@ test('KUR verifies the administrator directory before hiding lists and resumes w
   assert.equal(links.assignments.size,2)
   assert.ok(data.every(t=>t.list!.Hidden))
   assert.deepEqual(data.map(t=>[t.list!.Id,t.list!.ItemCount,[...t.assignments]]),before)
-  assert.equal(state.links.length,15)
-  assert.equal(state.links.find(r=>r.NumKey==='NUM_Test_Documents')!.URL.Description,'Belgeler')
+  assert.equal(state.links.length,18)
+  assert.equal(state.links.find(r=>r.NumKey==='NUM_Documents')!.URL.Description,'Belgeler')
   state.writes = []
   assert.ok((await provision(client,appSchema,'KUR',directory)).every(c=>c.ok))
   assert.deepEqual(state.writes,[])
   state.links[0].URL.Url = 'https://outside.invalid/'
   assert.ok((await audit(client,appSchema,directory)).some(c=>!c.ok && !c.missing))
   assert.deepEqual(state.writes,[])
+})
+
+test('the test installation directory is never reused or modified', async () => {
+  const { client, state, links } = fullSite()
+  links.list = {
+    Id: id, Title: 'Numaratör', BaseTemplate: 103, ItemCount: 16, Hidden: false,
+    ListItemEntityTypeFullName: 'SP.Data.LinksListItem',
+    Description: 'Numarator / NUM_Test_ / v1; directory; installer=1',
+  }
+  const checks = await audit(client, appSchema, directory)
+  assert.ok(checks.some(check => check.name === 'Numaratör' && !check.ok && !check.missing))
+  await assert.rejects(provision(client, appSchema, 'KUR', directory), /Numaratör/)
+  assert.deepEqual(state.writes, [])
 })
 
 test('foreign directory name and untrusted target URLs fail closed',async()=>{

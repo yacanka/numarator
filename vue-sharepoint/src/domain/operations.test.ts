@@ -22,6 +22,17 @@ async function setup(db=new MemoryStore()) {
   return {s,db,category,f}
 }
 
+test('only bulk generation can reserve more than one number', async()=>{
+  const {s,db,f} = await setup()
+  const user = {...s.user,is_staff:false,is_superuser:false,permissions:['formats.view','numbers.generate']}
+  const before = await gate(db)
+  for (const count of [2,100]) await assert.rejects(issue({db,user},f.id,{count}),{status:403})
+  assert.deepEqual(await gate(db),before)
+  assert.equal((await issue({db,user},f.id))[0].document_number,'Ö-00001')
+  user.permissions.push('numbers.bulk_generate')
+  assert.deepEqual((await issue({db,user},f.id,{count:2})).map(d=>d.document_number),['Ö-00002','Ö-00003'])
+})
+
 function choice(key:string,group_sequence=true,codes=['A','B']) {
   return {type:'select' as const,order:0,config:{key,group_sequence,options:codes.map(code=>({label:code,code}))}}
 }

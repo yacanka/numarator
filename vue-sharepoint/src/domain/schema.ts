@@ -1,27 +1,19 @@
 import type { ListSpec, FieldSpec } from '../sharepoint/provision.ts'
+import { groups, lists, names, type Table } from '../sharepoint/names.ts'
 import { odataString, SpError, type Store, type Row } from '../sharepoint/store.ts'
 import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
 import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
-export const prefix = 'NUM_Test_'
-export const schemaVersion = '5'
-export const groups = {
-  reader: prefix + 'Readers', writer: prefix + 'Operators', designer: prefix + 'Designers',
-  uploader: prefix + 'Uploaders', downloader: prefix + 'Downloaders', admin: prefix + 'Admins',
-}
-export const names = [
-  'Categories','Formats','FormatVersions','Sequences','Documents','Operations',
-  'Attachments','Roles','Users','Integrations','AuditLogs','Settings','Profiles',
-  'DocumentStatuses','SavedLists',
-] as const
-export type Table = typeof names[number]
-export const lists = Object.fromEntries(names.map(t => [t, prefix + t])) as Record<Table,string>
+export { groups, lists, names, prefix, type Table } from '../sharepoint/names.ts'
+// Schema 8 adds administrator announcements and author-only receipts.
+export const schemaVersion = '8'
 const labels: Record<Table, string> = {
   Categories: 'Kategoriler', Formats: 'Formatlar', FormatVersions: 'Format sürümleri',
   Sequences: 'Sayaçlar', Documents: 'Belgeler', Operations: 'İşlemler', Attachments: 'Ekler',
   Roles: 'Roller', Users: 'Kullanıcılar', Integrations: 'Entegrasyonlar',
   AuditLogs: 'Denetim günlükleri', Settings: 'Ayarlar', Profiles: 'Profiller',
-  DocumentStatuses: 'Belge durumları', SavedLists: 'Kişisel seçim listeleri',
+  DocumentStatuses: 'Belge durumları', SavedLists: 'Kişisel seçim listeleri', Favorites: 'Favori formatlar',
+  Announcements: 'Duyurular', AnnouncementReads: 'Duyuru okuma kayıtları',
 }
 export const directory = {
   adminGroup: groups.admin,
@@ -45,17 +37,21 @@ const projections:Partial<Record<Table,FieldSpec[]>> = {
   Attachments:[indexed('NumDocumentKey'),link('DocumentLookup','Documents'),text('NumFileName'),text('NumStatus')],
   Users:[indexed('NumRole'),link('RoleLookup','Roles'),text('NumLogin'),indexed('NumRoleCode')],
   Roles:[indexed('NumCode'),text('NumName')],
+  Announcements:[indexed('NumStatus')],
+  AnnouncementReads:[indexed('NumRecipient')],
 }
 const acl: Record<Table, string[]> = {
   Categories:[groups.designer], Formats:[groups.designer], FormatVersions:[groups.designer],
   Documents:[groups.writer], Operations:[groups.writer,groups.designer],
   Sequences:[groups.writer,groups.designer], AuditLogs:[groups.writer,groups.designer,groups.uploader],
   Attachments:[groups.uploader], Users:[], Roles:[], Integrations:[], Settings:[], Profiles:[groups.reader],
-  DocumentStatuses:[groups.designer], SavedLists:[groups.designer],
+  DocumentStatuses:[groups.designer], SavedLists:[groups.designer], Favorites:[groups.writer],
+  Announcements:[], AnnouncementReads:[groups.reader],
 }
 export const schema: ListSpec[] = names.map(table => {
   // SharePoint 2019 can reject unique columns on author-only lists (ReadSecurity=2).
-  const fields: FieldSpec[] = [{...indexed('NumKey',table!=='SavedLists'),required:true},note('NumData')]
+  const ownItems = table==='SavedLists' || table==='Favorites' || table==='AnnouncementReads'
+  const fields: FieldSpec[] = [{...indexed('NumKey',!ownItems),required:true},note('NumData')]
   if (['Categories','Formats','FormatVersions','Sequences','Documents','Operations','DocumentStatuses'].includes(table)) {
     fields.push(note('NumNext'),indexed('NumPending'))
   }
@@ -65,10 +61,10 @@ export const schema: ListSpec[] = names.map(table => {
   if (table === 'Attachments') fields.push(indexed('NumDocument'))
   if (table === 'Operations') fields.push(indexed('NumState'))
   fields.push(...(projections[table]??[]))
-  const read = table === 'SavedLists' ? [] : table === 'Attachments' ? [groups.downloader] :
+  const read = ownItems ? [] : table === 'Attachments' ? [groups.downloader] :
     table === 'AuditLogs' ? [] : [groups.reader]
   return {title:lists[table],fields,read,write:[...acl[table],groups.admin],attachments:table === 'Attachments',
-    ownItems:table==='SavedLists'}
+    ownItems}
 })
 
 export function fail(message: string, status = 400): never { throw new SpError(message, status) }

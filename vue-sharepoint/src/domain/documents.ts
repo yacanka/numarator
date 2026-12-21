@@ -84,6 +84,7 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
   const {db,user} = s
   const {count=1,context_data={},metadata={},external_reference=''} = input
   if (!Number.isInteger(count) || count<1 || count>100) fail('1 ile 100 arasında bir adet girin.')
+  if (count > 1) requireGrant(user, 'numbers.bulk_generate')
   if (typeof external_reference!=='string' || external_reference.length>200) fail('Dış referans geçersiz.')
   checkSize(context_data,8192)
   checkSize(metadata,16384)

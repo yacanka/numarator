@@ -8,6 +8,7 @@ const grants: Record<string, string> = {
   'dashboard.view': 'Paneli görüntüle',
   'documents.view': 'Belgeleri görüntüle',
   'numbers.generate': 'Numara üret',
+  'numbers.bulk_generate': 'Toplu numara üret',
   'numbers.status': 'Durum değiştir',
   'numbers.cancel': 'Numara iptal et',
   'documents.export': 'Excel indir',
@@ -25,6 +26,7 @@ const grants: Record<string, string> = {
 
 const requires: Record<string, string[]> = {
   'numbers.generate': ['formats.view'],
+  'numbers.bulk_generate': ['formats.view', 'numbers.generate'],
   'numbers.status': ['documents.view'],
   'numbers.cancel': ['documents.view'],
   'documents.export': ['documents.view'],
@@ -70,6 +72,15 @@ export async function seedAccess(db: Store): Promise<void> {
   await syncRoles(db)
 }
 
+/** Only run during the schema upgrade. Later edits may deliberately revoke this grant. */
+export async function upgradeBulkGeneration(db: Store) {
+  const { roles, row } = await catalog(db)
+  const manager = roles.find(role => role.code === 'format_manager')
+  if (!manager?.permissions.includes('numbers.generate') || manager.permissions.includes('numbers.bulk_generate')) return
+  manager.permissions.push('numbers.bulk_generate')
+  await commitCatalog(db, row, roles)
+}
+
 function validateCatalog(roles: Role[]) {
   if (!Array.isArray(roles) || roles.filter(r => r?.is_default === true).length !== 1) {
     fail('Varsayılan rol bulunamadı. Kurulumu denetleyin.')
@@ -110,7 +121,7 @@ function findRole(roles: Role[], code: string) {
 // UUIDv8 derived from the immutable code. A restored site may assign a
 // different numeric lookup ID, but the logical key survives moves and renames.
 async function roleKey(code: string) {
-  const h = await hash('NUM_Test_Roles/' + code)
+  const h = await hash(lists.Roles + '/' + code)
   const variant = (8 | (parseInt(h[16], 16) & 3)).toString(16)
   return [h.slice(0, 8), h.slice(8, 12), '8' + h.slice(13, 16), variant + h.slice(17, 20), h.slice(20, 32)].join('-')
 }

@@ -581,6 +581,7 @@ function handleBack() {
       />
     </n-modal>
     <generate-modal :can-view-documents="auth.can('documents.view')" v-if="savedFormat && showGenerateModal"
+      :can-generate-bulk="auth.can('numbers.bulk_generate')"
       v-model:show="showGenerateModal" :format="savedFormat" @generated="recordGeneration" />
   </div>
 </template>

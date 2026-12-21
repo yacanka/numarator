@@ -5,7 +5,7 @@ import { NAlert, NButton, NCard, NInput, NTag, NText } from 'naive-ui'
 import { bootstrap, checkIntegrity, database, isDemo, session } from '@/runtime'
 import { acceptance, hasBootstrap, type AcceptanceReport } from '@/domain/acceptance'
 import { gate, pending, recover } from '@/domain/publication'
-import { directory, schema } from '@/domain/schema'
+import { directory, prefix, schema } from '@/domain/schema'
 import { SharePointClient } from '@/sharepoint/client'
 import { audit, provision, type Check } from '@/sharepoint/provision'
 import { SpError, type Row } from '@/sharepoint/store'
@@ -199,12 +199,11 @@ onMounted(inspect)
     </n-card>
 
     <n-card v-if="!demo && owner && (!initialized || incomplete)" title="Numaratör kurulumu" :bordered="false">
-      <p>Eksik NUM_Test_ listeleri, sütunları, dizinleri ve grupları oluşturulur.
+      <p>{{ prefix }} önekli listeler ve gruplar oluşturulur. Eksik sütunlar ve dizinler eklenir.
         Numaratör bağlantı listesi doğrulanınca teknik listeler Site İçeriği’nden gizlenir. Bağlantı listesine site sahipleri tam denetim, Numaratör yöneticileri okuma izniyle erişir.</p>
       <p>KUR işleminden sonra profil listesine erişimi olan kullanıcılar tüm profillerdeki ad, soyad
         ve e-posta bilgilerini okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir.</p>
-      <p>Eski kurulumda önce yedek alın, yazmaları durdurun ve bekleyen işlemleri tamamlayın.
-        KUR eksik sütunları ve ilişkileri mevcut kayıtlara ekler. Kesintide aynı hesapla devam edin.</p>
+      <p>Bu kurulum test verilerini ve sayaçlarını taşımaz. Kurulum kesilirse aynı hesapla devam edin.</p>
       <label for="num-setup">Onaylamak için <strong>KUR</strong> yazın.</label>
       <div class="actions">
         <n-input v-model:value="setupCode" :input-props="{ id: 'num-setup' }" :disabled="!!busy" />

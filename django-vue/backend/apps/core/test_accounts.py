@@ -124,6 +124,17 @@ class AccountTests(TestCase):
         self.assertEqual(member.get('/api/v1/auth/me/').data['data']['role'], 'format_manager')
         self.assertEqual(self.client.delete(ROLES + 'format_manager/').status_code, 400)
 
+    def test_bulk_generation_is_a_separate_grant_with_generation_prerequisites(self):
+        catalog = self.client.get(ROLES).data['data']
+        grants = {role['code']: role['permissions'] for role in catalog['roles']}
+        self.assertIn('numbers.bulk_generate', grants['format_manager'])
+        self.assertNotIn('numbers.bulk_generate', grants['operator'])
+        self.assertNotIn('numbers.bulk_generate', grants['viewer'])
+        url = ROLES + 'operator/'
+        self.assertEqual(self.client.patch(url, {
+            'permissions': ['formats.view', 'numbers.bulk_generate'],
+        }, format='json').status_code, 400)
+
     def test_reserved_roles_and_invalid_grants_are_rejected(self):
         for name, grants in (('Yönetici', []), ('Yeni', ['users.manage']), ('Rol', ['files.download'])):
             response = self.client.post(ROLES, {'name': name, 'permissions': grants}, format='json')

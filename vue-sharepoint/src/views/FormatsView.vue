@@ -371,6 +371,7 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
 
     <!-- Generate Modal -->
     <generate-modal :can-view-documents="auth.can('documents.view')"
+      :can-generate-bulk="auth.can('numbers.bulk_generate')"
       v-if="selectedFormat"
       :format="selectedFormat"
       :show="showGenerateModal"

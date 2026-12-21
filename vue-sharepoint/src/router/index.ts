@@ -1,6 +1,6 @@
 // src/router/index.ts
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { managementTabs } from './management'
+import { canOpenPage, managementTabs } from './management'
 import { useAuthStore } from '@/stores/auth'
 import { maintenanceNotice } from '@/stores/maintenance'
 import { isSiteOwner } from '@/runtime'
@@ -122,10 +122,12 @@ router.beforeEach(async (to) => {
     authStore.systemDenied = system
     return redirectHome
   }
-  if (typeof to.meta.permission === 'string' && !authStore.can(to.meta.permission)) {
-    if (to.meta.permission.startsWith('formats.') && authStore.can('formats.view')) return { name: 'Formats' }
+  if (typeof to.meta.permission === 'string' && !canOpenPage(authStore.can, to.meta.permission)) {
+    const formats = canOpenPage(authStore.can, 'formats.view')
+    if (to.meta.permission.startsWith('formats.') && formats) return { name: 'Formats' }
+    if (authStore.can('numbers.generate') && !formats) return { name: 'Production' }
     if (authStore.can('dashboard.view')) return { name: 'Dashboard' }
-    if (authStore.can('formats.view')) return { name: 'Formats' }
+    if (formats) return { name: 'Formats' }
     if (authStore.can('documents.view')) return { name: 'Documents' }
     return { name: 'Settings' }
   }

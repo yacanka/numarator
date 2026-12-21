@@ -5,11 +5,11 @@ import { marker } from './catalog.ts'
 import { SpError, odataString } from './store.ts'
 
 const web = 'https://team.invalid/sites/num'
-const list = 'NUM_Test_Documents'
+const list = 'NUM_Documents'
 const guid = '12345678-1234-1234-1234-123456789abc'
 const info = {
   Title: list, Id: guid, Description: marker, BaseTemplate: 100,
-  ListItemEntityTypeFullName: 'SP.Data.NUM_x005f_TestDocumentsListItem',
+  ListItemEntityTypeFullName: 'SP.Data.NUM_x005f_DocumentsListItem',
   HasUniqueRoleAssignments: true, EnableAttachments: true,
 }
 const fields = { results: [

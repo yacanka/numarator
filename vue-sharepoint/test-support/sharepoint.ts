@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { compileFilter } from '../src/demo/memory.ts'
-import { schema } from '../src/domain/schema.ts'
+import { lists, schema } from '../src/domain/schema.ts'
 import { SharePointClient } from '../src/sharepoint/client.ts'
 import { marker } from '../src/sharepoint/catalog.ts'
 
@@ -10,13 +10,13 @@ type Item = Record<string, any> & { Id: number; version: number }
 
 // Simulate the HTTP boundary only. The actual client, storage contract, publication
 // gate, format engine and document queries all run unchanged.
-export function server(login = 'owner') {
+export function server(login = 'owner', currentAuthor = () => 1) {
   const tables = schema.map(spec => {
     const entity = 'SP.Data.' + spec.title.replaceAll('_', '_x005f_') + 'ListItem'
     const meta = {
       Id: crypto.randomUUID(), Title: spec.title, Description: marker + '; installer=1', BaseTemplate: 100,
       EnableAttachments: !!spec.attachments, HasUniqueRoleAssignments: true,
-      ReadSecurity: spec.ownItems ? 2 : 1, WriteSecurity: spec.ownItems || spec.title === 'NUM_Test_Profiles' ? 2 : 1,
+      ReadSecurity: spec.ownItems ? 2 : 1, WriteSecurity: spec.ownItems || spec.title === lists.Profiles ? 2 : 1,
       ListItemEntityTypeFullName: entity,
     }
     const columns = [{ name: 'Title', type: 'Text', required: true }, ...spec.fields]
@@ -115,7 +115,7 @@ export function server(login = 'owner') {
     if (!match[1]) {
       if (table.items.some(row => table.unique.some(f=>changes[f.name] && row[f.name]===changes[f.name])))
         return new Response(null, { status: 409 })
-      const saved = { ...changes, Id: table.items.length + 1, AuthorId: 1, version: 1 }
+      const saved = { ...changes, Id: table.items.length + 1, AuthorId: currentAuthor(), version: 1 }
       table.items.push(saved)
       seen.inserts++
       return reply(verbose(saved), 201)

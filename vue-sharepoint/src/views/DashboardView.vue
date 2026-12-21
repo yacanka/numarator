@@ -12,6 +12,7 @@ import {
 } from '@vicons/ionicons5'
 import ActivityCalendar from '@/components/ActivityCalendar.vue'
 import { useAuthStore } from '@/stores/auth'
+import { canOpenPage } from '@/router/management'
 import { formatsApi } from '@/api/formats'
 import { documentsApi } from '@/api/documents'
 import { useDocumentStatuses } from '@/composables/useDocumentStatuses'
@@ -138,7 +139,7 @@ onMounted(loadStats)
           <n-gi span="2">
             <n-card title="En Çok Kullanılan Formatlar">
               <template #header-extra>
-                <n-button v-if="auth.can('formats.view')" text type="primary"
+                <n-button v-if="canOpenPage(auth.can, 'formats.view')" text type="primary"
                   @click="router.push('/formats')"
                 >
                   Tümünü Gör

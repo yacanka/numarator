@@ -1,5 +1,6 @@
 import { checkName, findGroupInfo, findListInfo, guid, itemSecurity, listInfo, marker } from './catalog.ts'
 import type { SharePointClient } from './client.ts'
+import { lists as titles, roleName } from './names.ts'
 import { createMissingAccess, grant, missingRoles, roles, type Access } from './permissions.ts'
 import type { Entity, SharePointRest } from './rest.ts'
 import { checkDirectory, findDirectory, setupDirectory, type DirectorySpec } from './directory.ts'
@@ -112,7 +113,7 @@ async function missingFields(rest: SharePointRest, info: Info, spec: ListSpec, l
       continue
     }
     // Keep a stricter key if an earlier installation successfully created it.
-    const legacyKey = spec.title === 'NUM_Test_SavedLists' && field.name === 'NumKey' && actual.EnforceUniqueValues === true
+    const legacyKey = spec.title === titles.SavedLists && field.name === 'NumKey' && actual.EnforceUniqueValues === true
     if (actual.InternalName !== field.name || actual.Hidden || actual.TypeAsString !== field.type
         || actual.ReadOnlyField || actual.RichText || actual.AppendOnly
         || !!actual.Required !== !!field.required || (!legacyKey && !!actual.EnforceUniqueValues !== !!field.unique)
@@ -127,7 +128,7 @@ async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access:
   if (info.meta.HasUniqueRoleAssignments !== true) throw new SpError('Liste siteden izin devralıyor.')
   if (info.meta.EnableAttachments !== !!spec.attachments) throw new SpError('Ek dosya ayarı beklenenden farklı.')
   const security = itemSecurity(spec.title, spec.ownItems)
-  const upgradeProfile = spec.title === 'NUM_Test_Profiles' && info.meta.ReadSecurity === 2 && info.meta.WriteSecurity === 2
+  const upgradeProfile = spec.title === titles.Profiles && info.meta.ReadSecurity === 2 && info.meta.WriteSecurity === 2
   if (security && !upgradeProfile &&
       (info.meta.ReadSecurity !== security.ReadSecurity || info.meta.WriteSecurity !== security.WriteSecurity))
     throw new SpError(`${spec.title} öğe okuma veya düzenleme ayarları beklenenden farklı.`)
@@ -158,8 +159,8 @@ export async function audit(client: SharePointClient, lists: ListSpec[], directo
       ? 'Site izinlerini yönetebilir.' : 'Tüm liste izinlerini denetlemek için site yöneticisi gerekli.' })
     access = { levels: await roles(rest), groups: new Map() }
     checks.push(access.levels.write
-      ? { name: 'NUM_Test_AddEdit', ok: true, message: 'Ekleme ve düzenleme izni doğrulandı.' }
-      : missing('NUM_Test_AddEdit', 'Silme yetkisi içermeyen özel yazma düzeyi eksik.'))
+      ? { name: roleName, ok: true, message: 'Ekleme ve düzenleme izni doğrulandı.' }
+      : missing(roleName, 'Silme yetkisi içermeyen özel yazma düzeyi eksik.'))
   } catch (error) {
     return [...checks, failure('Site izinleri', error)]
   }
@@ -291,7 +292,7 @@ async function upgradeProfileReads(rest: SharePointRest, plan: Plan, access: Acc
 async function applyPlans(rest: SharePointRest, plans: Plan[], lists: ListMap, access: Access) {
   for (const plan of plans) {
     if (plan.upgradeProfile)
-      await step('NUM_Test_Profiles okuma ayarı', () => upgradeProfileReads(rest, plan, access))
+      await step(titles.Profiles + ' okuma ayarı', () => upgradeProfileReads(rest, plan, access))
   }
   // Resolve every list GUID and create regular target columns before referring to them.
   const pending = plans.flatMap(({ info, fields }) => fields.map(field => ({ info, field })))
@@ -344,8 +345,8 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
       const current = existing.get(spec.title) ?? await createList(rest, spec, account.Id)
       if (current.meta.ItemCount !== 0) continue
       if (current.installer !== account.Id) {
-        if (spec.title === 'NUM_Test_Profiles' && current.meta.ReadSecurity === 2)
-          throw new SpError('NUM_Test_Profiles için ilk kurulum hesabını kullanın.')
+        if (spec.title === titles.Profiles && current.meta.ReadSecurity === 2)
+          throw new SpError(titles.Profiles + ' için ilk kurulum hesabını kullanın.')
         continue
       }
       const info = await prepareEmpty(rest, current, spec, access)

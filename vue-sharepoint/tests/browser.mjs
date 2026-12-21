@@ -140,8 +140,12 @@ try {
   if (process.argv.includes('--release')) {
     const {version} = JSON.parse(await readFile('package.json','utf8'))
     const files = unzipSync(await readFile('package/Numarator_SP2019_v'+version+'.zip'))
+    for (const [name, bytes] of Object.entries(files)) {
+      if (/\.(?:js|ts|html|txt|md)$/i.test(name)) {
+        assert.doesNotMatch(strFromU8(bytes), /NUM(?:_|_x005f_)Test_/i, 'Unexpected test namespace in ' + name)
+      }
+    }
     const login = 'i:0#.w|DOMAIN\\owner'
-    const {db,web:site,fetcher} = server(login)
     let denied = true
     let offline = false
     const siteOverrides = new Map([
@@ -153,6 +157,7 @@ try {
       ['web/sitegroups',{results:[]}],
       ['web/lists',{results:[]}],
     ])
+    const {db,web:site,fetcher} = server(login,()=>siteOverrides.get('web/currentuser')?.Id ?? 1)
     const remote = []
     const assets = []
     const apiCalls = []
@@ -242,6 +247,9 @@ try {
     await button('Yeniden denetle').click()
     const missing = schema.length + Object.keys(groups).length + 2
     await shown(missing+' kurulum öğesi eksik')
+    for (const title of ['NUM_Favorites','NUM_Documents','NUM_Operators','NUM_AddEdit']) {
+      assert.equal(await page.getByText(title,{exact:true}).count(),1)
+    }
     assert.equal(await page.getByText('Eksik',{exact:true}).count(),missing)
     assert.equal(await page.getByText(/denetim başarısız/).count(),0)
     assert.ok(await button('Kurulumu başlat').isDisabled())
@@ -268,15 +276,15 @@ try {
     }
     assert.ok(remote.every(method=>method==='GET'))
     const roles = await db.rows(lists.Roles)
-    async function signIn(id,role,group) {
+    async function signIn(id,role,...memberships) {
       const name = role+'-test'
       const linked = roles.find(row=>row.NumCode===role)
       await create(db,'Users',String(id),{id,username:name,display_name:name,role,
-        is_active:true,pending:false,memberships:[group]},{
+        is_active:true,pending:false,memberships:memberships.sort()},{
         Title:name,NumLogin:name,NumRoleCode:role,NumRole:linked.NumKey,RoleLookupId:linked.Id,
       })
       siteOverrides.set('web/currentuser',{Id:id,LoginName:name,Title:name,PrincipalType:1})
-      siteOverrides.set('web/currentuser/groups',{results:[{Title:group,Description:marker}]})
+      siteOverrides.set('web/currentuser/groups',{results:memberships.map(Title=>({Title,Description:marker}))})
     }
     await signIn(7,'viewer',groups.reader)
     await page.goto(classic+'?viewer=1#/system')

@@ -8,6 +8,7 @@ import {saveFormat,saveCategory} from './catalog.ts'
 import {issue,setStatus} from './documents.ts'
 import {uploadAttachment,downloadAttachment} from './attachments.ts'
 import {hasBootstrap} from './acceptance.ts'
+import {roleCatalog, saveRole, seedAccess} from './access.ts'
 
 test('five single links, person projection and indexed keys are included in the installation',()=>{
   const links = schema.flatMap(s=>s.fields.filter(f=>f.type==='Lookup').map(f=>[s.title,f.target,f.indexed]))
@@ -21,6 +22,36 @@ test('five single links, person projection and indexed keys are included in the 
     assert.equal(fields.find(f=>f.name===key)?.indexed,true)
 })
 
+test('v5 grants bulk generation to the format manager once and preserves revocation',async()=>{
+  const s=await createDemo()
+  const {db}=s
+  const manager = async () => (await roleCatalog(s)).roles.find(r=>r.code==='format_manager')!
+  async function revoke() {
+    const role = await manager()
+    await saveRole(s,{name:role.name,permissions:role.permissions.filter(p=>p!=='numbers.bulk_generate')},
+      (await roleCatalog(s)).version,role.code)
+  }
+  await revoke()
+  await db.update(lists.Sequences,await gate(db),{NumSchema:'5'})
+  assert.equal(await hasBootstrap(db),false)
+  await seedAccess(db)
+  await upgrade(db)
+  assert.ok((await manager()).permissions.includes('numbers.bulk_generate'))
+  assert.equal((await gate(db)).NumSchema,'8')
+  await revoke()
+  for (const NumSchema of ['6','7']) {
+    await db.update(lists.Sequences,await gate(db),{NumSchema})
+    assert.equal(await hasBootstrap(db),false)
+    await seedAccess(db)
+    await upgrade(db)
+    assert.equal((await gate(db)).NumSchema,'8')
+    assert.ok(!(await manager()).permissions.includes('numbers.bulk_generate'))
+  }
+  await seedAccess(db)
+  await upgrade(db)
+  assert.ok(!(await manager()).permissions.includes('numbers.bulk_generate'))
+})
+
 test('v3 upgrades keep issued documents and validate grouped counter links',async()=>{
   const s=await createDemo()
   const {db}=s
@@ -28,7 +59,7 @@ test('v3 upgrades keep issued documents and validate grouped counter links',asyn
   await db.update(lists.Sequences,await gate(db),{NumSchema:'3'})
   assert.equal(await hasBootstrap(db),false)
   await upgrade(db)
-  assert.equal((await gate(db)).NumSchema,'5')
+  assert.equal((await gate(db)).NumSchema,'8')
   assert.deepEqual(await db.rows(lists.Documents),docs)
   const f=(await saveFormat(s,'create',undefined,{name:'Projeler',code:'PRJ',status:'active',
     segments_config:[{type:'select',order:0,config:{key:'project',group_sequence:true,options:[{code:'A',label:'A'}]}},

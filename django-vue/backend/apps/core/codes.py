@@ -4,6 +4,7 @@ GRANTS = {
     'dashboard.view': 'Paneli görüntüle',
     'documents.view': 'Belgeleri görüntüle',
     'numbers.generate': 'Numara üret',
+    'numbers.bulk_generate': 'Toplu numara üret',
     'numbers.status': 'Durum değiştir',
     'numbers.cancel': 'Numara iptal et',
     'documents.export': 'Excel indir',
@@ -20,6 +21,7 @@ GRANTS = {
 }
 REQUIRES = {
     'numbers.generate': ['formats.view'],
+    'numbers.bulk_generate': ['formats.view', 'numbers.generate'],
     'numbers.status': ['documents.view'],
     'numbers.cancel': ['documents.view'],
     'documents.export': ['documents.view'],

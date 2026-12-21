@@ -11,7 +11,7 @@ const title = 'Numaratör'
 const stamp = marker + '; directory; installer='
 const select = 'Id,Title,Description,BaseTemplate,ListItemEntityTypeFullName,HasUniqueRoleAssignments,ItemCount,Hidden'
 
-// The only exception to the technical NUM_Test_ prefix is this fixed Links list.
+// The only exception to the technical prefix is this fixed Links list.
 // Never accept an existing list based on its title alone.
 export async function findDirectory(rest: SharePointRest): Promise<Directory | undefined> {
   const rows = await rest.all("web/lists?$select=" + select + "&$filter=Title%20eq%20'" + encodeURIComponent(title) + "'", 2)

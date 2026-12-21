@@ -250,6 +250,19 @@ class DocumentFormatApiTests(TestCase):
         self.assertEqual(detail_response.data['total_generated'], 0)
         self.assertTrue(preview_response.data['success'])
 
+    def test_operator_can_only_generate_one_and_denials_do_not_advance_the_counter(self):
+        operator = get_user_model().objects.create_user('operator')
+        UserRole.objects.create(user=operator, role=Role.OPERATOR)
+        self.client.force_authenticate(operator)
+        url = f'/api/v1/formats/{self.format.id}/generate/'
+        for amount in (2, '2', 100):
+            response = self.client.post(url, {'count': amount}, format='json')
+            self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.format.sequences.exists())
+        self.assertFalse(self.format.generated_documents.exists())
+        self.assertEqual(self.client.post(url, {'count': 1}, format='json').status_code, 200)
+        self.assertEqual(self.format.generated_documents.count(), 1)
+
     def test_bulk_generation_preserves_metadata_on_every_document(self):
         response = self.client.post(
             f'/api/v1/formats/{self.format.id}/generate/',

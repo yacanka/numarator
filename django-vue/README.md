@@ -38,8 +38,8 @@ yenilemek için sayfayı yeniden yükleyin.
 | Başlangıç rolü | İlk kurulumdaki yetkiler |
 |---|---|
 | İzleyici | Dashboard, formatlar, belgeler, numara doğrulama ve kopyalama |
-| Operatör | İzleyici yetkileri, numara üretme, durum değiştirme, iptal, Excel raporları ve dosya ekleri |
-| Format yöneticisi | Operatör yetkileri, format, kategori ve belge durumu yönetimi |
+| Operatör | Tekli numara üretimi, panel, belgeler, filtreler, durum değiştirme, iptal, Excel raporları ve dosya ekleri |
+| Format yöneticisi | Operatör yetkileri, toplu numara üretimi, format, kategori ve belge durumu yönetimi |
 | Yönetici | Format yöneticisi yetkileri, kullanıcılar, davetler ve kendi API anahtarları |
 
 Rol atanmamış hesaplar varsayılan rolü kullanır. İlk kurulumda bu rol **İzleyici** olur. Yönetici erişimi Django
@@ -61,7 +61,13 @@ alanlar sırayla açılır. Önceki adımın başlığına tıklayarak girişini
 Önizlemede sayaç ve kontrol basamağı için `#`, rastgele karakterler için `X` görünür.
 **Numara Üret** bir belge oluşturur. **Aynı formatla tekrar** son girişlerinizi
 korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
-**Yönetim → Formatlar → Oluştur** seçeneğini kullanın.
+**Yönetim → Formatlar → Oluştur** seçeneğini kullanın. **Toplu numara üret**
+izni 2–100 adet için gereklidir. Operatör **Üretim** ekranından tek numara
+üretir ve **Yönetim** menüsünü görmez.
+
+Güncellemede `core.0004_bulk_generation` geçişi, numara üretme izni olan
+**Format yöneticisi** rolüne toplu üretimi ekler. Özel rollere otomatik
+olarak verilmez. Gerekirse **Kullanıcılar → Roller ve Yetkiler** ekranından tanımlayın.
 
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.

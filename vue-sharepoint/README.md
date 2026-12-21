@@ -1,6 +1,6 @@
 # Numaratör · Vue ve SharePoint Server 2019
 
-Ayrı bir Vue 3 uygulamasıdır. Tarayıcı, klasik sayfanın açık Windows/SharePoint oturumuyla aynı HTTPS sitesinin REST uçlarına bağlanır. Veriler yalnızca bu sürümün `NUM_Test_` listelerinde tutulur. Django veritabanından otomatik aktarım yapılmaz. İlk kurulumda üretim formatı, kategori veya belge oluşturulmaz.
+Ayrı bir Vue 3 uygulamasıdır. Tarayıcı, klasik sayfanın açık Windows/SharePoint oturumuyla aynı HTTPS sitesinin REST uçlarına bağlanır. Veriler yalnızca bu sürümün `NUM_` listelerinde tutulur. Django veritabanından otomatik aktarım yapılmaz. İlk kurulumda üretim formatı, kategori veya belge oluşturulmaz.
 
 **Kurulum ve geri dönüş** için kaynak ağaçta [dağıtım rehberini](deployment/KURULUM.md), hazır pakette kökteki `KURULUM.md` dosyasını izleyin. Kurulumu site izinlerini yönetebilen bir hesapla ayrı bir test sitesinde yapın. Microsoft'un [SharePoint Server 2019 yaşam döngüsüne](https://learn.microsoft.com/en-us/lifecycle/products/sharepoint-server-2019) göre genişletilmiş destek Temmuz 2026'da sona erdi. Üretime geçmeden önce kurumun destek ve güvenlik kararını alın.
 
@@ -47,7 +47,10 @@ alanlar sırayla açılır. Önceki adımın başlığına tıklayarak girişini
 Önizlemede sayaç ve kontrol basamağı için `#`, rastgele karakterler için `X` görünür.
 **Numara Üret** bir belge oluşturur. **Aynı formatla tekrar** son girişlerinizi
 korur ve yeni bir numara için yeniden onayınızı bekler. Toplu üretim için
-**Yönetim → Formatlar → Oluştur** seçeneğini kullanın.
+**Yönetim → Formatlar → Oluştur** seçeneğini kullanın. **Toplu numara üret**
+izni 2–100 adet için gereklidir. Bu izin başlangıçta format yöneticisine
+ve yöneticilere verilir. Operatör **Üretim** ekranından tek numara üretir
+ve **Yönetim** menüsünü görmez.
 
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
@@ -135,24 +138,26 @@ Bakım modu uygulama arayüzü içindir. Liste izinleri ve bağımsız entegrasy
 
 ## Veri ve yetki sınırları
 
-[15 teknik listenin görevleri ve tek belge üretimindeki istekler](deployment/KURULUM.md#numaratör-listelerinin-görevleri)
+[18 teknik listenin görevleri ve tek belge üretimindeki istekler](deployment/KURULUM.md#numaratör-listelerinin-görevleri)
 
 - İlk site sahibi **Sistem ve kurtarma** sayfasında önce salt okunur denetimi görür. `KUR` ile yalnızca uygulamanın işaretli ad alanında listeler, alanlar, dizinler, izin düzeyi, gruplar, başlangıç rolleri ve yayımlama kaydı hazırlanır. Aynı adlı yabancı nesne devralınmaz. Kurulum mevcut kayıtları temizlemez.
-- **Site İçeriği → Numaratör** bağlantı listesi site sahiplerine ve `NUM_Test_Admins` grubuna açılır. Kurulum 15 teknik listeyi bağlantılarını doğruladıktan sonra gizler. Liste adresleri, kimlikleri ve izinleri korunur. Gizlemek erişim iznini değiştirmez.
+- **Site İçeriği → Numaratör** bağlantı listesi site sahiplerine ve `NUM_Admins` grubuna açılır. Kurulum 18 teknik listeyi bağlantılarını doğruladıktan sonra gizler. Liste adresleri, kimlikleri ve izinleri korunur. Gizlemek erişim iznini değiştirmez.
 - Etkin kullanıcı ataması ve eşleşen grup üyelikleri olmayan kullanıcılar ana sayfada erişim uyarısı görür. Bağlantı kesilirse **Tekrar dene** ile yeniden giriş yapılır. İstatistikler yalnızca panel yetkisiyle yüklenir.
-- 15 teknik liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings`, `Profiles`, `SavedLists` ve `DocumentStatuses` adlarının tamamı `NUM_Test_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kişisel listelerde okuma ve düzenleme kayıt sahibiyle sınırlıdır.
-- Rol tanımları 16 uygulama izni içerir. SharePoint grupları Readers, Operators, Designers, Uploaders, Downloaders ve Admins liste düzeyinde yetki verir. Üyelik değişikliklerini site sahibi yapar. Kesintide atama beklemede kalır. Kullanıcılar ekranındaki **Eşitle** eylemini kullanın. Site sahipleri ve izin mirasını kesen kurulum hesabı tam denetimi korur.
+- 18 teknik liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings`, `Profiles`, `SavedLists`, `Favorites`, `Announcements`, `AnnouncementReads` ve `DocumentStatuses` adlarının tamamı `NUM_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kişisel listelerde okuma ve düzenleme kayıt sahibiyle sınırlıdır.
+- Rol tanımları 17 uygulama izni içerir. SharePoint grupları Readers, Operators, Designers, Uploaders, Downloaders ve Admins liste düzeyinde yetki verir. Üyelik değişikliklerini site sahibi yapar. Kesintide atama beklemede kalır. Kullanıcılar ekranındaki **Eşitle** eylemini kullanın. Site sahipleri ve izin mirasını kesen kurulum hesabı tam denetimi korur.
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
 
-## Lookup ve kalıcı kimlikler · şema 5
+## Lookup ve kalıcı kimlikler · şema 8
 
-Şema 2, 3 veya 4 kullanan siteler için [yükseltme adımlarını](deployment/KURULUM.md) izleyin.
-Şema 5, kişisel liste adlarının eşzamanlı oluşturulmasında yeni denetimi
-atlayabilecek eski istemcileri engeller. `SavedLists.NumKey` zorunlu ve dizinlidir.
-Yeni kurulumda bu sütunda benzersizlik zorlanmaz. Mevcut benzersiz dizin korunur.
-İlk kayıt için ortak kilit altında boş bir satır ayrılır. Ad ve seçenekler yalnızca
-kişisel listeye ETag denetimiyle yazılır.
+Canlı kurulumu [kurulum rehberine](deployment/KURULUM.md) göre sıfırdan yapın.
+Test kurulumundaki listeler ve sayaçlar kullanılmaz. Aynı sitede başka bir
+kuruluma ait **Numaratör** bağlantı listesi bulunursa kurulum durur.
+
+Şema 7 her hesap için bir kişisel favori kaydı destekler.
+`SavedLists` ve `Favorites` için `NumKey` zorunlu ve dizinlidir.
+İlk kayıt için ortak kilit altında boş bir satır ayrılır.
+İçerik yalnızca kişisel listeye ETag denetimiyle yazılır.
 
 `Sequences` listesinde
 ortak sayaç anahtarı korunur. Ayrı sayaçlarda format kimliğinden sonra alan

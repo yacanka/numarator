@@ -1,10 +1,13 @@
 import { checkId, checkTag, type Entity, type SharePointRest } from './rest.ts'
 import { SpError, type Query, type Row } from './store.ts'
+import { lists, prefix } from './names.ts'
 
-export const marker = 'Numarator / NUM_Test_ / v1'
+export const marker = 'Numarator / ' + prefix + ' / v1'
 
 export function checkName(name: string) {
-  if (!/^NUM_Test_[a-zA-Z0-9_]+$/.test(name)) throw new SpError('NUM_Test_ alanı dışında işlem yapılamaz.')
+  // A single suffix also keeps the old test namespace outside production.
+  if (typeof name !== 'string' || !name.startsWith(prefix) || !/^[a-zA-Z][a-zA-Z0-9]*$/.test(name.slice(prefix.length)))
+    throw new SpError(prefix + ' alanı dışında işlem yapılamaz.')
   return name
 }
 
@@ -24,8 +27,10 @@ async function findByTitle(rest: SharePointRest, collection: 'lists' | 'sitegrou
 }
 
 export function itemSecurity(title: string, ownItems = false) {
-  if (title === 'NUM_Test_Profiles') return { ReadSecurity: 1, WriteSecurity: 2 }
-  if (ownItems || title === 'NUM_Test_SavedLists') return { ReadSecurity: 2, WriteSecurity: 2 }
+  if (title === lists.Profiles) return { ReadSecurity: 1, WriteSecurity: 2 }
+  if (ownItems || title === lists.SavedLists || title === lists.Favorites || title === lists.AnnouncementReads) {
+    return { ReadSecurity: 2, WriteSecurity: 2 }
+  }
 }
 function listSelect(title: string) {
   return 'Id,Title,Description,BaseTemplate,ListItemEntityTypeFullName,EnableAttachments,HasUniqueRoleAssignments,ItemCount,Hidden,DefaultViewUrl'
@@ -91,7 +96,7 @@ export type Table = Awaited<ReturnType<typeof loadTable>>
 /** Field titles may be localized. Use InternalName in the app and EntityPropertyName over REST. */
 export async function loadTable(rest: SharePointRest, title: string, signal?: AbortSignal) {
   // The publication gate is read before routing to setup, even on an empty site.
-  const info = title === 'NUM_Test_Sequences'
+  const info = title === lists.Sequences
     ? await findListInfo(rest, title, signal)
     : await listInfo(rest, title, signal)
   if (!info) throw new SpError('Sayaç listesi henüz kurulmadı. Sistem ekranını açın.', 404)

@@ -16,6 +16,7 @@ const props = defineProps<{
   format: DocumentFormat
   show: boolean
   canViewDocuments?: boolean
+  canGenerateBulk?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -65,6 +66,10 @@ const contextKeys = computed(() => {
 
 async function generate() {
   if (loading.value || !props.show) return
+  if (count.value > 1 && !props.canGenerateBulk) {
+    message.error('Toplu numara üretme yetkiniz yok.')
+    return
+  }
   const missing = contextKeys.value.find(field => {
     const value = contextData.value[field.key]
     return field.required && (typeof value !== 'string' || !value.trim())
@@ -182,7 +187,7 @@ function handleVisibilityChange(show: boolean) {
       </template>
 
       <!-- Count -->
-      <n-form-item label="Kaç Adet Oluşturulsun?">
+      <n-form-item v-if="canGenerateBulk" label="Kaç Adet Oluşturulsun?">
         <n-input-number
           v-model:value="count"
           :min="1"

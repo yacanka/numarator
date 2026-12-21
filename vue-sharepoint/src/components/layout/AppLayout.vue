@@ -15,7 +15,7 @@ import {
   ChevronDownOutline, KeyOutline, PeopleOutline,
 } from '@vicons/ionicons5'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
-import { managementLink, managementTabs } from '@/router/management'
+import { managementLink, visibleTabs } from '@/router/management'
 import { usePublicationWaitStore } from '@/stores/publicationWait'
 import { useAuthStore } from '@/stores/auth'
 
@@ -49,7 +49,7 @@ const managementKey = computed(() => 'numarator_management_' + authStore.user?.i
 const lastTab = ref<string | null>(null)
 watch([managementKey, () => route.name], ([key, name]) => {
   if (!authStore.user) return
-  const current = managementTabs.find(tab => tab.name === name && authStore.can(tab.permission))
+  const current = visibleTabs(authStore.can).find(tab => tab.name === name)
   if (current) lastTab.value = current.name
   try {
     if (current) localStorage.setItem(key, current.name)
