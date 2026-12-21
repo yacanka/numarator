@@ -4,6 +4,7 @@ from django.urls import path, include
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from apps.core import accounts, announcements, roles
 from apps.core.maintenance import MaintenanceAdmin, MaintenanceStatus
+from apps.documents.analytics import Analytics
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -12,6 +13,7 @@ urlpatterns = [
     path('api/v1/', include('apps.formats.urls')),
     path('api/v1/', include('apps.documents.urls')),
     path('api/v1/auth/', include('apps.core.auth_urls')),
+    path('api/v1/analytics/', Analytics.as_view(), name='analytics'),
     path('api/v1/announcements/', announcements.AnnouncementList.as_view(), name='announcements'),
     path('api/v1/announcements/<uuid:pk>/', announcements.AnnouncementDetail.as_view(), name='announcement_detail'),
     path('api/v1/announcements/pending/', announcements.PendingAnnouncements.as_view(), name='pending_announcements'),

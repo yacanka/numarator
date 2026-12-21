@@ -400,7 +400,23 @@ try {
     await page.keyboard.press('ArrowLeft')
     await recent.getByText('K-00001',{exact:true}).waitFor()
     assert.equal(await recent.locator('li').count(),1)
+    // The mock SharePoint response Date header uses a fixed calendar day.
+    await page.clock.setFixedTime(db.now())
+    await nav('Kullanım Analizi')
+    const totalIssued = page.locator('.analysis .metrics strong').first()
+    await page.locator('.analysis .matrix').waitFor()
+    await page.screenshot({path:'test-results/analytics.png'})
+    assert.equal(await totalIssued.textContent(),'2')
+    assert.equal(await page.locator('.analysis tbody td').last().textContent(),'1')
+    await page.locator('.analysis .filters .n-select').nth(4).click()
+    await choose('owner')
+    await button('Uygula').click()
+    await totalIssued.filter({hasText:/^1$/}).waitFor()
+    assert.equal(await totalIssued.textContent(),'1')
+    await button('Sıfırla').click()
+    await totalIssued.filter({hasText:/^2$/}).waitFor()
     await nav('Duyurular')
+    await page.clock.setFixedTime(new Date())
     for (const name of ['Arşiv güncellendi','Yeni belgeler']) {
       await button('Yeni duyuru').click()
       await page.getByPlaceholder('Duyuru başlığı').fill(name)
@@ -427,6 +443,7 @@ try {
       await row.getByRole('button',{name:'Etkinleştir'}).waitFor()
     }
     await nav('Dashboard')
+    console.log('Admin analytics, manual filter, carousel dismissal and acknowledgement passed.')
     await saveFormat(s,'create',undefined,{
       code:'BIRIM',name:'Birim yazısı',status:'active',description:'Birim ve proje koduna göre yazışma',
       segments_config:[
@@ -590,6 +607,12 @@ try {
     await shown('En Çok Kullanılan Formatlar')
     await shown('Henüz bir numara üretmediniz.')
     assert.equal(await page.getByRole('link',{name:'Yönetim',exact:true}).count(),0)
+    for (const path of ['settings/announcements','settings/analytics']) {
+      await page.goto(classic+'?restricted='+encodeURIComponent(path)+'#/'+path)
+      await shown('En Çok Kullanılan Formatlar')
+      assert.equal(new URL(page.url()).hash,'#/')
+      assert.equal(await page.locator('nav a[href*="'+path+'"]').count(),0)
+    }
     assert.equal(await button('Tümünü Gör').count(),0)
     for (const path of ['formats','formats/new','formats/'+f.id+'/versions','statuses','categories']) {
       await page.goto(classic+'?operator='+encodeURIComponent(path)+'#/'+path)

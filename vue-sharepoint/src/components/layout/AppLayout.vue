@@ -88,6 +88,10 @@ const menuOptions = computed(() => [
     key: '/settings/announcements',
     icon: () => h(NIcon, null, { default: () => h(MegaphoneOutline) }),
   }, {
+    label: 'Kullanım Analizi',
+    key: '/settings/analytics',
+    icon: () => h(NIcon, null, { default: () => h(StatsChartOutline) }),
+  }, {
     label: 'Kullanıcılar',
     key: '/settings/users',
     icon: () => h(NIcon, null, { default: () => h(PeopleOutline) }),

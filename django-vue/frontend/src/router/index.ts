@@ -73,6 +73,12 @@ const router = createRouter({
           meta: { title: 'Duyurular', requiresAdmin: true },
         },
         {
+          path: 'settings/analytics',
+          name: 'Analytics',
+          component: () => import('@/views/AnalyticsView.vue'),
+          meta: { title: 'Kullanım Analizi', requiresAdmin: true },
+        },
+        {
           path: 'settings/users',
           name: 'Users',
           component: () => import('@/views/UsersView.vue'),

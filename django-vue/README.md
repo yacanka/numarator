@@ -92,6 +92,8 @@ Admin **Duyurular** ekranında başlık, metin, tür, hedef kitle, gösterim sı
 
 Girişte duyurular tek pencerede sırayla görünür. Son sayfadaki **Tümünü Okudum** düğmesi gösterilen duyuruları hesabınızda onaylar. Onay vermeden kapatırsanız uygun duyurular bir sonraki girişte tekrar gösterilir. Onaydan sonra **Bir kez**, **Günde bir kez** veya **Her girişte** kuralı uygulanır. Düzenlenen duyurunun yeni sürümü tekrar gösterilir. Bakım ve devre dışı sayfası duyurulardan bağımsızdır.
 
+**Kullanım Analizi** yalnızca adminlere açıktır. Dönem, format, kategori, kullanıcı ve kaynak filtrelerini seçip **Uygula** düğmesine basın. İlk açılışta son 30 gün önceki 30 günle karşılaştırılır. Karşılaştırma için özel tarihler de girebilirsiniz. Seçilen dönemde üretilen her numara, iptal edilenler dahil, bir kez sayılır. Durum oranları güncel duruma göredir. Kullanıcı tablosu sadece arayüz üretimlerini içerir. Kullanıcı seçilince bu kural bütün rapora uygulanır.
+
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 
