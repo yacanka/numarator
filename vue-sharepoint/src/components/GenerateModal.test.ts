@@ -136,6 +136,22 @@ test('CSV neutralizes formula-leading numbers while leaving ordinary document nu
   }
 })
 
+test('quick generation enables list search only above twelve options', async context => {
+  const view = setup(context)
+  for (const length of [12, 13]) {
+    const options = Array.from({ length }, (_, i) => ({ label: 'Birim ' + i, code: 'B' + i }))
+    view.props.format = { ...format(), segments_config: [{ type: 'select', config: { key: 'unit', options } }] }
+    await flushPromises()
+    const select = view.find('NSelect')!.props
+    assert.equal(select.filterable, length === 13)
+    assert.equal(select.placeholder, length === 13 ? 'Seçenek ara' : 'Seçin')
+  }
+  const { filter, options } = view.find('NSelect')!.props
+  assert.equal(filter('b12', options[12]), true)
+  assert.equal(filter('b12', options[1]), false)
+  assert.equal(filter('BİRİM 12', options[12]), true)
+})
+
 test('select requires a choice and submits its code in the existing context', async context => {
   const view = setup(context, async (_id?: string, data?: any) => {
     assert.equal(data.context_data.unit, 'IK')

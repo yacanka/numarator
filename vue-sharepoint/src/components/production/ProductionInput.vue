@@ -2,15 +2,15 @@
 import { computed, ref } from 'vue'
 import { NInput, NText } from 'naive-ui'
 import type { ProductionStep } from '@/composables/useProductionWizard'
+import { matchesOption, showOptionSearch } from './optionSearch'
 
 const props = defineProps<{ step: ProductionStep; value: string; disabled: boolean }>()
 const emit = defineEmits<{ 'update:value': [value: string] }>()
 const search = ref('')
 const filtered = computed(() => {
-  const query = search.value.trim()
-  return props.step.options?.filter(item =>
-    item.label.toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')) ||
-    item.code.toLowerCase().includes(query.toLowerCase()))
+  const options = props.step.options
+  if (!options || !showOptionSearch(options) || !search.value) return options
+  return options.filter(item => matchesOption(search.value, item.label, item.code))
 })
 </script>
 
@@ -19,7 +19,7 @@ const filtered = computed(() => {
     <h2 id="field-title">{{ step.label }}</h2>
     <p v-if="step.description" id="field-description">{{ step.description }}</p>
     <template v-if="step.options">
-      <n-input v-if="step.options.length > 6" v-model:value="search" :disabled="disabled"
+      <n-input v-if="showOptionSearch(step.options)" v-model:value="search" :disabled="disabled"
         clearable placeholder="Seçenek ara" :input-props="{ 'aria-label': 'Seçenek ara' }" />
       <div role="radiogroup" aria-labelledby="field-title" class="options" :class="{ multiple: step.options.length > 6 }"
         :aria-describedby="step.description ? 'field-description' : undefined">

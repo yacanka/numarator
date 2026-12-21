@@ -9,6 +9,7 @@ import {
 import { CopyOutline, DownloadOutline, ListOutline } from '@vicons/ionicons5'
 import { useRouter } from 'vue-router'
 import { useFormatsStore } from '@/stores/formats'
+import { matchesOption, showOptionSearch } from '@/components/production/optionSearch'
 import type { DocumentFormat, GeneratedDocument } from '@/types'
 import { useMessage } from 'naive-ui'
 
@@ -176,8 +177,10 @@ function handleVisibilityChange(show: boolean) {
           :key="ctx.key"
           :label="ctx.label"
         >
-          <n-select v-if="ctx.options" v-model:value="contextData[ctx.key]" filterable
-            :options="ctx.options" placeholder="Seçin" />
+          <n-select v-if="ctx.options" v-model:value="contextData[ctx.key]" :options="ctx.options"
+            :filterable="showOptionSearch(ctx.options)"
+            :filter="(query, option) => matchesOption(query, String(option.label), String(option.value))"
+            :placeholder="showOptionSearch(ctx.options) ? 'Seçenek ara' : 'Seçin'" />
           <n-input v-else
             v-model:value="contextData[ctx.key]"
             :placeholder="ctx.default || ctx.key"

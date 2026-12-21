@@ -74,6 +74,30 @@ test('ordered inputs, duplicate keys, placeholders and edits match the nine segm
   assert.equal(requests.length, 1)
 })
 
+test('list search appears above twelve options and submits the matching code', async t => {
+  const options = Array.from({ length: 12 }, (_, i) => ({ label: 'Birim ' + i, code: 'B' + i }))
+  const { find, state, requests } = setup(t, [
+    { ...choice, config: { key: 'unit', options } },
+    { ...choice, order: 3, config: { key: 'team', options: [...options, { label: 'İletişim', code: 'ILT' }] } },
+    sequence,
+  ])
+  assert.equal(find('NInput'), undefined)
+  find('input')!.props.onChange()
+  await state.advance()
+  await flushPromises()
+  const search = find('NInput')!
+  assert.equal(search.props.placeholder, 'Seçenek ara')
+  search.props['onUpdate:value']('iletişim')
+  await flushPromises()
+  assert.equal(find('input')!.props.value, 'ILT')
+  search.props['onUpdate:value']('b11')
+  await flushPromises()
+  assert.equal(find('input')!.props.value, 'B11')
+  find('input')!.props.onChange()
+  await state.advance()
+  assert.deepEqual({ ...requests[0][1].context_data }, { unit: 'B0', team: 'B11' })
+})
+
 test('unfilled fields show their keys even when their labels match', t => {
   const { number } = setup(t, [
     choice, { type: 'context', label: choice.label, order: 3, config: { key: 'birim_kodu' } },

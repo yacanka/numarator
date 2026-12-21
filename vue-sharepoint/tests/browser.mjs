@@ -392,7 +392,10 @@ try {
       code:'BIRIM',name:'Birim yazısı',status:'active',description:'Birim ve proje koduna göre yazışma',
       segments_config:[
         {type:'select',order:0,label:'Birim',description:'Yazıyı gönderen birimi seçin.',config:{
-          key:'unit',group_sequence:true,options:['Muhasebe','Satış','Finans','Arşiv','Depo','Dağıtım','Hukuk'].map((label,i)=>({label,code:'B'+i})),
+          key:'unit',group_sequence:true,options:[
+            'Muhasebe','Satış','Finans','Arşiv','Depo','Dağıtım','Hukuk',
+            'Üretim','Pazarlama','Kalite','Planlama','Teknik','İletişim',
+          ].map((label,i)=>({label,code:'B'+i})),
         }},
         {type:'separator',order:1,config:{}},
         {type:'context',order:2,label:'Proje',config:{key:'job',default:'gen',max_length:3}},
@@ -407,7 +410,11 @@ try {
     await page.locator('.n-step').last().click()
     await button('Devam et').click()
     await shown('Listeden bir seçenek belirleyin.')
-    await page.getByPlaceholder('Seçenek ara').fill('huku')
+    const optionSearch = page.getByPlaceholder('Seçenek ara')
+    await optionSearch.fill('b12')
+    assert.equal(await page.getByRole('radio').count(),1)
+    await page.getByRole('radio',{name:/İletişim/}).waitFor()
+    await optionSearch.fill('huku')
     await page.getByRole('radio',{name:/Hukuk/}).check()
     assert.equal(await page.locator('output').textContent(),'B6-GEN-####')
     await button('Devam et').click()
