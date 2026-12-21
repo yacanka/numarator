@@ -12,8 +12,9 @@ import {
 import {
   GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
   BarChartOutline, LogOutOutline, PersonOutline,
-  ChevronDownOutline, KeyOutline, PeopleOutline,
+  ChevronDownOutline, KeyOutline, PeopleOutline, MegaphoneOutline, StatsChartOutline,
 } from '@vicons/ionicons5'
+import AnnouncementDialog from '@/components/announcements/AnnouncementDialog.vue'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { managementLink, visibleTabs } from '@/router/management'
 import { useAuthStore } from '@/stores/auth'
@@ -21,6 +22,7 @@ import { useAuthStore } from '@/stores/auth'
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const checkAnnouncements = authStore.beginAnnouncementCheck()
 
 const collapsed = ref(false)
 const narrow = useNarrowScreen()
@@ -69,6 +71,10 @@ const menuOptions = computed(() => [
     icon: () => h(NIcon, null, { default: () => h(DocumentTextOutline) }),
   }] : []),
   ...(authStore.isAdmin ? [{
+    label: 'Duyurular',
+    key: '/settings/announcements',
+    icon: () => h(NIcon, null, { default: () => h(MegaphoneOutline) }),
+  }, {
     label: 'Kullanıcılar',
     key: '/settings/users',
     icon: () => h(NIcon, null, { default: () => h(PeopleOutline) }),
@@ -181,6 +187,7 @@ async function handleUserAction(key: string) {
       </n-layout-content>
     </n-layout>
   </n-layout>
+  <AnnouncementDialog v-if="checkAnnouncements && authStore.user" :key="authStore.user.id" />
 </template>
 
 <style scoped>

@@ -68,6 +68,12 @@ const router = createRouter({
           meta: { title: 'Belge Detayı', permission: 'documents.view' },
         },
         {
+          path: 'settings/announcements',
+          name: 'Announcements',
+          component: () => import('@/views/AnnouncementsView.vue'),
+          meta: { title: 'Duyurular', requiresAdmin: true },
+        },
+        {
           path: 'settings/users',
           name: 'Users',
           component: () => import('@/views/UsersView.vue'),

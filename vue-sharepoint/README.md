@@ -69,6 +69,14 @@ kayıtlı filtrelerinizi değiştirmez.
 
 Kişisel favoriler canlı sitede `NUM_Favorites` listesinde tutulur.
 
+### Duyurular ve Kullanım Analizi
+
+Admin **Duyurular** ekranında başlık, metin, tür, hedef kitle, gösterim sıklığı ve isteğe bağlı yayın tarihlerini belirler. Tarihler Türkiye saatine göredir. Başlangıcı boş olan aktif duyuru hemen yayımlanır. Bitiş boşsa admin pasife alana kadar yayında kalır. Hedef olarak tüm hesaplar, birden fazla rol veya belirli kullanıcılar seçilebilir.
+
+Girişte duyurular tek pencerede sırayla görünür. Son sayfadaki **Tümünü Okudum** düğmesi gösterilen duyuruları hesabınızda onaylar. Onay vermeden kapatırsanız uygun duyurular bir sonraki girişte tekrar gösterilir. Onaydan sonra **Bir kez**, **Günde bir kez** veya **Her girişte** kuralı uygulanır. Düzenlenen duyurunun yeni sürümü tekrar gösterilir. Bakım ve devre dışı sayfası duyurulardan bağımsızdır.
+
+`NUM_Announcements` listesini doğrudan okuyabilen kişiler hedef dışında olsalar bile metinleri görebilir. Hedefleme uygulama içinde çalışır. Duyurularda gizli bilgi paylaşmayın. Normal kullanıcılar `NUM_AnnouncementReads` listesinde kendi onay kayıtlarına erişir.
+
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 

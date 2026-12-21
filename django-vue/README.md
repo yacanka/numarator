@@ -84,6 +84,14 @@ ve tarayıcıda korunur. Numara araması sekme kapatılınca silinir.
 **Filtreleri temizle** kayıtlı filtreleri sıfırlar. Format bağlantıları
 kayıtlı filtrelerinizi değiştirmez.
 
+Güncellemede `python manage.py migrate` ile `formats.0006_formatfavorite` ve `core.0005_announcement_announcementreceipt` dahil bekleyen geçişleri uygulayın.
+
+### Duyurular ve Kullanım Analizi
+
+Admin **Duyurular** ekranında başlık, metin, tür, hedef kitle, gösterim sıklığı ve isteğe bağlı yayın tarihlerini belirler. Tarihler Türkiye saatine göredir. Başlangıcı boş olan aktif duyuru hemen yayımlanır. Bitiş boşsa admin pasife alana kadar yayında kalır. Hedef olarak tüm hesaplar, birden fazla rol veya belirli kullanıcılar seçilebilir.
+
+Girişte duyurular tek pencerede sırayla görünür. Son sayfadaki **Tümünü Okudum** düğmesi gösterilen duyuruları hesabınızda onaylar. Onay vermeden kapatırsanız uygun duyurular bir sonraki girişte tekrar gösterilir. Onaydan sonra **Bir kez**, **Günde bir kez** veya **Her girişte** kuralı uygulanır. Düzenlenen duyurunun yeni sürümü tekrar gösterilir. Bakım ve devre dışı sayfası duyurulardan bağımsızdır.
+
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.
 

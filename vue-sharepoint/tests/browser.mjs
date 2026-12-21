@@ -12,6 +12,7 @@ import { saveFormat } from '../src/domain/catalog.ts'
 import { gate, recover } from '../src/domain/publication.ts'
 import { history } from '../src/domain/queries.ts'
 import { registerIntegration } from '../src/domain/integration.ts'
+import { pendingAnnouncements } from '../src/domain/announcements.ts'
 
 const installed = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(p=>p && existsSync(p))
@@ -399,6 +400,33 @@ try {
     await page.keyboard.press('ArrowLeft')
     await recent.getByText('K-00001',{exact:true}).waitFor()
     assert.equal(await recent.locator('li').count(),1)
+    await nav('Duyurular')
+    for (const name of ['Arşiv güncellendi','Yeni belgeler']) {
+      await button('Yeni duyuru').click()
+      await page.getByPlaceholder('Duyuru başlığı').fill(name)
+      await page.getByPlaceholder('Duyuru metni').fill('Yayın metni')
+      await button('Kaydet').click()
+      await shown(name)
+    }
+    await page.goto(classic+'?slides=1#/')
+    await button('Sonraki').waitFor()
+    assert.equal(await button('Tümünü Okudum').count(),0)
+    await page.keyboard.press('Escape')
+    await button('Sonraki').waitFor({state:'hidden'})
+    assert.equal((await pendingAnnouncements(s)).length,2)
+    await page.goto(classic+'?slides=2#/')
+    await button('Sonraki').click()
+    await button('Tümünü Okudum').click()
+    await page.locator('.n-modal-mask').waitFor({state:'hidden'})
+    assert.deepEqual(await pendingAnnouncements(s),[])
+    await page.goto(classic+'?slides=3#/settings/announcements')
+    await shown('Yeni belgeler')
+    for (const title of ['Arşiv güncellendi','Yeni belgeler']) {
+      const row = page.locator('article.entry').filter({hasText:title})
+      await row.getByRole('button',{name:'Pasife al'}).click()
+      await row.getByRole('button',{name:'Etkinleştir'}).waitFor()
+    }
+    await nav('Dashboard')
     await saveFormat(s,'create',undefined,{
       code:'BIRIM',name:'Birim yazısı',status:'active',description:'Birim ve proje koduna göre yazışma',
       segments_config:[

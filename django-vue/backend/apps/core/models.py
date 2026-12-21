@@ -45,6 +45,39 @@ class MaintenanceSettings(models.Model):
     version = models.CharField(max_length=32, blank=True)
 
 
+class Announcement(TimeStampedModel):
+    """An administrator's notice. A new revision requires a fresh acknowledgement."""
+
+    revision = models.UUIDField(default=uuid.uuid4)
+    title = models.CharField(max_length=160)
+    description = models.TextField(max_length=4000)
+    kind = models.CharField(max_length=12)
+    audience = models.CharField(max_length=12)
+    roles = models.JSONField(default=list)
+    users = models.JSONField(default=list)
+    frequency = models.CharField(max_length=12)
+    starts_at = models.DateTimeField(null=True)
+    ends_at = models.DateTimeField(null=True)
+    active = models.BooleanField()
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+
+
+class AnnouncementReceipt(models.Model):
+    """Keep only the version and time most recently acknowledged by this account."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    announcement = models.ForeignKey(Announcement, on_delete=models.CASCADE)
+    revision = models.UUIDField()
+    acknowledged_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'announcement'], name='one_announcement_receipt_per_user'),
+        ]
+
+
 class Role(models.TextChoices):
     """Initial role keys. Staff access remains independent of editable roles."""
     VIEWER = 'viewer', 'İzleyici'
