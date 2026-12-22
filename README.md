@@ -54,3 +54,11 @@ geliştirme veritabanını, belgeleri ve yerel ayarları ilk çalıştırmadan �
 `django-vue/backend/` altındaki karşılıklarına aktarın. Var olan dosyaların
 üzerine yazmayın. Sanal ortamı ve npm bağımlılıklarını yeni konumda kurun.
 Windows Manager'ın harici üretim veri dizini değişmedi.
+
+## Format tasarımı
+
+Segment paletindeki yıldız, türü hesabınıza kaydeder. Favoriler seçtiğiniz sırayla en üstte görünür. Yıldızı kaldırıp tekrar eklerseniz tür favorilerin sonuna taşınır. Format kartında ve düzenleyicide dinamik alanın etiketi (örneğin `[Birim]`), üretimde ise varsayılan veya girdiğiniz değer görünür.
+
+Yeni dinamik alanlarda en kısa ve en uzun değeri belirleyin. Birden çok karakter türü seçerseniz her birinin karakterlerini kullanabilirsiniz. Küçük harf kullanılamaz. Dinamik alanda ve rastgele segmentte isteğe bağlı desen sabit metin, karakter sınıfı ve sınırlı tekrar kabul eder. Örneğin `[A-Z]{2}[0-9]{4}` altı karakterle `AB1234` gibi bir sonuç verir. Desen ve uzunluk birbiriyle uyumlu olmalıdır. Eski tanımlar yeni kurallara geçirilene kadar eski davranışlarını korur.
+
+Güncellemede Django veritabanı geçişlerini çalıştırın. SharePoint'te site sahibi olarak **KUR** ile eksik listeleri ve izinleri tamamlayın.
