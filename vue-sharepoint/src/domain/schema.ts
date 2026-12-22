@@ -5,8 +5,8 @@ import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
 import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
 export { groups, lists, names, prefix, type Table } from '../sharepoint/names.ts'
-// Schema 10 separates private feedback from application administration.
-export const schemaVersion = '10'
+// Schema 11 keeps older clients from interpreting imports as generated numbers.
+export const schemaVersion = '11'
 const labels: Record<Table, string> = {
   Categories: 'Kategoriler', Formats: 'Formatlar', FormatVersions: 'Format sürümleri',
   Sequences: 'Sayaçlar', Documents: 'Belgeler', Operations: 'İşlemler', Attachments: 'Ekler',

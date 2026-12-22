@@ -76,7 +76,9 @@ function indexedClauses(source:Catalog,f:Filters,allowed?:string[]) {
   const fields = [
     ['NumFormat',singleFormat(source,f,allowed)], ['NumStatus',f.status],
     ['NumActor',f.generated_by && String(f.generated_by)], ['NumReference',f.external_reference],
-    ['NumDocumentNumber',f.document_number],
+    // The indexed Text column is bounded in UTF-16 units. Match longer
+    // numbers against the complete document payload below.
+    ['NumDocumentNumber',f.document_number && f.document_number.length<=255 ? f.document_number : undefined],
   ] as const
   let clauses = ''
   for (const [name,value] of fields) {
@@ -123,6 +125,7 @@ export async function recent(s:Session,scope:unknown,signal?:AbortSignal) {
     const source = await catalog(s.db,snap)
     const docs:Document[] = []
     for await (const doc of scan(s,snap,source,filters,signal,undefined,mine?2000:100)) {
+      if (doc.is_historical) continue
       if (mine && 'channel' in doc && doc.channel) continue
       docs.push(doc)
       if (docs.length===5) break

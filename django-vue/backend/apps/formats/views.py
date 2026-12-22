@@ -352,14 +352,10 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='stats')
     def stats(self, request):
         from django.utils import timezone
-        from datetime import timedelta
-        from apps.documents.models import GeneratedDocument
-        from apps.documents.statistics import document_counts, midnight
+        from apps.documents.statistics import dashboard_documents, document_counts
 
         today = timezone.localdate()
-        counts = document_counts(
-            GeneratedDocument.objects.filter(generated_at__lt=midnight(today + timedelta(days=1))), today,
-        )
+        counts = document_counts(dashboard_documents(today), today)
         data = {
             'total_formats': DocumentFormat.objects.count(),
             'active_formats': DocumentFormat.objects.filter(status='active').count(),

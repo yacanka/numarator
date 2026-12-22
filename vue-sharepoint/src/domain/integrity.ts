@@ -22,7 +22,7 @@ async function inspect(db:Store,install:boolean) {
   if (start.NumPending) fail('Önce bekleyen işlemi mevcut uygulama sürümünde tamamlayın.',409)
   const backfill = install && !start.NumSchema
   if (start.NumSchema!==schemaVersion) {
-    if (!install || (start.NumSchema && !['2','3','4','5','6','7','8','9'].includes(start.NumSchema))) fail('Desteklenmeyen şema sürümü.',409)
+    if (!install || (start.NumSchema && !['2','3','4','5','6','7','8','9','10'].includes(start.NumSchema))) fail('Desteklenmeyen şema sürümü.',409)
     if (!start.NumSchema || start.NumSchema==='2') await seedStatuses(db)
     // A manager's grant may have been deliberately revoked after the v6 upgrade.
     if (!start.NumSchema || ['2','3','4','5'].includes(start.NumSchema)) await upgradeBulkGeneration(db)

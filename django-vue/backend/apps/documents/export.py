@@ -1,6 +1,7 @@
 """Create a filtered, pageless workbook using the document list's access and filter pipeline."""
 import json
 import re
+from datetime import datetime
 from itertools import chain
 from tempfile import SpooledTemporaryFile
 from zoneinfo import ZoneInfo
@@ -25,6 +26,7 @@ COLUMNS = (
     ('Belge numarası', 32), ('Kategori', 22), ('Format kodu', 18), ('Format adı', 27),
     ('Durum', 19), ('Sıra', 14), ('Oluşturan', 22), ('Oluşturulma', 23),
     ('Kullanım', 23), ('İptal', 23), ('Dış referans', 27),
+    ('Kaynak', 20), ('Aktaran', 22), ('Aktarım tarihi', 23),
 )
 LAST_COLUMN = get_column_letter(len(COLUMNS))
 INVALID_XML = re.compile(r'[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]')
@@ -69,7 +71,7 @@ def _cell(sheet, value, style):
         cell = WriteOnlyCell(sheet, value=value)
     cell.style = style
     if cell.data_type == 'd':
-        cell.number_format = 'dd.mm.yyyy hh:mm:ss'
+        cell.number_format = 'dd.mm.yyyy hh:mm:ss' if isinstance(value, datetime) else 'dd.mm.yyyy'
     return cell
 
 
@@ -129,12 +131,17 @@ def _local_time(timestamp):
 def _document_row(sheet, record, style):
     fmt = record.format
     # Excel can only represent 15 significant digits in a numeric cell.
-    sequence = record.sequence_value if record.sequence_value < 10**15 else str(record.sequence_value)
+    sequence = record.sequence_value
+    if sequence is not None and sequence >= 10**15:
+        sequence = str(sequence)
+    batch = record.historical_import
+    created = _local_time(record.generated_at)
     values = (
         record.document_number, fmt.category.name if fmt.category else None, fmt.code, fmt.name,
         record.get_status_display(), sequence, record.generated_by.username if record.generated_by else None,
-        _local_time(record.generated_at), _local_time(record.used_at), _local_time(record.cancelled_at),
-        record.external_reference,
+        created.date() if batch else created, _local_time(record.used_at), _local_time(record.cancelled_at),
+        record.external_reference, 'Geçmiş belge' if batch else 'Üretim',
+        batch.imported_by_username if batch else None, _local_time(batch.imported_at) if batch else None,
     )
     return [_cell(sheet, value, record.status if index == 4 else style) for index, value in enumerate(values)]
 
@@ -171,7 +178,8 @@ class DocumentExportMixin:
             'document_number', 'format__category__name', 'format__code', 'format__name',
             'status_definition__name', 'status_definition__color', 'sequence_value', 'generated_by__username', 'generated_at',
             'used_at', 'cancelled_at', 'external_reference',
-        ).order_by('-generated_at', '-pk')
+            'historical_import__imported_by_username', 'historical_import__imported_at',
+        )
         timestamp = timezone.localtime(timezone=REPORT_ZONE)
         output = SpooledTemporaryFile(max_size=4 * 1024 * 1024, mode='w+b')
         try:

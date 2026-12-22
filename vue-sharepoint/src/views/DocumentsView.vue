@@ -14,6 +14,7 @@ import { useDocumentFilters } from '@/composables/useDocumentFilters'
 import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useFormatsStore } from '@/stores/formats'
+import HistoricalImport from '@/components/document/HistoricalImport.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { GeneratedDocument } from '@/types'
 
@@ -30,6 +31,7 @@ const {
   segmentFilters, segmentFields, setSegment, selectedFormat, formatPending, reloadFormat,
   hasFilters, clearFilters, creatorOptions, creatorsLoading, loadCreators,
 } = useDocumentFilters()
+const importOpen = ref(false)
 const exportOpen = ref(false)
 const exporting = ref(false)
 const exportScope = ref<'filtered' | 'all' | 'format' | 'category'>('filtered')
@@ -96,7 +98,7 @@ const columns: DataTableColumns<GeneratedDocument> = [
   { title: 'Numara', key: 'document_number', render: renderDocumentNumber },
   { title: 'Format', key: 'format_name', render: renderFormat },
   { title: 'Durum', key: 'status', render: renderStatus },
-  { title: 'Sıra', key: 'sequence_value', width: 90 },
+  { title: 'Sıra', key: 'sequence_value', width: 90, render: row => row.sequence_value ?? '—' },
   { title: 'Oluşturan', key: 'generated_by_username', render: row => creatorName(row.generated_by_username) || '—' },
   { title: 'Oluşturulma', key: 'generated_at', render: renderDate },
 ]
@@ -235,6 +237,12 @@ async function fetchDocuments(): Promise<void> {
   }
 }
 
+function imported(count: number) {
+  importOpen.value = false
+  message.success(count + ' geçmiş belge eklendi.')
+  handlePageChange(1)
+}
+
 function handlePageChange(page: number) {
   pagination.value.page = page
   fetchDocuments()
@@ -247,9 +255,12 @@ function handlePageSizeChange(pageSize: number) {
 }
 
 function renderDocumentNumber(row: GeneratedDocument) {
-  return h(RouterLink, { to: `/documents/${row.id}`, class: 'number' }, {
+  const link = h(RouterLink, { to: `/documents/${row.id}`, class: 'number' }, {
     default: () => row.document_number,
   })
+  return row.is_historical
+    ? h('div', [link, h('div', { class: 'historical-source' }, 'Geçmiş belge')])
+    : link
 }
 
 function renderFormat(row: GeneratedDocument) {
@@ -276,6 +287,7 @@ function renderStatus(row: GeneratedDocument) {
 }
 
 function renderDate(row: GeneratedDocument) {
+  if (row.is_historical) return new Date(row.generated_at).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' })
   return new Date(row.generated_at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })
 }
 
@@ -367,6 +379,9 @@ async function submitBulk() {
         <n-text depth="3">Oluşturulan belge numaralarını buradan takip edebilirsiniz.</n-text>
       </div>
       <n-space align="center" :size="20">
+        <n-button v-if="auth.isAdmin" :disabled="busy" @click="importOpen = true">
+          Geçmiş belge ekle
+        </n-button>
         <span class="document-total">Toplam <strong>{{ pagination.itemCount.toLocaleString('tr-TR') }}</strong></span>
         <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy || segmentsUnavailable" @click="openExport">
           Excel indir
@@ -443,7 +458,8 @@ async function submitBulk() {
             <router-link class="number" :to="`/documents/${row.id}`">{{ row.document_number }}</router-link>
           </n-space>
           <div>{{ row.format_code }} · {{ row.format_name }}</div>
-          <div>Sıra {{ row.sequence_value }} · {{ creatorName(row.generated_by_username) || '—' }}</div>
+          <div v-if="row.is_historical" class="historical-source">Geçmiş belge</div>
+          <div v-else>Sıra {{ row.sequence_value }} · {{ creatorName(row.generated_by_username) || '—' }}</div>
           <div>{{ renderDate(row) }}</div>
           <n-select
             v-if="allowedStatuses.length"
@@ -515,9 +531,11 @@ async function submitBulk() {
       </n-space>
     </n-modal>
   </div>
+  <HistoricalImport v-if="auth.isAdmin && importOpen" @close="importOpen = false" @saved="imported" />
 </template>
 
 <style scoped>
+.historical-source { font-size: 12px; color: var(--n-text-color-3, inherit); }
 .actions { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .document-card { overflow-wrap: anywhere; }
 :deep(.number) { font: 700 16px monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; text-decoration: none; }

@@ -153,7 +153,7 @@ async function eachGroup<T>(values:T[],action:(c:T)=>Promise<void>) {
 // and every update still uses its individual ETag and post-write verification.
 async function eachChange(db:Store, intent:Intent, changes:Change[],
   action:(change:Change,row?:Row)=>Promise<unknown>) {
-  const lookup = intent.kind === 'issue' ? db.lookupMany?.bind(db) : undefined
+  const lookup = intent.kind === 'issue' || intent.kind === 'history' ? db.lookupMany?.bind(db) : undefined
   const size = lookup ? readBatchSize : changes.length || 1
   for (let i=0;i<changes.length;i+=size) {
     const group = changes.slice(i,i+size)
@@ -173,7 +173,14 @@ function exactFields(value:unknown,keys:string[]):value is Record<string,unknown
 // Validate again when replaying a persisted plan. A note cannot create a document
 // or modify its lifecycle, and a lifecycle change cannot replace its note.
 function validDocumentChange(c:Change,intent:Intent) {
-  if (intent.kind==='issue') return !c.previous
+  if (intent.kind==='issue') return !c.previous && !(c.value as {is_historical?:boolean})?.is_historical
+  if (intent.kind==='history') {
+    const doc = c.value as import('../types/index.ts').GeneratedDocument
+    return !c.previous && doc?.is_historical===true && doc.status==='active' &&
+      doc.imported_by===intent.actor && doc.imported_by_username===intent.username &&
+      doc.generated_by===null && doc.sequence_value===null && doc.generated_by_username==='' &&
+      c.fields?.NumFormat===doc.format && c.fields?.NumDate===doc.generated_at && typeof c.fields?.NumNumber==='string'
+  }
   if (!c.previous || c.fields) return false
   if (intent.kind!=='note') return exactFields(c.value,['status','used_at','cancelled_at','cancellation_reason'])
   if (!exactFields(c.value,['shared_note'])) return false
@@ -192,15 +199,16 @@ function validOrderChange(c:Change) {
 }
 function checkPlan(changes:Change[],intent:Intent,transfer=false) {
   const allowed:Record<string,string[]> = {
-    issue:['Documents','Sequences'],status:['Documents','Sequences'],
+    issue:['Documents','Sequences'],history:['Documents','Sequences'],status:['Documents','Sequences'],
     note:['Documents'],
     format:['Formats','FormatVersions','Sequences'],category:['Categories'],reorder:['Formats'],
     definition:['DocumentStatuses','Sequences'],
   }
-  const transfers:Record<string,string[]> = {category:['Formats','FormatVersions'],definition:['Documents'],reorder:['Formats']}
+  const transfers:Record<string,string[]> = {category:['Formats','FormatVersions'],definition:['Documents'],reorder:['Formats'],history:['Documents']}
   const tables = (transfer?transfers:allowed)[intent.kind]
   if(!changes.length || (intent.kind==='note' && changes.length!==1) || changes.some(c=>!tables?.includes(c.table)
      || (c.table==='Documents' && !validDocumentChange(c,intent))
+     || (intent.kind==='history' && c.table==='Sequences' && c.key!=='counts')
      || (intent.kind==='reorder' && !validOrderChange(c))
      || c.key===gateKey || Object.keys(c.fields??{}).some(k=>!['NumFormat','NumDate','NumNumber'].includes(k)))) {
     fail('Geçersiz işlem planı.',409)

@@ -14,9 +14,8 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from django.db.models import Count, Q
 from django.utils import timezone
-from datetime import timedelta
 
-from .statistics import daily_activity, document_counts, midnight
+from .statistics import daily_activity, dashboard_documents, document_counts
 from .export import DocumentExportMixin
 from .attachment_storage import open_attachment, store_attachment
 from .models import DocumentStatus, GeneratedDocument, UnknownDocumentStatus
@@ -98,7 +97,8 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
     filterset_class = GeneratedDocumentFilter
 
     def get_queryset(self):
-        documents = GeneratedDocument.objects.select_related('generated_by').order_by('-generated_at')
+        order = '-pk' if self.action in ('list', 'export') else '-generated_at'
+        documents = GeneratedDocument.objects.select_related('generated_by', 'historical_import').order_by(order)
         if self.action == 'retrieve':
             return documents.select_related('format__category', 'note_updated_by')
         return documents.select_related('format').defer('note')
@@ -120,7 +120,7 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
     def recent(self, request):
         """Show the latest five documents overall or issued manually by the current user."""
         scope = request.query_params.get('scope')
-        queryset = self.get_queryset()
+        queryset = self.get_queryset().filter(historical_import__isnull=True)
         if scope == 'mine':
             queryset = queryset.filter(generated_by=request.user, source_credential__isnull=True)
         elif scope != 'all':
@@ -312,7 +312,7 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
     @action(detail=False, methods=['get'], url_path='stats')
     def stats(self, request):
         today = timezone.localdate()
-        qs = GeneratedDocument.objects.filter(generated_at__lt=midnight(today + timedelta(days=1)))
+        qs = dashboard_documents(today)
 
         # By format
         by_format = list(

@@ -62,8 +62,8 @@ test('export consumes all pages, formats local dates and preserves literal value
   const xml = await unpack(file)
   const sheet = xml('worksheets/sheet1')
   assert.match(sheet, /topLeftCell="B5"/)
-  assert.match(sheet, /<autoFilter ref="A4:K526"/)
-  assert.match(sheet, /<mergeCell ref="A1:K1"/)
+  assert.match(sheet, /<autoFilter ref="A4:N526"/)
+  assert.match(sheet, /<mergeCell ref="A1:N1"/)
   assert.match(sheet, />02\.03\.2026 00:00</)
   assert.doesNotMatch(sheet, /Europe\/Istanbul|DOMAIN/)
   assert.match(sheet, /r="G6"[^>]*t="inlineStr"[^<]*<is><t[^>]*>member</)
@@ -86,7 +86,7 @@ test('empty result creates a valid sheet with labels and an empty filter', async
   const xml = await unpack(await exportWorkbook([], { format_id: 'original' }, new AbortController().signal, now))
   const sheet = xml('worksheets/sheet1')
   assert.match(sheet, /Format = original/)
-  assert.match(sheet, /<autoFilter ref="A4:K4"/)
+  assert.match(sheet, /<autoFilter ref="A4:N4"/)
   assert.doesNotMatch(sheet, /<row r="5"/)
 })
 
@@ -97,7 +97,7 @@ test('cancellation date is exported without the stored reason', async () => {
   assert.match(sheet, /r="J4"[^>]*><is><t[^>]*>İptal</)
   assert.match(sheet, /r="J5"[^>]*><v>46083<\/v>/)
   assert.match(sheet, /r="K4"[^>]*><is><t[^>]*>Dış referans</)
-  assert.doesNotMatch(sheet, /İptal gerekçesi|Eski gerekçe|r="L\d+"/)
+  assert.doesNotMatch(sheet, /İptal gerekçesi|Eski gerekçe|r="O\d+"/)
 })
 
 test('workbook and empty filter summaries use the published status names and colors', async () => {
@@ -124,8 +124,8 @@ test('rollover repeats the filter summary and header without dropping rows', asy
   book.append([{ ...record, category_name: null, document_number: 'third' }])
   const xml = await unpack(book.finish())
   assert.match(xml('workbook'), /name="Belgeler 2"/)
-  assert.match(xml('worksheets/sheet1'), /second.*A4:K6/s)
-  assert.match(xml('worksheets/sheet2'), /Kategori = Satış.*Belge numarası.*third.*A4:K5/s)
+  assert.match(xml('worksheets/sheet1'), /second.*A4:N6/s)
+  assert.match(xml('worksheets/sheet2'), /Kategori = Satış.*Belge numarası.*third.*A4:N5/s)
 })
 
 test('select codes intersect before paging and filtered reports include every matching row', async () => {
@@ -149,7 +149,7 @@ test('select codes intersect before paging and filtered reports include every ma
   const xml = await unpack(await report(s, filters, new AbortController().signal))
   const sheet = xml('worksheets/sheet1')
   assert.match(sheet, /unit__code = A   •   contains = A/)
-  assert.match(sheet, /<autoFilter ref="A4:K6"/)
+  assert.match(sheet, /<autoFilter ref="A4:N6"/)
   assert.equal((await history(s, { ...filters, page: 1, status: 'used' })).pagination.count, 0)
   for (const invalid of ['{', '[]', '{"note":"A"}', '{"contains":1}', '{"contains":"B"}']) {
     await assert.rejects(history(s, { ...filters, segment_filters: invalid }), { status: 400 })
@@ -176,4 +176,19 @@ test('aborted and failed producers never return a partial workbook', async () =>
     throw new Error('page failed')
   }
   await assert.rejects(exportWorkbook(failed(), {}, new AbortController().signal, now), /page failed/)
+})
+
+test('historical exports preserve date and number and identify only the importer', async () => {
+  const row = { ...record, sequence_value: null, is_historical: true, imported_by_username: 'DOMAIN\\admin',
+    imported_at: now.toISOString(), generated_at: '2026-03-02T09:00:00Z' }
+  const xml = await unpack(await exportWorkbook([row, record], {}, new AbortController().signal, now))
+  const sheet = xml('worksheets/sheet1')
+  assert.match(sheet, /r="A5"[^>]*><is><t[^>]*>000123</)
+  assert.match(sheet, /r="F5"[^>]*\/><c r="G5"[^>]*\/>/)
+  assert.match(sheet, /r="H5"[^>]*><v>46083<\/v>/)
+  assert.match(sheet, /r="L5"[^>]*><is><t[^>]*>Geçmiş belge</)
+  assert.match(sheet, /r="M5"[^>]*><is><t[^>]*>admin</)
+  assert.match(sheet, /r="N5"[^>]*><v>46083<\/v>/)
+  assert.match(sheet, /r="L6"[^>]*><is><t[^>]*>Üretim</)
+  assert.doesNotMatch(sheet, />null<|DOMAIN/)
 })

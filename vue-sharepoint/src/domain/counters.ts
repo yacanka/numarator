@@ -22,6 +22,10 @@ export function addCount(value:Counts,format:string,now:Date,n:number) {
   const d = dateValues(now)
   const day = [d.YYYY,d.MM,d.DD].join('-')
   value.days[day] = (value.days[day]??0)+n
+  addDocuments(value,format,n)
+}
+/** Historical documents contribute to inventory but never production activity. */
+export function addDocuments(value:Counts,format:string,n:number) {
   value.formats[format] = (value.formats[format]??0)+n
   value.active += n
 }

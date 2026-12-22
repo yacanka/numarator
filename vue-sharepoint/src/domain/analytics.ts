@@ -99,6 +99,7 @@ export async function analysis(s: Session, filters: AnalysisFilters, signal?: Ab
   const query = { date_from, date_to, format_id, category, generated_by }
   const requested = generated_by ? 'manual' : source
   for await (const doc of scan(s, snap, data, query, signal)) {
+    if (doc.is_historical) continue
     const origin = 'channel' in doc && doc.channel ? 'integration' : 'manual'
     if (!definitions.has(doc.status)) fail('Belge durumu bulunamadı. Raporu yenileyin.', 409)
     if (!requested || origin === requested) result.add(doc, origin === 'integration')

@@ -6,11 +6,11 @@ export { validateAttachment } from './attachments.ts'
 /** Keep long sequence numbers as decimal strings through the entire export. */
 export type ExportRow = Pick<GeneratedDocument,
   'document_number' | 'format_code' | 'format_name' | 'status' | 'generated_at' |
-  'used_at' | 'cancelled_at' | 'external_reference'
+  'used_at' | 'cancelled_at' | 'external_reference' | 'is_historical' | 'imported_at' | 'imported_by_username'
 > & {
   category_name: string | null
   generated_by_username: string | null
-  sequence_value: number | string
+  sequence_value: number | string | null
 }
 
 export type ReportStatus = Pick<DocumentStatus, 'code' | 'name' | 'color'>
@@ -31,6 +31,9 @@ function project(row: ExportRow): ExportRow {
     sequence_value: row.sequence_value,
     generated_by_username: creatorName(row.generated_by_username),
     generated_at: row.generated_at,
+    is_historical: row.is_historical,
+    imported_by_username: creatorName(row.imported_by_username ?? null),
+    imported_at: row.imported_at,
     used_at: row.used_at,
     cancelled_at: row.cancelled_at,
     external_reference: row.external_reference,

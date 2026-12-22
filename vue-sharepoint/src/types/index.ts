@@ -118,12 +118,16 @@ export interface GeneratedDocument {
   format_code: string
   format_name: string
   status: string
-  sequence_value: number | string
+  sequence_value: number | string | null
   context_data: Record<string, any>
   metadata: Record<string, any>
   external_reference: string
-  generated_by: number
+  generated_by: number | null
   generated_by_username: string
+  is_historical?: boolean
+  imported_by?: number | null
+  imported_by_username?: string | null
+  imported_at?: string | null
   generated_at: string
   used_at: string | null
   cancelled_at: string | null

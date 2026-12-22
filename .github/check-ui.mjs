@@ -6,6 +6,8 @@ const shared = [
   'components/document/DocumentAttachments.vue',
   'components/document/DocumentNotes.vue',
   'components/document/GenerateModal.vue',
+  'components/document/HistoricalImport.vue',
+  'types/history.ts',
   'components/format/categoryIcons.ts',
   'components/format/CategoryIconPicker.vue',
   'components/format/FormatOrderEditor.vue',

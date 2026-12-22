@@ -10,6 +10,7 @@ const columns = [
   ['Belge numarası', 32], ['Kategori', 22], ['Format kodu', 18], ['Format adı', 27],
   ['Durum', 19], ['Sıra', 14], ['Oluşturan', 22], ['Oluşturulma', 23],
   ['Kullanım', 23], ['İptal', 23], ['Dış referans', 27],
+  ['Kaynak', 19], ['Aktaran', 22], ['Aktarım tarihi', 23],
 ] as const
 const lastColumn = String.fromCharCode(65 + columns.length - 1)
 
@@ -21,7 +22,7 @@ const styles = {
   odd: { fill: 'FFFFFF', color: '18344E' },
   even: { fill: 'F1F6FA', color: '18344E' },
 }
-const styleIds = Object.fromEntries([...Object.keys(styles), 'oddDate', 'evenDate'].map((name, i) => [name, i + 1]))
+const styleIds = Object.fromEntries([...Object.keys(styles), 'oddDate', 'evenDate', 'oddDay', 'evenDay'].map((name, i) => [name, i + 1]))
 type StatusStyles = Map<string, { label: string; style: number }>
 
 function foreground(fill: string) {
@@ -49,6 +50,9 @@ function styleSheet(definitions: readonly ReportStatus[]) {
   for (const name of ['odd', 'even']) {
     formats.push(formats[styleIds[name]].replace('numFmtId="0"', 'numFmtId="164" applyNumberFormat="1"'))
   }
+  for (const name of ['odd', 'even']) {
+    formats.push(formats[styleIds[name]].replace('numFmtId="0"', 'numFmtId="165" applyNumberFormat="1"'))
+  }
   for (const { code, color, name } of definitions) {
     if (!/^#[a-f0-9]{6}$/i.test(color)) throw new Error('Geçersiz durum rengi.')
     const fill = color.slice(1).toUpperCase()
@@ -56,7 +60,8 @@ function styleSheet(definitions: readonly ReportStatus[]) {
     add({ fill, color: foreground(fill) }, true)
   }
   const xml = `<styleSheet xmlns="${sheetNS}">
-    <numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy hh:mm:ss"/></numFmts>
+    <numFmts count="2"><numFmt numFmtId="164" formatCode="dd.mm.yyyy hh:mm:ss"/>
+      <numFmt numFmtId="165" formatCode="dd.mm.yyyy"/></numFmts>
     <fonts count="${fonts.length}">${fonts.join('')}</fonts>
     <fills count="${fills.length}">${fills.join('')}</fills>
     <borders count="1"><border/></borders>
@@ -115,7 +120,8 @@ function documentRow(doc: ExportRow, row: number, statuses: StatusStyles) {
   const status = statuses.get(doc.status)
   const style = row % 2 ? 'odd' : 'even'
   const dateStyle = style + 'Date'
-  const sequence = String(doc.sequence_value)
+  const sequence = String(doc.sequence_value ?? '')
+  const generated = serialDate(doc.generated_at)
   return `<row r="${row}">` +
     cell('A' + row, style, doc.document_number) +
     cell('B' + row, style, doc.category_name) +
@@ -124,10 +130,14 @@ function documentRow(doc: ExportRow, row: number, statuses: StatusStyles) {
     cell('E' + row, status?.style ?? style, status?.label ?? doc.status) +
     cell('F' + row, style, /^(0|[1-9]\d{0,14})$/.test(sequence) ? Number(sequence) : sequence) +
     cell('G' + row, style, doc.generated_by_username) +
-    cell('H' + row, dateStyle, serialDate(doc.generated_at)) +
+    cell('H' + row, doc.is_historical ? style + 'Day' : dateStyle,
+      doc.is_historical && generated !== null ? Math.floor(generated) : generated) +
     cell('I' + row, dateStyle, serialDate(doc.used_at)) +
     cell('J' + row, dateStyle, serialDate(doc.cancelled_at)) +
-    cell('K' + row, style, doc.external_reference) + '</row>'
+    cell('K' + row, style, doc.external_reference) +
+    cell('L' + row, style, doc.is_historical ? 'Geçmiş belge' : 'Üretim') +
+    cell('M' + row, style, doc.imported_by_username ?? null) +
+    cell('N' + row, dateStyle, serialDate(doc.imported_at ?? null)) + '</row>'
 }
 
 function header(now: Date, summary: string) {

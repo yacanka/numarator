@@ -10,15 +10,27 @@ def midnight(day):
     return timezone.make_aware(datetime.combine(day, time.min))
 
 
+def dashboard_documents(today):
+    from .models import GeneratedDocument
+
+    # A valid Istanbul document date can fall on tomorrow's server calendar.
+    return GeneratedDocument.objects.filter(
+        Q(historical_import__isnull=False) | Q(generated_at__lt=midnight(today + timedelta(days=1))),
+    )
+
+
 def document_counts(queryset, today):
+    def generated_since(day):
+        return Count('pk', filter=Q(historical_import__isnull=True, generated_at__gte=midnight(day)))
+
     return queryset.aggregate(
         total_generated=Count('pk'),
         active_count=Count('pk', filter=Q(status='active')),
         cancelled_count=Count('pk', filter=Q(status='cancelled')),
         used_count=Count('pk', filter=Q(status='used')),
-        today_count=Count('pk', filter=Q(generated_at__gte=midnight(today))),
-        this_week_count=Count('pk', filter=Q(generated_at__gte=midnight(today - timedelta(days=today.weekday())))),
-        this_month_count=Count('pk', filter=Q(generated_at__gte=midnight(today.replace(day=1)))),
+        today_count=generated_since(today),
+        this_week_count=generated_since(today - timedelta(days=today.weekday())),
+        this_month_count=generated_since(today.replace(day=1)),
     )
 
 
@@ -29,7 +41,8 @@ def daily_activity(queryset, today):
     previous_year = today.replace(year=today.year - 1, day=28 if (today.month, today.day) == (2, 29) else today.day)
     start = previous_year + timedelta(days=1)
     counts = dict(
-        queryset.filter(generated_at__gte=midnight(start), generated_at__lt=midnight(today + timedelta(days=1)))
+        queryset.filter(historical_import__isnull=True, generated_at__gte=midnight(start),
+                        generated_at__lt=midnight(today + timedelta(days=1)))
         .annotate(day=TruncDate('generated_at')).values('day').annotate(total=Count('pk'))
         .order_by().values_list('day', 'total')
     )

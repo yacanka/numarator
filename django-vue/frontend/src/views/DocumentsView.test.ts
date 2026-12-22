@@ -51,6 +51,7 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
     },
   }
   const harness = createVueHarness({
+    '@/components/document/HistoricalImport.vue': {},
     '@/stores/auth': { useAuthStore: () => ({ user: { id: options.id ?? 7 }, can: (code: string) => permissions.includes(code) }) },
     'vue-router': {
       useRoute: () => route,

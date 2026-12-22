@@ -53,8 +53,23 @@ class StatusReference(models.ForeignKey):
         return 'status'
 
 
+class HistoricalImport(models.Model):
+    """One committed upload. Retries are scoped to the importing administrator."""
+
+    request_id = models.UUIDField()
+    request_hash = models.CharField(max_length=64)
+    imported_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')
+    imported_by_username = models.CharField(max_length=150)
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['imported_by', 'request_id'], name='unique_historical_request_per_user'),
+        ]
+
+
 class GeneratedDocument(models.Model):
-    """Record of every generated document number"""
+    """All reserved document numbers, including cancelled and historical documents."""
 
     # Kept for callers enumerating built-in codes. Labels come from the catalog.
     STATUS_CHOICES = [(code, name) for code, name, _ in SYSTEM_STATUSES]
@@ -65,7 +80,8 @@ class GeneratedDocument(models.Model):
         related_name='generated_documents'
     )
     document_number = models.CharField(max_length=200, unique=True, db_index=True)
-    sequence_value = models.BigIntegerField()
+    sequence_value = models.BigIntegerField(null=True)
+    historical_import = models.ForeignKey(HistoricalImport, null=True, on_delete=models.PROTECT)
     status_definition = StatusReference(
         DocumentStatus, default='active', db_index=False, related_name='documents', on_delete=models.PROTECT,
     )
@@ -106,6 +122,16 @@ class GeneratedDocument(models.Model):
         ordering = ['-generated_at']
         verbose_name = 'Generated Document'
         verbose_name_plural = 'Generated Documents'
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(historical_import__isnull=True, sequence_value__isnull=False)
+                    | models.Q(historical_import__isnull=False, sequence_value__isnull=True,
+                               generated_by__isnull=True, source_credential__isnull=True)
+                ),
+                name='document_origin_matches_sequence',
+            )
+        ]
         indexes = [
             models.Index(
                 fields=['format', 'generated_at'],
@@ -123,6 +149,10 @@ class GeneratedDocument(models.Model):
 
     def __str__(self):
         return self.document_number
+
+    @property
+    def is_historical(self) -> bool:
+        return self.historical_import_id is not None
 
     def get_status_display(self):
         return self.status_definition.name

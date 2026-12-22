@@ -44,6 +44,7 @@ function setup(context: any, file: string, count = 101) {
     },
   }
   const harness = createVueHarness({
+    '@/components/document/HistoricalImport.vue': {},
     '@/host': { applicationRoot: () => null },
     '@/stores/auth': { useAuthStore: () => ({
       can: (grant: string) => ['formats.view', 'formats.activate', 'formats.delete', 'categories.view', 'numbers.generate'].includes(grant),

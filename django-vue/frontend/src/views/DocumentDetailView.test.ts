@@ -97,3 +97,19 @@ test('multiple dropped files are checked individually and a failed upload does n
   assert.equal(state.uploading, '')
   assert.equal(messages[0][0], 'success')
 })
+
+test('historical document distinguishes its date and importer from generation', async t => {
+  const { mount, documentsApi } = setup(t, [])
+  documentsApi.getDocument = async id => ({ data: { data: {
+    ...document(id, '00042'), format_total: 1, is_historical: true, generated_by: null, sequence_value: null,
+    generated_at: '2021-03-05T09:00:00Z', imported_by_username: 'operator',
+    imported_at: '2026-03-01T12:00:00Z',
+  } } })
+  const view = mount('@/views/DocumentDetailView.vue')
+  await flushPromises()
+  const details = view.find('dl')!.children.map(item => item.text)
+  assert.ok(details.includes('Geçmiş belge'))
+  assert.ok(details.includes('05.03.2021'))
+  assert.ok(details.includes('Aktaran') && details.includes('operator'))
+  assert.ok(!details.includes('Sıra numarası') && !details.includes('Oluşturan'))
+})

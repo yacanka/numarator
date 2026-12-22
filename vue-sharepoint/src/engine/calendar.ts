@@ -71,6 +71,15 @@ export function periodStart(now: Date, period: ResetPeriod): Date | null {
     case 'yearly': start.setUTCMonth(0, 1); break
     default: throw new Error('Geçersiz sıfırlama periyodu.')
   }
+  return fromWallTime(start)
+}
+
+/** A date-only historical document uses local noon, away from DST transitions. */
+export function istanbulNoon(day: string) {
+  return fromWallTime(new Date(day + 'T12:00:00Z'))
+}
+
+function fromWallTime(start: Date) {
   // Resolve the offset at the boundary, which may differ from today's offset
   // for dates before Turkey switched to permanent UTC+3.
   const utc = new Date(start)

@@ -71,9 +71,17 @@ async function copyNumber() {
       <div class="info">
         <n-card title="Belge bilgileri">
           <dl>
-            <dt>Sıra numarası</dt><dd>{{ doc.sequence_value }}</dd>
-            <dt>Oluşturan</dt><dd>{{ doc.generated_by_username || '—' }}</dd>
-            <dt>Oluşturulma</dt><dd>{{ date(doc.generated_at) }}</dd>
+            <template v-if="doc.is_historical">
+              <dt>Kaynak</dt><dd>Geçmiş belge</dd>
+              <dt>Belge tarihi</dt><dd>{{ new Date(doc.generated_at).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' }) }}</dd>
+              <dt>Aktaran</dt><dd>{{ doc.imported_by_username || '—' }}</dd>
+              <dt>Aktarım tarihi</dt><dd>{{ doc.imported_at ? date(doc.imported_at) : '—' }}</dd>
+            </template>
+            <template v-else>
+              <dt>Sıra numarası</dt><dd>{{ doc.sequence_value }}</dd>
+              <dt>Oluşturan</dt><dd>{{ doc.generated_by_username || '—' }}</dd>
+              <dt>Oluşturulma</dt><dd>{{ date(doc.generated_at) }}</dd>
+            </template>
             <template v-if="doc.used_at">
               <dt>Kullanım</dt><dd>{{ date(doc.used_at) }}</dd>
             </template>

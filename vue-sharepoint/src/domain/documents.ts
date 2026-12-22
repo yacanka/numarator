@@ -1,4 +1,4 @@
-import type { GeneratedDocument as Document } from '../types/index.ts'
+import type { DocumentFormat, GeneratedDocument as Document } from '../types/index.ts'
 import type { Store, Row } from '../sharepoint/store.ts'
 import { odataString, readBatchSize } from '../sharepoint/store.ts'
 import { renderNumber, sequenceGroup } from '../engine/index.ts'
@@ -40,7 +40,7 @@ function documentRecord(row:Row | undefined,snap:Row) {
 export function readDocument(row:Row | undefined,snap:Row) {
   return documentRecord(row,snap)?.document
 }
-async function numbered(db:Store,digest:string) {
+export async function numbered(db:Store,digest:string) {
   return (await db.rows(lists.Documents,{filter:'NumNumber eq '+odataString(digest),top:1}))[0]
 }
 async function materialize(db:Store,keys:string[]) {
@@ -57,32 +57,54 @@ async function materialize(db:Store,keys:string[]) {
     return docs
   })
 }
+type Render = (seq:bigint)=>string
+async function candidatesFor(last:bigint,step:bigint,required:number,length:number,render:Render) {
+  const rendered = []
+  for (let i=0;i<length;i++) {
+    const sequence = last + BigInt(i+1)*step
+    try {
+      rendered.push({sequence,number:render(sequence)})
+    } catch (error) {
+      // Lookahead can cross the length, validation or integer boundary.
+      // A later iteration will surface this error if that value is needed.
+      if (i<required) throw error
+      break
+    }
+  }
+  return Promise.all(rendered.map(async item=>({...item,digest:await hash(item.number)})))
+}
+
 // Consume candidate sequences in order. A collision advances the sequence,
 // but never consumes an output slot or allocates beyond the last accepted number.
-async function allocate(db:Store, count:number, start:bigint, step:bigint, render:(seq:bigint)=>string) {
+async function allocate(db:Store, count:number, start:bigint, step:bigint, format:DocumentFormat, render:Render) {
   const accepted = []
   const used = new Set<string>()
+  const sequential = format.segments_config.some(segment=>segment.type==='sequence')
+  const deterministic = sequential && !format.segments_config.some(segment=>segment.type==='random')
+  let lookahead = false
   let last = start
   let attempts = 0
   while (accepted.length < count) {
-    const length = Math.min(count-accepted.length, db.lookupMany ? readBatchSize : 1)
-    const candidates = await Promise.all(Array.from({length},async (_,i)=>{
-      const sequence = last + BigInt(i+1)*step
-      const number = render(sequence)
-      return {sequence,number,digest:await hash(number)}
-    }))
-    const found = length>1 && db.lookupMany
+    const remaining = count-accepted.length
+    const length = db.lookupMany ? (lookahead ? readBatchSize : Math.min(remaining,readBatchSize)) : 1
+    const candidates = await candidatesFor(last,step,remaining,length,render)
+    const found = candidates.length>1 && db.lookupMany
       ? await db.lookupMany(lists.Documents,'NumNumber',candidates.map(c=>c.digest)) : undefined
     for (const candidate of candidates) {
       last = candidate.sequence
       const digest = candidate.digest
       if (used.has(digest) || (found ? found.has(digest) : await numbered(db,digest))) {
-        if (++attempts===5) fail('Benzersiz numara üretilemedi. Formatı kontrol edin.',409)
+        // A visible sequence keeps advancing across arbitrarily long occupied
+        // runs. Without it, a constant or random format may never converge.
+        if (!sequential && ++attempts===5) fail('Benzersiz numara üretilemedi. Formatı kontrol edin.',409)
+        lookahead = deterministic
         continue
       }
       used.add(digest)
       accepted.push(candidate)
+      if (accepted.length===count) break
       attempts = 0
+      lookahead = false
     }
   }
   return {accepted,last}
@@ -104,7 +126,7 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
       byKey(db,'Formats',formatId),counts(db,snap),
       requireStatus(db,snap,'active'),
     ])
-    const f = visible<import('../types/index.ts').DocumentFormat & {deleted?:boolean}>(format,snap)
+    const f = visible<DocumentFormat & {deleted?:boolean}>(format,snap)
     if (!f || f.deleted || f.status!=='active') return fail('Yalnızca aktif formatlardan numara üretilebilir.',409)
     if (expected_revision !== undefined && expected_revision !== f.revision)
       return fail('Format değişti. Formatı yeniden seçin.',409)
@@ -115,7 +137,7 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
     const value = sequence.current(f.sequence_reset_period)
     const step = BigInt(f.sequence_step)
     const start = value===undefined ? BigInt(f.sequence_start)-step : BigInt(value)
-    const {accepted,last} = await allocate(db,count,start,step,seq=>renderNumber(f,context_data,user.username,seq,now))
+    const {accepted,last} = await allocate(db,count,start,step,f,seq=>renderNumber(f,context_data,user.username,seq,now))
     const changes:Change[] = []
     const issueKeys:string[] = []
     for (const {sequence,number,digest} of accepted) {

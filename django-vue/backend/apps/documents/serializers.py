@@ -42,10 +42,13 @@ class GeneratedDocumentSerializer(serializers.ModelSerializer):
     status = serializers.CharField(read_only=True)
     format_code = serializers.CharField(source='format.code', read_only=True)
     format_name = serializers.CharField(source='format.name', read_only=True)
-    generated_by_username = serializers.CharField(
-        source='generated_by.username',
-        read_only=True
+    generated_by_username = serializers.CharField(source='generated_by.username', read_only=True, default='')
+    is_historical = serializers.BooleanField(read_only=True)
+    imported_by = serializers.IntegerField(source='historical_import.imported_by_id', read_only=True, allow_null=True)
+    imported_by_username = serializers.CharField(
+        source='historical_import.imported_by_username', read_only=True, default='',
     )
+    imported_at = serializers.DateTimeField(source='historical_import.imported_at', read_only=True, allow_null=True)
 
     class Meta:
         model = GeneratedDocument
@@ -55,6 +58,7 @@ class GeneratedDocumentSerializer(serializers.ModelSerializer):
             'context_data', 'metadata',
             'external_reference',
             'generated_by', 'generated_by_username',
+            'is_historical', 'imported_by', 'imported_by_username', 'imported_at',
             'generated_at', 'used_at', 'cancelled_at', 'cancellation_reason',
         ]
         read_only_fields = ['id', 'document_number', 'sequence_value', 'generated_at']

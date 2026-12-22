@@ -5,7 +5,7 @@ import threading
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import cached_property
-from itertools import islice
+from itertools import count, islice
 from typing import Any, Dict, List, Optional
 
 from django.core.cache import cache
@@ -19,7 +19,7 @@ from apps.core.exceptions import DuplicateNumberError, GenerationBusy
 
 from .segments import (
     BaseSegment, ChecksumSegment, ContextSegment, SegmentConfig, SelectSegment, UserCodeSegment,
-    get_segment_class, grouped_keys,
+    SequenceSegment, get_segment_class, grouped_keys,
 )
 
 logger = logging.getLogger(__name__)
@@ -172,7 +172,10 @@ class DocumentNumberGenerator:
         source_credential,
         external_reference,
     ):
-        for attempt in range(self.MAX_DUPLICATE_RETRIES):
+        sequential = any(isinstance(segment, SequenceSegment) for segment in self.segments)
+        # Only a visible sequence guarantees progress through occupied numbers.
+        attempts = count() if sequential else range(self.MAX_DUPLICATE_RETRIES)
+        for attempt in attempts:
             try:
                 return self._generate_internal(
                     context_data,
@@ -180,6 +183,7 @@ class DocumentNumberGenerator:
                     metadata,
                     source_credential,
                     external_reference,
+                    scan=sequential and attempt > 0,
                 )
             except DuplicateNumberError:
                 logger.warning('Duplicate document number retry=%s', attempt + 1)
@@ -192,6 +196,8 @@ class DocumentNumberGenerator:
         metadata,
         source_credential,
         external_reference,
+        *,
+        scan,
     ):
         from apps.documents.models import GeneratedDocument
 
@@ -201,9 +207,9 @@ class DocumentNumberGenerator:
             for segment in self.segments
             if isinstance(segment, SelectSegment) and segment.config.get('group_sequence') is True
         }
-        sequence_value = self._get_next_sequence(now, group_digest(codes))
-        context = self._build_context(now, sequence_value, context_data, user)
-        document_number = self._render_number(context)
+        sequence = self._get_next_sequence(now, group_digest(codes))
+        context = self._build_context(now, sequence.current_value, context_data, user)
+        document_number = self._next_available(sequence, context) if scan else self._render_number(context)
         self._validate_document_number(document_number)
         try:
             # Roll back only this insert on a collision. Keep the candidate's
@@ -212,7 +218,7 @@ class DocumentNumberGenerator:
                 return GeneratedDocument.objects.create(
                     format=self.format,
                     document_number=document_number,
-                    sequence_value=sequence_value,
+                    sequence_value=sequence.current_value,
                     context_data=context_data or {},
                     generated_by=user,
                     generated_at=now,
@@ -224,6 +230,26 @@ class DocumentNumberGenerator:
             if self._is_number_collision(error, GeneratedDocument):
                 raise DuplicateNumberError() from error
             raise
+
+    def _next_available(self, sequence, context):
+        """On collision, skip occupied runs in windows while holding the counter lock."""
+        from apps.documents.models import GeneratedDocument
+
+        candidates = iter(range(sequence.current_value, 2**63, sequence.step))
+        while window := list(islice(candidates, 64)):
+            numbers = [
+                self._render_number({**context, 'sequence_value': value}) for value in window
+            ]
+            occupied = set(GeneratedDocument.objects.filter(document_number__in=numbers)
+                           .order_by().values_list('document_number', flat=True))
+            for value, number in zip(window, numbers):
+                if number in occupied:
+                    continue
+                if value != sequence.current_value:
+                    sequence.current_value = value
+                    sequence.save(update_fields=['current_value', 'updated_at'])
+                return number
+        raise ValueError('Sequence cannot advance within the supported integer range')
 
     @staticmethod
     def _is_number_collision(error, document_model) -> bool:
@@ -282,7 +308,7 @@ class DocumentNumberGenerator:
 
         now = timezone.now()
         period = self.format.sequence_reset_period
-        documents = self.format.generated_documents.all()
+        documents = self.format.generated_documents.filter(historical_import__isnull=True)
         if period != 'never':
             today = timezone.localdate(now)
             start = {
@@ -335,7 +361,7 @@ class DocumentNumberGenerator:
             FormatSequence.objects.bulk_update(updates, ['current_value', 'updated_at'])
             FormatSequence.objects.bulk_create(additions)
 
-    def _get_next_sequence(self, now, group_key) -> int:
+    def _get_next_sequence(self, now, group_key):
         from apps.formats.models import FormatSequence
 
         period_key = self._get_period_key(now, self.format.sequence_reset_period)
@@ -346,13 +372,13 @@ class DocumentNumberGenerator:
             defaults=self._sequence_defaults(),
         )
         if created:
-            return sequence.current_value
+            return sequence
         sequence.step = self.format.sequence_step
         if sequence.step < 1 or sequence.current_value > 2**63 - 1 - sequence.step:
             raise ValueError('Sequence cannot advance within the supported integer range')
         sequence.current_value += sequence.step
         sequence.save(update_fields=['current_value', 'step', 'updated_at'])
-        return sequence.current_value
+        return sequence
 
     def _sequence_defaults(self) -> Dict[str, int]:
         if self.format.sequence_step < 1:

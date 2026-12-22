@@ -56,9 +56,14 @@ export function relations(db:Store) {
       }
       case 'Documents': {
         const f = await parent('Formats',data.format)
-        return {Title:label(data.document_number),NumDocumentNumber:data.document_number,
-          NumFormat:f.NumKey,FormatLookupId:f.Id,NumStatus:data.status,NumSequence:String(data.sequence_value),
-          NumActor:String(data.generated_by),GeneratedById:data.generated_by,NumLogin:label(data.generated_by_username),
+        const imported = data.is_historical === true
+        if (imported && (data.sequence_value !== null || data.generated_by !== null ||
+            data.generated_by_username !== '' || !Number.isSafeInteger(data.imported_by) || data.imported_by < 1 ||
+            !data.imported_by_username || !Number.isFinite(Date.parse(data.imported_at))))
+          return fail('Geçmiş belge aktarım bilgileri eksik.',409)
+        return {Title:label(data.document_number),NumDocumentNumber:label(data.document_number),
+          NumFormat:f.NumKey,FormatLookupId:f.Id,NumStatus:data.status,NumSequence:imported?null:String(data.sequence_value),
+          NumActor:imported?null:String(data.generated_by),GeneratedById:data.generated_by,NumLogin:imported?null:label(data.generated_by_username),
           NumReference:data.external_reference||null}
       }
       case 'Sequences':

@@ -78,7 +78,7 @@ class AnalysisReport(serializers.Serializer):
 
 
 def matching_documents(filters):
-    documents = GeneratedDocument.objects.all()
+    documents = GeneratedDocument.objects.filter(historical_import__isnull=True)
     start, end = filters.get('date_from'), filters.get('date_to')
     if start and start != start.min:
         documents = documents.filter(generated_at__gte=datetime.combine(start, time.min, REPORT_ZONE))
