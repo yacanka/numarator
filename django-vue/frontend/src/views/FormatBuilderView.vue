@@ -10,6 +10,7 @@ import {
 import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline, TrashOutline, CreateOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 import { useFormatsStore } from '@/stores/formats'
+import { lengthBounds } from '@/engine/segmentRules'
 import { editableSegment, useFormatGuard } from '@/composables/useFormatGuard'
 import { optionsError } from '@/composables/useSavedLists'
 import GenerateModal from '@/components/document/GenerateModal.vue'
@@ -617,7 +618,10 @@ function getSegmentDescription(segment: SegmentConfig) {
     case 'sequence': return `${config.padding || 4} basamak`
     case 'select': return `${config.key} · ${config.options?.length ?? 0} seçenek`
     case 'user_code': return 'Hesabın kullanıcı adı'
-    case 'random': return `${config.length || 6} karakter`
+    case 'random': {
+      const { min, max } = lengthBounds(config, true)
+      return min === max ? `${min} karakter` : `${min}–${max} karakter`
+    }
     case 'checksum': return config.algorithm || 'mod10'
     case 'context': return `key: ${config.key || ''}`
     case 'separator': return `"${config.value || '-'}"`

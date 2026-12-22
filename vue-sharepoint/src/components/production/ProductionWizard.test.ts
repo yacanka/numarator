@@ -189,3 +189,18 @@ test('invalid characters and short values cannot enter production', async t => {
   await state.advance()
   assert.equal(requests.length, 1)
 })
+
+test('advanced patterns set the wizard length and reject invalid complete answers', async t => {
+  const { state, number, requests } = setup(t, [
+    { type: 'context', order: 0, config: { key: 'code', char_types: ['advanced'], pattern: '[ÇŞ][0-9]{10}' } },
+    { type: 'random', order: 1, config: { char_types: ['advanced'], pattern: '[0-9]{2}' } },
+  ])
+  assert.equal(state.step.maxLength, 11)
+  state.value = 'Ç123456789X'
+  await state.advance()
+  assert.equal(requests.length, 0)
+  state.value = 'Ç1234567890'
+  assert.equal(number(), 'Ç1234567890XX')
+  await state.advance()
+  assert.equal(requests.length, 1)
+})

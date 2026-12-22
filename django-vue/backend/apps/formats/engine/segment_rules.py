@@ -7,11 +7,12 @@ import math
 import re
 import secrets
 import string
+import unicodedata
 from dataclasses import dataclass
 
 
 CHARACTERS = {
-    'alpha': string.ascii_uppercase,
+    'alpha': string.ascii_uppercase + 'ÇĞİÖŞÜ',
     'numeric': string.digits,
     'hex': string.digits + 'ABCDEF',
     'turkish': 'ÇĞİÖŞÜ',
@@ -28,11 +29,20 @@ def _characters(options):
     custom = options.get('custom_chars', '')
     if not isinstance(custom, str) or len(custom) > 64 or not custom.isprintable() or custom != custom.upper():
         raise ValueError('Özel karakter kümesi en çok 64 yazdırılabilir karakter içermeli, küçük harf içermemelidir.')
+    if selected == ['advanced']:
+        if custom:
+            raise ValueError('Gelişmiş tek başına seçilmelidir.')
+        return ''
     choices = {**CHARACTERS, 'custom': custom}
     if (not isinstance(selected, list) or len(selected) > len(choices)
             or not all(isinstance(name, str) and name in choices for name in selected)
             or len(set(selected)) != len(selected)):
         raise ValueError('Geçersiz karakter türü.')
+    # Legacy custom + special stored a union. New special selections override punctuation.
+    if 'special' in selected and 'custom' not in selected and custom:
+        if any(unicodedata.category(char)[0] not in 'PS' for char in custom):
+            raise ValueError('Özel karakterler kümesine yalnızca noktalama işaretleri ve simgeler girin.')
+        choices['special'] = custom
     if 'custom' in selected and not custom:
         raise ValueError('Özel karakter kümesini doldurun.')
     return ''.join(dict.fromkeys(char for name in selected for char in choices[name]))
@@ -109,7 +119,11 @@ class _Pattern:
 
 class SegmentRules:
     def __init__(self, options, *, random=False):
-        if random:
+        advanced = options.get('char_types') == ['advanced']
+        source = options.get('pattern', '')
+        if advanced:
+            self.minimum, self.maximum = (1, 20) if source else ((6, 6) if random else (1, 10))
+        elif random:
             self.minimum = self.maximum = options.get('length', 6)
         else:
             self.minimum = options.get('min_length', 1)
@@ -119,7 +133,6 @@ class SegmentRules:
             raise ValueError('Uzunluk aralığı 1–20 olmalıdır.')
 
         self.allowed = _characters(options)
-        source = options.get('pattern', '')
         pattern = _Pattern(source)
         self.atoms = list(pattern.atoms(self.allowed))
         if not source and random:
@@ -129,6 +142,9 @@ class SegmentRules:
         self.longest = sum(atom.maximum for atom in self.atoms)
         if source and (self.shortest > self.maximum or self.longest < self.minimum):
             raise ValueError('Desen ve uzunluk sınırları çelişiyor.')
+        if advanced and source:
+            self.minimum = max(self.minimum, self.shortest)
+            self.maximum = min(self.maximum, self.longest)
         if not random:
             self._validate_context(options)
 
@@ -171,9 +187,11 @@ class SegmentRules:
         return len(text) in offsets
 
     def generate(self):
-        """Choose counts that leave a feasible suffix for the fixed length."""
+        """Choose an attainable length and leave a feasible suffix at each step."""
         shortest, longest = self.shortest, self.longest
-        remaining = self.maximum
+        remaining = self.minimum
+        if self.maximum != self.minimum:
+            remaining += secrets.randbelow(self.maximum - self.minimum + 1)
         result = []
         for atom in self.atoms:
             shortest -= atom.minimum

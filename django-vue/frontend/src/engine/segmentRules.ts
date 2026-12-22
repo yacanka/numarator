@@ -8,19 +8,19 @@ const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const punctuation = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))
   .filter(c => !/[A-Za-z0-9]/.test(c)).join('')
 const alphabets: Record<string, string> = {
-  alpha: letters, turkish: 'ÇĞİÖŞÜ', numeric: digits, hex: digits + 'ABCDEF', special: punctuation, space: ' ',
+  alpha: letters + 'ÇĞİÖŞÜ', numeric: digits, special: punctuation, space: ' ',
+  // Retain removed choices for formats saved with the previous editor.
+  turkish: 'ÇĞİÖŞÜ', hex: digits + 'ABCDEF',
 }
 export const legacyAlphabets: Record<string, string> = {
   numeric: digits, alpha: letters, alphanumeric: letters + digits, hex: alphabets.hex,
 }
 export const charTypeOptions = [
-  { value: 'alpha', label: 'Büyük harfler (A-Z)' },
-  { value: 'turkish', label: 'Türkçe büyük harfler (ÇĞİÖŞÜ)' },
+  { value: 'alpha', label: 'Büyük harfler' },
   { value: 'numeric', label: 'Rakamlar (0-9)' },
-  { value: 'hex', label: 'Hex (0-9, A-F)' },
   { value: 'special', label: 'Özel karakterler' },
   { value: 'space', label: 'Boşluk' },
-  { value: 'custom', label: 'Özel karakter kümesi' },
+  { value: 'advanced', label: 'Gelişmiş' },
 ]
 
 const owns = (object: Config, key: string) => Object.prototype.hasOwnProperty.call(object, key)
@@ -38,22 +38,44 @@ function fits(text: string, limit: number): boolean {
 }
 
 function selection({ char_types = [], custom_chars = '' }: Config) {
-  if (!Array.isArray(char_types) || char_types.length > charTypeOptions.length ||
+  if (!Array.isArray(char_types) || char_types.length > Object.keys(alphabets).length + 1 ||
       new Set(char_types).size !== char_types.length) throw new Error('Karakter türlerini kontrol edin.')
   if (typeof custom_chars !== 'string' || !fits(custom_chars, 64) ||
       !printable(custom_chars) || custom_chars.toUpperCase() !== custom_chars) {
     throw new Error('Özel kümede en fazla 64 yazdırılabilir karakter kullanın. Küçük harf kullanmayın.')
   }
+  if (char_types.includes('advanced')) {
+    if (char_types.length !== 1 || custom_chars) throw new Error('Gelişmiş tek başına seçilmelidir.')
+    return
+  }
   if (!char_types.length) return
+  const override = char_types.includes('special') && !char_types.includes('custom') && custom_chars
+  if (override && /[^\p{P}\p{S}]/u.test(override)) {
+    throw new Error('Özel karakterler kümesine yalnızca noktalama işaretleri ve simgeler girin.')
+  }
   const chars = new Set<string>()
   for (const name of char_types) {
     if (name === 'custom' && !custom_chars) throw new Error('Özel karakter kümesini girin.')
     if (name !== 'custom' && (typeof name !== 'string' || !owns(alphabets, name))) {
       throw new Error('Geçersiz karakter türü.')
     }
-    for (const char of name === 'custom' ? custom_chars : alphabets[name]) chars.add(char)
+    const useCustom = name === 'custom' || (name === 'special' && override)
+    for (const char of useCustom ? custom_chars : alphabets[name]) chars.add(char)
   }
   return chars
+}
+
+// Removed choices may have been combined. Carry the complete alphabet over
+// when an editor explicitly converts one of those definitions to a pattern.
+export function legacyPattern(config: Config, random: boolean) {
+  if (config.pattern) return config.pattern
+  const types: string[] = config.char_types ?? [config.char_type]
+  const chars = selection({ ...config, char_types: types })
+  if (!chars) return ''
+  const members = types.length === 1 && types[0] === 'hex'
+    ? '0-9A-F' : [...chars].join('').replace(/[\\[\]^-]/g, '\\$&')
+  const { min, max } = lengthBounds(config, random)
+  return '[' + members + ']{' + (min === max ? min : min + ',' + max) + '}'
 }
 
 function syntaxError(): never {
@@ -124,19 +146,29 @@ function randomAlphabet(config: Config, allowed?: Set<string>) {
 
 function compile(config: Config, random: boolean): Rules {
   const { length = 6, min_length = 1, max_length = 10, pattern = '' } = config
-  const min = random ? length : min_length
-  const max = random ? length : max_length
+  const allowed = selection(config)
+  const advanced = config.char_types?.[0] === 'advanced'
+  let min = random ? length : min_length
+  let max = random ? length : max_length
+  if (advanced) {
+    // Hidden fields must never constrain the pattern. A blank pattern uses the usual defaults.
+    min = !pattern && random ? 6 : 1
+    max = pattern ? 20 : random ? 6 : 10
+  }
   if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || min > max || max > 20) {
     throw new Error('Uzunluk 1–20 olmalı ve minimum değer maksimumu aşmamalıdır.')
   }
   if (typeof pattern !== 'string' || !fits(pattern, 200) ||
       !printable(pattern) || pattern.toUpperCase() !== pattern) syntaxError()
-  const allowed = selection(config)
   const atoms = parse(pattern, allowed)
   if (!pattern && random) atoms.push({ chars: randomAlphabet(config, allowed), min, max })
   const shortest = atoms.reduce((n, a) => n + a.min, 0)
   const longest = atoms.reduce((n, a) => n + a.max, 0)
   if (pattern && (shortest > max || longest < min)) throw new Error('Desen ile uzunluk sınırları çelişiyor.')
+  if (advanced && pattern) {
+    min = Math.max(min, shortest)
+    max = Math.min(max, longest)
+  }
   if (!random) {
     const onlySpaces = pattern
       ? !atoms.some(a => (a.min || shortest < max) && a.chars.some(c => c !== ' '))
@@ -144,6 +176,15 @@ function compile(config: Config, random: boolean): Rules {
     if (onlySpaces) throw new Error('Alan yalnızca boşluktan oluşamaz.')
   }
   return { min, max, allowed, atoms, shortest, longest }
+}
+
+export function lengthBounds(config: Config, random = false) {
+  if (config.char_types?.[0] === 'advanced') {
+    const { min, max } = compile(config, random)
+    return { min, max }
+  }
+  const length = config.length ?? 6
+  return random ? { min: length, max: length } : { min: config.min_length ?? 1, max: config.max_length ?? 10 }
 }
 
 // Keep all reachable input positions once per atom instead of backtracking.
@@ -201,7 +242,7 @@ export function acceptsInput(config: Config, value: string): boolean {
     const allowed = selection(config)
     const text = value.toUpperCase()
     const chars = [...text]
-    return chars.length <= (config.max_length ?? 10) && printable(text) &&
+    return chars.length <= lengthBounds(config).max && printable(text) &&
       (!allowed || chars.every(c => allowed.has(c)))
   } catch {
     return false
@@ -241,6 +282,9 @@ export function sampleRandom(config: Config): string {
   let suffixMin = rules.shortest
   let suffixMax = rules.longest
   let remaining = rules.min
+  if (rules.min !== rules.max) {
+    remaining += sample(Array.from({ length: rules.max - rules.min + 1 }, (_, i) => i), 1)[0]
+  }
   let result = ''
   for (const atom of rules.atoms) {
     suffixMin -= atom.min

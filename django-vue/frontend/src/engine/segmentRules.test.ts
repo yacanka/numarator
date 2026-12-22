@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { acceptsInput, hasRules, ruleError, sampleRandom, valueError } from './segmentRules.ts'
+import { charTypeOptions, acceptsInput, hasRules, ruleError, sampleRandom, valueError } from './segmentRules.ts'
 
 test('typing accepts incomplete input and validates the uppercased Unicode code points', () => {
   const config = { min_length: 3, max_length: 4, char_types: ['alpha', 'turkish', 'numeric', 'custom'], custom_chars: '_🚲' }
@@ -84,6 +84,47 @@ test('legacy lengths, truncation and random character types remain available', (
   assert.equal(acceptsInput({ max_length: 2 }, 'long'), true)
   assert.equal(valueError({ max_length: 2 }, 'long'), '')
   assert.match(sampleRandom({ char_type: 'numeric', length: 20 }), /^\d{20}$/)
-  assert.match(sampleRandom({ char_type: 'numeric', char_types: ['alpha'] }), /^[A-Z]{6}$/)
+  assert.match(sampleRandom({ char_type: 'alpha' }), /^[A-Z]{6}$/)
+  assert.match(sampleRandom({ char_type: 'numeric', char_types: ['alpha'] }), /^[A-ZÇĞİÖŞÜ]{6}$/)
   assert.ok(ruleError('random', { char_type: '__proto__' }))
+})
+
+test('upper case includes Turkish letters and an explicit special set replaces punctuation', () => {
+  assert.deepEqual(charTypeOptions.map(o => o.value), ['alpha', 'numeric', 'special', 'space', 'advanced'])
+  assert.equal(valueError({ char_types: ['alpha'] }, 'ÇĞİÖŞÜAZ'), '')
+  assert.equal(valueError({ char_types: ['special'], custom_chars: '' }, '@%_-'), '')
+  const config = { char_types: ['special', 'numeric'], custom_chars: '-_₺' }
+  assert.equal(valueError(config, '2₺_'), '')
+  assert.equal(acceptsInput(config, '@'), false)
+  assert.ok(valueError(config, '@'))
+  assert.equal(sampleRandom({ length: 4, char_types: ['special'], custom_chars: '_' }), '____')
+  for (const custom_chars of ['A', 'Ç', '0', ' ', '\t']) {
+    assert.ok(ruleError('context', { char_types: ['special'], custom_chars }))
+  }
+})
+
+test('advanced rules are exclusive, optional and independent of old length settings', () => {
+  const config = { char_types: ['advanced'] }
+  assert.equal(ruleError('context', config), '')
+  assert.equal(valueError({ ...config, pattern: '' }, 'ABC-123'), '')
+  assert.match(sampleRandom(config), /^[A-Z0-9]{6}$/)
+  assert.ok(ruleError('random', { char_types: ['numeric', 'advanced'] }))
+  for (const pattern of ['^$', '[Z-A]', 'A{4,2}', '[A-Z]{20}B', 'A+', '[İŞ']) {
+    assert.ok(ruleError('context', { ...config, pattern }))
+    assert.throws(() => sampleRandom({ ...config, pattern }))
+  }
+  const fixed = { ...config, pattern: '^[A-ZÇĞİÖŞÜ]{2}-[0-9]{9}$', length: 2, max_length: 2 }
+  assert.equal(acceptsInput(fixed, 'ÇŞ-123456789'), true)
+  assert.equal(valueError(fixed, 'ÇŞ-123456789'), '')
+  assert.ok(valueError(fixed, 'ÇŞ-12345678X'))
+  assert.ok(valueError({ ...config, pattern: '[A-Z]{2}' }, 'ÇŞ'))
+  for (const pattern of [fixed.pattern, 'K[İŞ]{0,2}[0-9]{1,4}', 'A{0,2}A[AB]{0,2}', '\\[[0-9]{2}\\]']) {
+    const regex = new RegExp('^(?:' + pattern + ')$', 'u')
+    for (let i = 0; i < 30; i++) {
+      const sample = sampleRandom({ ...config, pattern })
+      assert.match(sample, regex)
+      assert.equal(valueError({ ...config, pattern }, sample), '')
+      assert.ok(valueError({ ...config, pattern }, sample + '!'))
+    }
+  }
 })

@@ -14,6 +14,36 @@ def field(**options):
 
 
 class SegmentRuleTests(SimpleTestCase):
+    def test_combined_alphabet_and_special_override(self):
+        self.assertEqual(field(char_types=['alpha'], default='ÇĞİÖŞÜ').generate({}), 'ÇĞİÖŞÜ')
+        self.assertEqual(field(char_types=['special'], custom_chars='', default='@_-').generate({}), '@_-')
+        options = dict(char_types=['special'], custom_chars='₺')
+        self.assertEqual(RandomSegment(SegmentConfig(**options, length=3)).preview(), '₺₺₺')
+        with self.assertRaises(ValueError):
+            field(**options, default='@')
+        for chars in ['A', 'Ç', '0', ' ', '\t']:
+            with self.assertRaises(ValueError):
+                field(char_types=['special'], custom_chars=chars)
+
+    def test_advanced_uses_the_entire_pattern_and_allows_an_empty_pattern(self):
+        advanced = dict(char_types=['advanced'])
+        self.assertRegex(RandomSegment(SegmentConfig(**advanced)).preview(), '^[A-Z0-9]{6}$')
+        self.assertEqual(field(**advanced, pattern='', default='AB-12').generate({}), 'AB-12')
+        with self.assertRaises(ValueError):
+            field(char_types=['advanced', 'alpha'])
+        for pattern in ('^$', '[Z-A]', 'A{4,2}', '[A-Z]{20}B', 'A+', '[İŞ'):
+            with self.assertRaises(ValueError):
+                field(**advanced, pattern=pattern)
+        for pattern in ('^[A-ZÇĞİÖŞÜ]{2}-[0-9]{9}$', 'K[İŞ]{0,2}[0-9]{1,4}', r'\[[0-9]{2}\]'):
+            generator = RandomSegment(SegmentConfig(**advanced, pattern=pattern, length=2))
+            segment = field(**advanced, pattern=pattern, max_length=2)
+            for _ in range(30):
+                sample = generator.preview()
+                self.assertRegex(sample, f'^(?:{pattern})$')
+                self.assertEqual(segment.generate({'context_data': {'unit': sample}}), sample)
+                with self.assertRaises(ValueError):
+                    segment.generate({'context_data': {'unit': sample + '!'}})
+
     def test_dynamic_value_and_default_use_the_same_rules(self):
         segment = field(min_length=2, max_length=3, char_types=['alpha', 'turkish', 'numeric', 'custom'],
                         custom_chars='-_', default='iç', pattern='^[A-ZÇ]{1,2}[-_0-9]{0,1}$')
@@ -95,6 +125,24 @@ class SegmentRuleApiTests(APITestCase):
                 {'type': 'sequence', 'config': {'padding': 2}},
             ],
         )
+
+    def test_advanced_pattern_and_special_characters_in_bulk_generation(self):
+        self.client.force_authenticate(self.user)
+        self.fmt.segments_config = [
+            {'type': 'context', 'config': {'key': 'unit', 'char_types': ['advanced'], 'pattern': '^[ÇŞ][0-9]{2}$'}},
+            {'type': 'random', 'config': {'char_types': ['special'], 'custom_chars': '-', 'length': 2}},
+            {'type': 'random', 'config': {'char_types': ['advanced'], 'pattern': 'TR[0-9]{2,4}'}},
+            {'type': 'sequence', 'config': {'padding': 2}},
+        ]
+        self.fmt.save()
+        url = f'/api/v1/formats/{self.fmt.pk}/generate/'
+        invalid = self.client.post(url, {'context_data': {'unit': 'Ç2X'}}, format='json')
+        self.assertEqual(invalid.status_code, 422)
+        self.assertFalse(self.fmt.sequences.exists())
+        response = self.client.post(url, {'context_data': {'unit': 'Ş12'}, 'count': 2}, format='json')
+        self.assertEqual(response.status_code, 200)
+        for index, document in enumerate(response.data['data'], 1):
+            self.assertRegex(document['document_number'], f'^Ş12--TR[0-9]{{2,4}}0{index}$')
 
     def test_repeated_keys_checked_in_preview_and_bulk_without_consuming_numbers(self):
         self.client.force_authenticate(self.user)

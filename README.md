@@ -59,7 +59,9 @@ Windows Manager'ın harici üretim veri dizini değişmedi.
 
 Segment paletindeki yıldız, türü hesabınıza kaydeder. Favoriler seçtiğiniz sırayla en üstte görünür. Yıldızı kaldırıp tekrar eklerseniz tür favorilerin sonuna taşınır. Format kartında ve düzenleyicide dinamik alanın etiketi (örneğin `[Birim]`), üretimde ise varsayılan veya girdiğiniz değer görünür.
 
-Yeni dinamik alanlarda en kısa ve en uzun değeri belirleyin. Birden çok karakter türü seçerseniz her birinin karakterlerini kullanabilirsiniz. Küçük harf kullanılamaz. Dinamik alanda ve rastgele segmentte isteğe bağlı desen sabit metin, karakter sınıfı ve sınırlı tekrar kabul eder. Örneğin `[A-Z]{2}[0-9]{4}` altı karakterle `AB1234` gibi bir sonuç verir. Desen ve uzunluk birbiriyle uyumlu olmalıdır. Eski tanımlar yeni kurallara geçirilene kadar eski davranışlarını korur.
+Dinamik Alan ve Rastgele segmentlerinde birden fazla karakter tipi seçebilirsiniz. **Büyük harfler** A–Z ile Ç, Ğ, İ, Ö, Ş ve Ü harflerini kapsar. **Özel karakterler** seçildiğinde küme alanını boş bırakırsanız varsayılan noktalama işaretleri ve simgeler kullanılır. Örneğin yalnızca tire ve alt çizgi için `-_` girin. Rakamlar gibi diğer seçimleriniz de geçerli kalır.
+
+**Gelişmiş** tek başına seçilir. Regex tüm değeri ve uzunluğunu belirler. Sabit metin, karakter sınıfları ve sınırlı tekrarlar desteklenir. Örneğin `[A-ZÇĞİÖŞÜ]{2}[0-9]{4}` deseni `ŞB1234` ile eşleşir. `[A-Z]` yalnızca ASCII harflerini kapsar. Sonuç 1–20 karakter olmalıdır. Regex boşsa dinamik alan 1–10 karakter kabul eder, rastgele segment A–Z ve 0–9 arasından 6 karakter üretir. Eski karakter seçeneklerini kullanan kayıtlar düzenleyicide **Yeni karakter kurallarına geç** ile dönüştürülebilir.
 
 Güncellemede Django veritabanı geçişlerini çalıştırın. SharePoint'te site sahibi olarak **KUR** ile eksik listeleri ve izinleri tamamlayın.
 

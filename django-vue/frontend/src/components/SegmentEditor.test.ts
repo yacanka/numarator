@@ -238,3 +238,60 @@ test('dynamic rule edits validate defaults and sample values before applying', t
   view.state.localSegment.config.pattern = '[0-9]{4}'
   assert.equal(view.state.canApply, false)
 })
+
+for (const type of ['context', 'random']) {
+  test(type + ' editor switches exclusively between special characters and advanced regex', async t => {
+    const view = createVueHarness({ '@/api/savedLists': { savedListsApi: {} } }).mount('@/components/format/SegmentEditor.vue', {
+      segment: { type, config: { char_types: [] } },
+    })
+    t.after(view.unmount)
+    const labels = () => flatten(view.find('NForm')).map(node => node.props.label)
+    const { config, setCharacterTypes } = view.state
+    assert.ok(!labels().includes('Regex'))
+    setCharacterTypes(['alpha', 'special'])
+    await flushPromises()
+    assert.ok(labels().includes('Özel karakterler kümesi'))
+    config.custom_chars = '-_'
+    setCharacterTypes(['alpha', 'special', 'advanced'])
+    await flushPromises()
+    assert.deepEqual([...config.char_types], ['advanced'])
+    assert.ok(!('custom_chars' in config))
+    assert.ok(labels().includes('Regex'))
+    assert.ok(!labels().includes('Özel karakterler kümesi'))
+    assert.equal(view.find('NInputNumber'), undefined)
+    assert.equal(view.state.canApply, true)
+    config.pattern = '[A-Z]{2}[0-9]{4}'
+    assert.equal(view.state.canApply, true)
+    config.pattern = '[A-Z]{2,1}'
+    assert.equal(view.state.canApply, false)
+    setCharacterTypes(['advanced', 'numeric'])
+    await flushPromises()
+    assert.deepEqual([...config.char_types], ['numeric'])
+    assert.ok(!('pattern' in config))
+    assert.ok(!labels().includes('Regex'))
+    assert.equal(view.state.canApply, true)
+    setCharacterTypes(null)
+    assert.deepEqual([...config.char_types], [])
+  })
+}
+
+test('opening an older definition preserves it and conversion retains its full alphabet', async t => {
+  const segment = { type: 'random', config: { length: 4, char_types: ['hex', 'custom'], custom_chars: '-_]' } }
+  const applied: any[] = []
+  const view = createVueHarness({ '@/api/savedLists': { savedListsApi: {} } }).mount('@/components/format/SegmentEditor.vue', {
+    segment, onUpdate: (s: any) => applied.push(s),
+  })
+  t.after(view.unmount)
+  assert.equal(view.state.dirty, false)
+  assert.equal(view.state.legacy, true)
+  view.state.enableRules()
+  await flushPromises()
+  assert.equal(view.state.canApply, true)
+  view.state.handleSave()
+  assert.deepEqual([...applied[0].config.char_types], ['advanced'])
+  assert.equal('length' in applied[0].config, false)
+  assert.equal('custom_chars' in applied[0].config, false)
+  const pattern = new RegExp('^' + applied[0].config.pattern + '$', 'u')
+  assert.ok(pattern.test('F]_0') && pattern.test('A-11') && !pattern.test('G123'))
+  assert.deepEqual(segment.config.char_types, ['hex', 'custom'])
+})

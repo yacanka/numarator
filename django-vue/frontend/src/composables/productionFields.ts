@@ -1,5 +1,5 @@
 import type { SegmentConfig } from '@/types'
-import { acceptsInput, hasRules, valueError } from '@/engine/segmentRules'
+import { acceptsInput, hasRules, lengthBounds, valueError } from '@/engine/segmentRules'
 
 export interface ProductionStep {
   key: string
@@ -18,19 +18,21 @@ export function inputSteps(segments: SegmentConfig[]) {
     if (type !== 'context' && type !== 'select') continue
     const key = config.key
     const required = type === 'select' || config.default === undefined
+    const { min, max } = lengthBounds(config)
+    const rule = type === 'context' && hasRules(config) ? { ...config, min_length: min, max_length: max } : null
     const existing = fields.get(key)
     if (existing) {
       // Repeated context segments share a single value but can render different lengths.
-      if (hasRules(config)) existing.rules.push(config)
+      if (rule) existing.rules.push(rule)
       existing.required ||= required
-      existing.maxLength = Math.max(existing.maxLength, config.max_length ?? 10)
+      existing.maxLength = Math.max(existing.maxLength, max)
       continue
     }
     fields.set(key, {
       key, label: label?.trim() || key, description,
       options: type === 'select' ? config.options : undefined,
-      rules: type === 'context' && hasRules(config) ? [config] : [],
-      required, maxLength: config.max_length ?? 10,
+      rules: rule ? [rule] : [],
+      required, maxLength: max,
       initial: type === 'context' ? String(config.default ?? '') : '',
     })
   }

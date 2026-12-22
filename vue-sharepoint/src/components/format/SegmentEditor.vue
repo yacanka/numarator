@@ -7,7 +7,7 @@ import {
 } from 'naive-ui'
 import { AddOutline, SaveOutline, TrashOutline } from '@vicons/ionicons5'
 import { optionsError, useSavedLists } from '@/composables/useSavedLists'
-import { charTypeOptions, hasRules, ruleError, sampleRandom, valueError } from '@/engine/segmentRules'
+import { charTypeOptions, hasRules, legacyPattern, ruleError, sampleRandom, valueError } from '@/engine/segmentRules'
 import { editableSegment } from '@/composables/useFormatGuard'
 import type { ListChoice, SegmentConfig } from '@/types'
 
@@ -42,6 +42,10 @@ const config = computed(() => localSegment.value.config)
 const sample = ref('')
 const isDynamic = computed(() => localSegment.value.type === 'context')
 const hasCharacterSettings = computed(() => isDynamic.value || localSegment.value.type === 'random')
+const advanced = computed(() => config.value.char_types?.includes('advanced') === true)
+const legacy = computed(() => !hasRules(config.value) ||
+  config.value.char_types?.some((type: string) => ['hex', 'turkish', 'custom'].includes(type)) ||
+  (!!config.value.pattern && !advanced.value))
 const rulesError = computed(() => hasCharacterSettings.value
   ? ruleError(localSegment.value.type, config.value) : '')
 const sampleError = computed(() => isDynamic.value && sample.value && !rulesError.value
@@ -58,17 +62,38 @@ function setDefault(value: string) {
 function enableRules() {
   const c = config.value
   if (isDynamic.value) {
-    c.min_length = 1
+    c.min_length ??= 1
     c.max_length ??= 10
     if (c.default === '') delete c.default
   }
-  c.char_types = c.char_type === 'alphanumeric' ? ['alpha', 'numeric'] : c.char_type ? [c.char_type] : []
+  const types: string[] = c.char_types ?? (c.char_type === 'alphanumeric'
+    ? ['alpha', 'numeric'] : c.char_type ? [c.char_type] : [])
+  const needsPattern = c.pattern || types.includes('hex') ||
+    (types.includes('custom') && (types.includes('special') || /[^\p{P}\p{S}]/u.test(c.custom_chars)))
+  if (needsPattern) {
+    c.pattern = legacyPattern(c, !isDynamic.value)
+    setCharacterTypes(['advanced'])
+  } else {
+    const mapped = types.map(type => type === 'turkish' ? 'alpha' : type === 'custom' ? 'special' : type)
+    setCharacterTypes([...new Set(mapped)])
+  }
   delete c.char_type
 }
 
-function setCharacterTypes(types: string[]) {
-  config.value.char_types = types
-  if (!types.includes('custom')) delete config.value.custom_chars
+function setCharacterTypes(types: string[] | null) {
+  const c = config.value
+  const selected = types ?? []
+  // The last selection wins in both directions, including keyboard selection.
+  const next = selected.includes('advanced') && (!advanced.value || selected.length === 1)
+    ? ['advanced'] : selected.filter(type => type !== 'advanced')
+  c.char_types = next
+  if (!next.includes('special')) delete c.custom_chars
+  if (next.includes('advanced')) return
+  delete c.pattern
+  if (isDynamic.value) {
+    c.min_length ??= 1
+    c.max_length ??= 10
+  } else c.length ??= 6
 }
 
 const checksumOptions = [
@@ -122,6 +147,11 @@ const canApply = computed(() => !savingList.value && !choiceError.value && !rule
 
 function handleSave() {
   if (!canApply.value) return
+  if (advanced.value) {
+    delete config.value.length
+    delete config.value.min_length
+    delete config.value.max_length
+  }
   emit('update', localSegment.value)
 }
 </script>
@@ -265,7 +295,7 @@ function handleSave() {
 
       <!-- Random -->
       <template v-else-if="localSegment.type === 'random'">
-        <n-form-item label="Uzunluk">
+        <n-form-item v-if="!advanced" label="Uzunluk">
           <n-input-number
             v-model:value="localSegment.config.length"
             :min="1"
@@ -299,7 +329,7 @@ function handleSave() {
             placeholder="GEN"
           />
         </n-form-item>
-        <div :class="{ lengths: hasRules(config) }">
+        <div v-if="!advanced" :class="{ lengths: hasRules(config) }">
           <n-form-item v-if="hasRules(config)" label="Minimum Uzunluk">
             <n-input-number v-model:value="config.min_length" :min="1" :max="20" />
           </n-form-item>
@@ -319,23 +349,33 @@ function handleSave() {
         </n-form-item>
       </template>
       <template v-if="hasCharacterSettings">
-        <template v-if="!hasRules(config)">
+        <template v-if="legacy">
           <n-text depth="3">Mevcut alan eski kuralları kullanıyor.</n-text>
+          <code v-if="config.pattern">{{ config.pattern }}</code>
           <n-button block secondary @click="enableRules">Yeni karakter kurallarına geç</n-button>
         </template>
         <template v-else>
           <n-form-item label="Karakter Tipleri">
             <n-select :value="config.char_types ?? []" :options="charTypeOptions" multiple clearable
-              :placeholder="isDynamic ? 'Serbest' : config.pattern ? 'Desene göre' : 'A–Z ve 0–9'"
+              aria-label="Karakter Tipleri" :placeholder="isDynamic ? 'Serbest' : 'A–Z ve 0–9'"
               @update:value="setCharacterTypes" />
           </n-form-item>
-          <n-form-item v-if="config.char_types?.includes('custom')" label="Özel karakter kümesi">
-            <n-input v-model:value="config.custom_chars" placeholder="-_" />
-          </n-form-item>
-          <n-form-item label="Regex (isteğe bağlı)">
-            <n-input v-model:value="config.pattern" placeholder="[A-Z]{2}[0-9]{4}" />
-          </n-form-item>
-          <n-text depth="3">Sabit metin, [A-Z] gibi sınıflar ve {{ '{2}, {2,4}' }} gibi tekrarlar kullanın.</n-text>
+          <template v-if="config.char_types?.includes('special')">
+            <n-form-item label="Özel karakterler kümesi">
+              <n-input v-model:value="config.custom_chars" placeholder="Örn. -_/" />
+            </n-form-item>
+            <n-text depth="3">Boş bırakırsanız varsayılan işaretler kullanılır. Belirli işaretlere izin vermek için onları yan yana yazın.</n-text>
+          </template>
+          <template v-if="advanced">
+            <n-form-item label="Regex">
+              <n-input v-model:value="config.pattern" placeholder="[A-ZÇĞİÖŞÜ]{2}[0-9]{4}" />
+            </n-form-item>
+            <n-text depth="3">
+              Sabit metin, [A-Z] veya [A-ZÇĞİÖŞÜ] gibi sınıflar ve {{ '{2}, {2,4}' }} gibi tekrarlar kullanın.
+              Desen 1–20 karakterlik değerin tamamını belirler.
+              {{ isDynamic ? 'Boşsa 1–10 karakter kabul edilir.' : 'Boşsa A–Z ve 0–9 ile 6 karakter üretilir.' }}
+            </n-text>
+          </template>
           <n-form-item v-if="isDynamic" label="Örnek değer" class="sample">
             <n-input v-model:value="sample" placeholder="Değer deneyin" />
           </n-form-item>

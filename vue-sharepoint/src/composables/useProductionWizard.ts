@@ -3,6 +3,7 @@ import { useFormatsStore } from '@/stores/formats'
 import { useAuthStore } from '@/stores/auth'
 import type { DocumentFormat, GeneratedDocument, SegmentConfig } from '@/types'
 
+import { lengthBounds } from '@/engine/segmentRules'
 import { acceptsAnswer, answerError, inputSteps, type ProductionStep } from './productionFields'
 export type { ProductionStep } from './productionFields'
 
@@ -14,10 +15,10 @@ function segmentText(segment: SegmentConfig, value: string, dates: Record<string
     case 'date': return dates[config.format ?? 'YYYY'] ?? '[TARİH]'
     case 'user_code': return user || '[KULLANICI]'
     case 'sequence': return '#'.repeat(config.padding ?? 4)
-    case 'random': return 'X'.repeat(config.length ?? 6)
+    case 'random': return 'X'.repeat(lengthBounds(config, true).min)
     case 'checksum': return '#'
     case 'select': return value
-    case 'context': return [...value.toUpperCase()].slice(0, config.max_length ?? 10).join('')
+    case 'context': return [...value.toUpperCase()].slice(0, lengthBounds(config).max).join('')
   }
 }
 
