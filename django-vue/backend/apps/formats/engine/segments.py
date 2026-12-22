@@ -7,6 +7,7 @@ from typing import Any, Dict, Type
 from django.utils import timezone
 
 from .checksum import calculate_checksum
+from .segment_rules import RULE_KEYS, SegmentRules
 
 class SegmentConfig:
     def __init__(self, **kwargs):
@@ -170,6 +171,10 @@ class RandomSegment(BaseSegment):
     char_sets = {'numeric': string.digits, 'alpha': string.ascii_uppercase, 'alphanumeric': string.ascii_uppercase + string.digits, 'hex': '0123456789ABCDEF'}
 
     def validate_config(self) -> None:
+        self.rules = None
+        if RULE_KEYS.intersection(self.config.options):
+            self.rules = SegmentRules(self.config.options, random=True)
+            return
         length = self.config.get('length', 6)
         if not isinstance(length, int) or length < 1 or length > 20:
             raise ValueError('Length must be integer between 1 and 20')
@@ -178,6 +183,8 @@ class RandomSegment(BaseSegment):
 
     def generate(self, context: Dict[str, Any]) -> str:
         """Return a secure random string."""
+        if self.rules:
+            return self.rules.generate()
         chars = self.char_sets[self.config.get('char_type', 'alphanumeric')]
         return ''.join(secrets.choice(chars) for _ in range(self.config.get('length', 6)))
 
@@ -209,13 +216,20 @@ class ContextSegment(BaseSegment):
         key = self.config.get('key')
         if not isinstance(key, str) or not key.strip():
             raise ValueError("Context segment requires a nonempty string 'key'")
+        self.rules = None
+        if 'min_length' in self.config.options or RULE_KEYS.intersection(self.config.options):
+            self.rules = SegmentRules(self.config.options)
+            return
         max_length = self.config.get('max_length', 10)
         if type(max_length) is not int or max_length < 1:
             raise ValueError('Context max_length must be a positive integer')
 
     def generate(self, context: Dict[str, Any]) -> str:
         """Return the configured context value normalized to uppercase."""
-        value = context.get('context_data', {}).get(self.config.get('key'), self.config.get('default', 'UNKNOWN'))
+        fallback = self.config.get('default', None if self.rules else 'UNKNOWN')
+        value = context.get('context_data', {}).get(self.config.get('key'), fallback)
+        if self.rules:
+            return self.rules.normalize(value)
         return str(value).upper()[:self.config.get('max_length', 10)]
 
     def preview(self) -> str:

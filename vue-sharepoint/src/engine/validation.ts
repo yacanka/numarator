@@ -1,11 +1,7 @@
 import type { DocumentFormat, SegmentConfig } from '../types/index.ts'
 import { dateValues, periodHint } from './calendar.ts'
-
-const digits = '0123456789'
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-export const alphabets: Record<string, string> = {
-  numeric: digits, alpha: alphabet, alphanumeric: alphabet + digits, hex: digits + 'ABCDEF',
-}
+import { ruleError } from './segmentRules.ts'
+export { legacyAlphabets as alphabets } from './segmentRules.ts'
 
 const dateFormats = Object.keys(dateValues(new Date(0)))
 const periods = ['never', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly']
@@ -71,7 +67,9 @@ function validateSegment(segment: SegmentConfig) {
     throw new Error('Sayaç gruplandırması yalnızca seçim listelerinde açılıp kapatılabilir.')
   }
   const { value, format = 'YYYY', padding = 4, start = 1, step = 1, key,
-    length = 6, char_type = 'alphanumeric', algorithm = 'mod10', max_length = 10 } = config
+    algorithm = 'mod10', max_length = 10 } = config
+  const error = ruleError(type, config)
+  if (error) throw new Error(error)
   switch (type) {
     case 'static':
       if (typeof value !== 'string' || !value || [...value].length > 50) {
@@ -90,12 +88,7 @@ function validateSegment(segment: SegmentConfig) {
     case 'user_code':
       if (Object.keys(config).length) throw new Error('Kullanıcı kodu hesaptan otomatik alınır.')
       break
-    case 'random':
-      if (!integer(length, 1, 20)) throw new Error('Rastgele metin uzunluğu 1–20 arasında olmalıdır.')
-      if (typeof char_type !== 'string' || !Object.hasOwn(alphabets, char_type)) {
-        throw new Error('Geçersiz karakter türü.')
-      }
-      break
+    case 'random': break
     case 'checksum':
       if (!['luhn', 'mod10', 'mod11', 'simple'].includes(algorithm)) {
         throw new Error('Geçersiz kontrol basamağı algoritması.')

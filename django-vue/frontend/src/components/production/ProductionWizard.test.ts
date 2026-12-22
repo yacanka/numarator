@@ -171,3 +171,21 @@ test('result respects independent cancellation rights and refreshes a conflictin
   assert.equal(view.state.doc.status, 'used')
   assert.match(view.state.error, /değişti/)
 })
+
+test('invalid characters and short values cannot enter production', async t => {
+  const { state, requests } = setup(t, [
+    { type: 'context', label: 'Kod', config: { key: 'code', min_length: 2, max_length: 3, char_types: ['numeric'], pattern: '[0-9]{2}' } },
+  ])
+  state.value = 'x1'
+  assert.equal(state.value, '')
+  state.value = '1'
+  await state.advance()
+  assert.equal(requests.length, 0)
+  assert.ok(state.error)
+  state.value = '123'
+  await state.advance()
+  assert.equal(requests.length, 0)
+  state.value = '12'
+  await state.advance()
+  assert.equal(requests.length, 1)
+})

@@ -216,9 +216,9 @@ function createDefaultSegmentConfig(segmentType: string): Record<string, any> {
     sequence: { padding: 4, start: 1, step: 1 },
     select: { key: 'birim', options: [] },
     user_code: {},
-    random: { length: 6, char_type: 'alphanumeric' },
+    random: { length: 6, char_types: [] },
     checksum: { algorithm: 'mod10' },
-    context: { key: 'department', default: 'GEN' },
+    context: { key: 'department', default: 'GEN', min_length: 1, max_length: 10, char_types: [] },
     separator: { value: '-' },
   }
   return { ...(defaultConfigs[segmentType] || {}) }
@@ -612,7 +612,7 @@ function getSegmentDescription(segment: SegmentConfig) {
     case 'sequence': return `${config.padding || 4} basamak`
     case 'select': return `${config.key} · ${config.options?.length ?? 0} seçenek`
     case 'user_code': return 'Hesabın kullanıcı adı'
-    case 'random': return `${config.length || 6} ${config.char_type || 'alphanumeric'}`
+    case 'random': return `${config.length || 6} karakter`
     case 'checksum': return config.algorithm || 'mod10'
     case 'context': return `key: ${config.key || ''}`
     case 'separator': return `"${config.value || '-'}"`

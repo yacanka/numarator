@@ -1,12 +1,13 @@
 <!-- src/components/format/SegmentEditor.vue -->
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import {
   NForm, NFormItem, NInput, NSelect, NInputNumber, NAutoComplete, NCollapse, NCollapseItem, NIcon,
   NButton, NButtonGroup, NSpace, NText, NDivider, NDynamicInput, NPopconfirm, NCheckbox,
 } from 'naive-ui'
 import { AddOutline, SaveOutline, TrashOutline } from '@vicons/ionicons5'
 import { optionsError, useSavedLists } from '@/composables/useSavedLists'
+import { charTypeOptions, hasRules, ruleError, sampleRandom, valueError } from '@/engine/segmentRules'
 import { editableSegment } from '@/composables/useFormatGuard'
 import type { ListChoice, SegmentConfig } from '@/types'
 
@@ -37,12 +38,38 @@ const dateFormatOptions = [
   { label: 'IYYYWW (ISO hafta yılı ve hafta)', value: 'IYYYWW' },
 ]
 
-const charTypeOptions = [
-  { label: 'Sayısal (0-9)', value: 'numeric' },
-  { label: 'Alfabetik (A-Z)', value: 'alpha' },
-  { label: 'Alfanümerik (A-Z, 0-9)', value: 'alphanumeric' },
-  { label: 'Hex (0-9, A-F)', value: 'hex' },
-]
+const config = computed(() => localSegment.value.config)
+const sample = ref('')
+const isDynamic = computed(() => localSegment.value.type === 'context')
+const hasCharacterSettings = computed(() => isDynamic.value || localSegment.value.type === 'random')
+const rulesError = computed(() => hasCharacterSettings.value
+  ? ruleError(localSegment.value.type, config.value) : '')
+const sampleError = computed(() => isDynamic.value && sample.value && !rulesError.value
+  ? valueError(config.value, sample.value) : '')
+
+watch(config, () => { sample.value = '' }, { deep: true })
+
+function setDefault(value: string) {
+  if (value === '') delete config.value.default
+  else config.value.default = value
+}
+
+// Merely opening an old format must not opt it into strict input rules.
+function enableRules() {
+  const c = config.value
+  if (isDynamic.value) {
+    c.min_length = 1
+    c.max_length ??= 10
+    if (c.default === '') delete c.default
+  }
+  c.char_types = c.char_type === 'alphanumeric' ? ['alpha', 'numeric'] : c.char_type ? [c.char_type] : []
+  delete c.char_type
+}
+
+function setCharacterTypes(types: string[]) {
+  config.value.char_types = types
+  if (!types.includes('custom')) delete config.value.custom_chars
+}
 
 const checksumOptions = [
   { label: 'Luhn Algoritması', value: 'luhn' },
@@ -90,7 +117,7 @@ const choiceError = computed(() => {
   }
   return choices.value.length ? optionsError(choices.value) : ''
 })
-const canApply = computed(() => !savingList.value && !choiceError.value &&
+const canApply = computed(() => !savingList.value && !choiceError.value && !rulesError.value &&
   (localSegment.value.type !== 'select' || choices.value.length > 0))
 
 function handleSave() {
@@ -246,12 +273,6 @@ function handleSave() {
             style="width: 100%"
           />
         </n-form-item>
-        <n-form-item label="Karakter Tipi">
-          <n-select
-            v-model:value="localSegment.config.char_type"
-            :options="charTypeOptions"
-          />
-        </n-form-item>
       </template>
 
       <!-- Checksum -->
@@ -274,18 +295,18 @@ function handleSave() {
         </n-form-item>
         <n-form-item label="Varsayılan Değer">
           <n-input
-            v-model:value="localSegment.config.default"
+            :value="config.default == null ? '' : String(config.default)" @update:value="setDefault"
             placeholder="GEN"
           />
         </n-form-item>
-        <n-form-item label="Maksimum Uzunluk">
-          <n-input-number
-            v-model:value="localSegment.config.max_length"
-            :min="1"
-            :max="20"
-            style="width: 100%"
-          />
-        </n-form-item>
+        <div :class="{ lengths: hasRules(config) }">
+          <n-form-item v-if="hasRules(config)" label="Minimum Uzunluk">
+            <n-input-number v-model:value="config.min_length" :min="1" :max="20" />
+          </n-form-item>
+          <n-form-item label="Maksimum Uzunluk">
+            <n-input-number v-model:value="config.max_length" :min="1" :max="20" />
+          </n-form-item>
+        </div>
       </template>
 
       <!-- Separator -->
@@ -297,6 +318,37 @@ function handleSave() {
           />
         </n-form-item>
       </template>
+      <template v-if="hasCharacterSettings">
+        <template v-if="!hasRules(config)">
+          <n-text depth="3">Mevcut alan eski kuralları kullanıyor.</n-text>
+          <n-button block secondary @click="enableRules">Yeni karakter kurallarına geç</n-button>
+        </template>
+        <template v-else>
+          <n-form-item label="Karakter Tipleri">
+            <n-select :value="config.char_types ?? []" :options="charTypeOptions" multiple clearable
+              :placeholder="isDynamic ? 'Serbest' : config.pattern ? 'Desene göre' : 'A–Z ve 0–9'"
+              @update:value="setCharacterTypes" />
+          </n-form-item>
+          <n-form-item v-if="config.char_types?.includes('custom')" label="Özel karakter kümesi">
+            <n-input v-model:value="config.custom_chars" placeholder="-_" />
+          </n-form-item>
+          <n-form-item label="Regex (isteğe bağlı)">
+            <n-input v-model:value="config.pattern" placeholder="[A-Z]{2}[0-9]{4}" />
+          </n-form-item>
+          <n-text depth="3">Sabit metin, [A-Z] gibi sınıflar ve {{ '{2}, {2,4}' }} gibi tekrarlar kullanın.</n-text>
+          <n-form-item v-if="isDynamic" label="Örnek değer" class="sample">
+            <n-input v-model:value="sample" placeholder="Değer deneyin" />
+          </n-form-item>
+          <n-space v-else class="sample" align="center">
+            <n-button secondary :disabled="!!rulesError" @click="sample = sampleRandom(config)">Örnek Üret</n-button>
+            <code aria-live="polite">{{ sample }}</code>
+          </n-space>
+          <div aria-live="polite">
+            <n-text v-if="rulesError || sampleError" type="error">{{ rulesError || sampleError }}</n-text>
+            <n-text v-else-if="sample && isDynamic" type="success">Geçerli değer · {{ sample.toUpperCase() }}</n-text>
+          </div>
+        </template>
+      </template>
     </n-form>
 
     <n-space justify="end" style="margin-top: 16px">
@@ -307,6 +359,9 @@ function handleSave() {
 </template>
 
 <style scoped>
+.lengths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sample { margin-top: 12px; }
+.sample code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .grouping {
   display: grid;
   gap: 4px;

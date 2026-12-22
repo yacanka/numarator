@@ -3,38 +3,8 @@ import { useFormatsStore } from '@/stores/formats'
 import { useAuthStore } from '@/stores/auth'
 import type { DocumentFormat, GeneratedDocument, SegmentConfig } from '@/types'
 
-export interface ProductionStep {
-  key: string
-  label: string
-  description?: string
-  options?: { label: string; code: string }[]
-  required: boolean
-  maxLength: number
-  initial: string
-}
-
-function inputSteps(segments: SegmentConfig[]) {
-  const fields = new Map<string, ProductionStep>()
-  for (const { type, config, label, description } of segments) {
-    if (type !== 'context' && type !== 'select') continue
-    const key = config.key
-    const required = type === 'select' || config.default === undefined
-    const existing = fields.get(key)
-    if (existing) {
-      // Repeated context segments share a single value but can render different lengths.
-      existing.required ||= required
-      existing.maxLength = Math.max(existing.maxLength, config.max_length ?? 10)
-      continue
-    }
-    fields.set(key, {
-      key, label: label?.trim() || key, description,
-      options: type === 'select' ? config.options : undefined,
-      required, maxLength: config.max_length ?? 10,
-      initial: type === 'context' ? String(config.default ?? '') : '',
-    })
-  }
-  return [...fields.values()]
-}
+import { acceptsAnswer, answerError, inputSteps, type ProductionStep } from './productionFields'
+export type { ProductionStep } from './productionFields'
 
 function segmentText(segment: SegmentConfig, value: string, dates: Record<string, string>, user: string) {
   const config = segment.config ?? {}
@@ -71,6 +41,10 @@ export function useProductionWizard(format: DocumentFormat) {
     get: () => step.value ? answers.get(step.value.key) ?? '' : '',
     set: (text: string) => {
       if (!step.value || busy.value || result.value) return
+      if (!acceptsAnswer(step.value, text)) {
+        error.value = 'Karakter türünü ve alan uzunluğunu kontrol edin.'
+        return
+      }
       answers.set(step.value.key, text)
       error.value = ''
     },
@@ -92,18 +66,12 @@ export function useProductionWizard(format: DocumentFormat) {
     error.value = ''
   }
 
-  function valid(field: ProductionStep) {
-    const answer = answers.get(field.key) ?? ''
-    if (field.options) return field.options.some(option => option.code === answer)
-    return !field.required || !!answer.trim()
-  }
-
   async function advance() {
     if (disposed || busy.value || result.value || !auth.can('numbers.generate')) return
-    const invalid = steps.slice(0, current.value).findIndex(field => !valid(field))
+    const invalid = steps.slice(0, current.value).findIndex(field => answerError(field, answers.get(field.key) ?? ''))
     if (invalid !== -1) {
       current.value = invalid + 1
-      error.value = step.value?.options ? 'Listeden bir seçenek belirleyin.' : 'Bu alanı doldurun.'
+      error.value = answerError(steps[invalid], answers.get(steps[invalid].key) ?? '')
       return
     }
     error.value = ''

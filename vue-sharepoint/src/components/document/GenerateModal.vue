@@ -8,6 +8,7 @@ import {
 } from 'naive-ui'
 import { CopyOutline, DownloadOutline, ListOutline } from '@vicons/ionicons5'
 import { useRouter } from 'vue-router'
+import { inputSteps, acceptsAnswer, answerError } from '@/composables/productionFields'
 import { useFormatsStore } from '@/stores/formats'
 import { matchesOption, showOptionSearch } from '@/components/production/optionSearch'
 import type { DocumentFormat, GeneratedDocument } from '@/types'
@@ -45,25 +46,10 @@ function resetGeneration() {
   loading.value = false
 }
 
-// Extract context keys from format segments. List payloads may omit segments_config,
-// so the modal must stay render-safe until the detail payload is available.
-const contextKeys = computed(() => {
-  const segments = props.format.segments_config ?? []
-
-  return segments
-    .filter((segment) => segment.type === 'context' || segment.type === 'select')
-    .map((segment) => ({
-      key: String(segment.config?.key ?? ''),
-      label: segment.type === 'select' ? segment.label || segment.config.key : segment.config.key,
-      options: segment.type === 'select'
-        ? segment.config.options.map((item: { label: string; code: string }) => ({
-          value: item.code, label: `${item.label} (${item.code})`,
-        })) : null,
-      default: String(segment.config?.default ?? ''),
-      required: segment.config?.default === undefined,
-    }))
-    .filter((contextKey) => contextKey.key.length > 0)
-})
+const contextKeys = computed(() => inputSteps(props.format.segments_config ?? []).map(field => ({
+  ...field,
+  choices: field.options?.map(item => ({ value: item.code, label: `${item.label} (${item.code})` })),
+})))
 
 async function generate() {
   if (loading.value || !props.show) return
@@ -71,13 +57,13 @@ async function generate() {
     message.error('Toplu numara üretme yetkiniz yok.')
     return
   }
-  const missing = contextKeys.value.find(field => {
-    const value = contextData.value[field.key]
-    return field.required && (typeof value !== 'string' || !value.trim())
-  })
-  if (missing) {
-    message.error(missing.label + ' alanını doldurun.')
-    return
+  for (const field of contextKeys.value) {
+    if (!field.required && !Object.prototype.hasOwnProperty.call(contextData.value, field.key)) continue
+    const problem = answerError(field, contextData.value[field.key] ?? '')
+    if (problem) {
+      message.error(field.label + ' · ' + problem)
+      return
+    }
   }
   const requestVersion = ++generationVersion
   loading.value = true
@@ -177,13 +163,14 @@ function handleVisibilityChange(show: boolean) {
           :key="ctx.key"
           :label="ctx.label"
         >
-          <n-select v-if="ctx.options" v-model:value="contextData[ctx.key]" :options="ctx.options"
-            :filterable="showOptionSearch(ctx.options)"
+          <n-select v-if="ctx.choices" v-model:value="contextData[ctx.key]" :options="ctx.choices"
+            :filterable="showOptionSearch(ctx.choices)"
             :filter="(query, option) => matchesOption(query, String(option.label), String(option.value))"
-            :placeholder="showOptionSearch(ctx.options) ? 'Seçenek ara' : 'Seçin'" />
+            :placeholder="showOptionSearch(ctx.choices) ? 'Seçenek ara' : 'Seçin'" />
           <n-input v-else
             v-model:value="contextData[ctx.key]"
-            :placeholder="ctx.default || ctx.key"
+            :allow-input="(value: string) => acceptsAnswer(ctx, value)"
+            :placeholder="ctx.initial || ctx.key"
           />
         </n-form-item>
         <n-divider />

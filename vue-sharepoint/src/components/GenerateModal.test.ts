@@ -168,3 +168,19 @@ test('select requires a choice and submits its code in the existing context', as
   await view.state.generate()
   assert.equal(view.emitted.length, 1)
 })
+
+test('bulk generation checks dynamic rules before submission', async t => {
+  const view = setup(t)
+  view.props.format = { ...format(), segments_config: [{ type: 'context', config: {
+    key: 'code', char_types: ['numeric'], min_length: 2, max_length: 3,
+  } }] }
+  view.props.canGenerateBulk = true
+  await flushPromises()
+  view.state.count = 2
+  view.state.contextData = { code: 'AB' }
+  await view.state.generate()
+  assert.equal(view.emitted.length, 0)
+  view.state.contextData = { code: '12' }
+  await view.state.generate()
+  assert.equal(view.emitted.length, 1)
+})

@@ -3,6 +3,7 @@
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { NCard, NText, NSpin, NTag, NSpace, NButton, NIcon } from 'naive-ui'
 import { RefreshOutline } from '@vicons/ionicons5'
+import { hasRules, ruleError, sampleRandom } from '@/engine/segmentRules'
 import { formatsApi } from '@/api/formats'
 import { dateValues } from '@/engine/calendar'
 import type { SegmentConfig } from '@/types'
@@ -58,7 +59,9 @@ function buildLocalPreview(seg: SegmentConfig): string {
     case 'select': return `[${seg.label?.trim() || (config.key || 'LIST').toUpperCase()}]`
     case 'user_code': return props.username || '[KULLANICI]'
     case 'sequence': return String(props.sequenceStart ?? 1).padStart(config.padding ?? 4, '0')
-    case 'random': return 'X'.repeat(config.length || 6)
+    case 'random':
+      if (hasRules(config) && !ruleError('random', config)) return sampleRandom(config)
+      return 'X'.repeat(config.length || 6)
     case 'checksum': return 'C'
     case 'context': return `[${seg.label?.trim() || (config.key || 'CTX').toUpperCase()}]`
     case 'separator': return config.value || '-'

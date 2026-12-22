@@ -1,7 +1,8 @@
 import { creatorName } from '../files/creator.ts'
 import type { DocumentFormat, SegmentConfig, SegmentTypeInfo } from '../types/index.ts'
 import { dateValues } from './calendar.ts'
-import { alphabets, groupedSelections, validateContext, validateSettings } from './validation.ts'
+import { groupedSelections, validateContext, validateSettings } from './validation.ts'
+import { hasRules, sampleRandom, valueError } from './segmentRules.ts'
 
 export { dateValues, periodHint, periodKey, periodStart } from './calendar.ts'
 export { groupedSelections, validateFormat } from './validation.ts'
@@ -17,22 +18,6 @@ export const segmentTypes: SegmentTypeInfo[] = [
   { type: 'context', label: 'Dinamik Alan', description: 'Üretim sırasında girilen değer', icon: 'tag' },
   { type: 'separator', label: 'Ayraç', description: 'Segmentler arasındaki işaret', icon: 'minus' },
 ]
-
-function randomText(length = 6, charType = 'alphanumeric'): string {
-  const alphabet = alphabets[charType]
-  const bytes = new Uint8Array(length)
-  // Discard the incomplete final bucket so all characters have equal probability.
-  const limit = 256 - (256 % alphabet.length)
-  let result = ''
-  while (result.length < length) {
-    globalThis.crypto.getRandomValues(bytes)
-    for (const byte of bytes) {
-      if (byte < limit) result += alphabet[byte % alphabet.length]
-      if (result.length === length) break
-    }
-  }
-  return result
-}
 
 // Python's decimal digit class includes non-ASCII digits. Unicode encodes these
 // in contiguous sets of ten, sometimes with several sets next to one another.
@@ -80,7 +65,11 @@ function fieldValue(segment: SegmentConfig, context: Record<string, any>, previe
     return value
   }
   if (!hasDefault && (!provided || !String(value).trim())) throw new Error(key + ' alanını doldurun.')
-  return [...String(value).toUpperCase()].slice(0, max_length).join('')
+  const text = String(value).toUpperCase()
+  if (!hasRules(segment.config)) return [...text].slice(0, max_length).join('')
+  const error = valueError(segment.config, text)
+  if (error) throw new Error(error)
+  return text
 }
 
 /**
@@ -121,7 +110,7 @@ export function renderNumber(
         else throw new Error('Kullanıcı adı bulunamadı.')
         break
       }
-      case 'random': result += randomText(config.length, config.char_type); break
+      case 'random': result += sampleRandom(config); break
       case 'checksum': result += checksum(result, config.algorithm); break
     }
   }

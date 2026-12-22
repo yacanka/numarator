@@ -21,6 +21,8 @@ const shared = [
   'composables/useFormatPages.ts',
   'composables/useNarrowScreen.ts',
   'composables/useProductionWizard.ts',
+  'composables/productionFields.ts',
+  'engine/segmentRules.ts',
   'composables/useSavedLists.ts',
   'router/management.ts',
   'styles/overlays.css',

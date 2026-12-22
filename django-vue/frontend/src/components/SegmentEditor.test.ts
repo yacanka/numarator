@@ -221,3 +221,20 @@ test('names normalize repeated spaces and combining marks without dropping the l
   state.listName = 'Satış Litesi'
   assert.equal(state.canCreate, true)
 })
+
+test('dynamic rule edits validate defaults and sample values before applying', t => {
+  const view = createVueHarness({ '@/api/savedLists': { savedListsApi: {} } }).mount('@/components/format/SegmentEditor.vue', {
+    segment: { type: 'context', config: { key: 'dept', min_length: 2, max_length: 3, default: 'ABC', char_types: ['numeric'] } },
+  })
+  t.after(view.unmount)
+  assert.equal(view.state.canApply, false)
+  view.state.setDefault('')
+  assert.equal('default' in view.state.localSegment.config, false)
+  assert.equal(view.state.canApply, true)
+  view.state.sample = 'X'
+  assert.ok(view.state.sampleError)
+  view.state.sample = '27'
+  assert.equal(view.state.sampleError, '')
+  view.state.localSegment.config.pattern = '[0-9]{4}'
+  assert.equal(view.state.canApply, false)
+})

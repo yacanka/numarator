@@ -36,7 +36,10 @@ const filtered = computed(() => {
       <n-input :value="value" :disabled="disabled" size="large" placeholder="Değer girin"
         :input-props="{ 'aria-labelledby': 'field-title', 'aria-describedby': step.description ? 'field-description' : undefined }"
         @update:value="emit('update:value', $event)" />
-      <n-text depth="2">Numarada büyük harfle en fazla {{ step.maxLength }} karakter kullanılır.</n-text>
+      <n-text v-if="step.rules.length" depth="2">
+        Büyük harf · {{ Math.max(...step.rules.map(rule => rule.min_length ?? 1)) }}–{{ Math.min(...step.rules.map(rule => rule.max_length ?? 10)) }} karakter
+      </n-text>
+      <n-text v-else depth="2">Numarada büyük harfle en fazla {{ step.maxLength }} karakter kullanılır.</n-text>
     </template>
   </div>
 </template>
