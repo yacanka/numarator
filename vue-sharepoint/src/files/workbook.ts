@@ -91,6 +91,7 @@ function filterSummary(filters: Record<string, unknown>, statuses: StatusStyles,
     ['Durum', statuses.get(status)?.label ?? status],
     ['Arama', filters.search], ['Başlangıç', filters.date_from],
     ['Bitiş', filters.date_to], ['Kullanıcı No', filters.generated_by],
+    ...Object.entries(JSON.parse(String(filters.segment_filters || '{}'))),
   ]
   return values.filter(([, value]) => value).map(([key, value]) => `${key} = ${value}`).join('   •   ') || 'Tüm belgeler'
 }

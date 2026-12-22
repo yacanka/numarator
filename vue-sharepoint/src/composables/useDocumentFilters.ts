@@ -2,6 +2,8 @@ import { type ComputedRef, computed, onBeforeUnmount, reactive, ref, toRefs, wat
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { documentsApi } from '@/api/documents'
+import { formatsApi } from '@/api/formats'
+import type { DocumentFormat, ListChoice } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import { applicationRoot } from '@/host'
 
@@ -11,6 +13,7 @@ function defaults() {
     statusFilter: 'all',
     creatorFilter: 0,
     formatFilter: null as string | null,
+    segmentFilters: null as Record<string, string> | null,
     categoryFilter: null as string | null,
     dateFrom: null as string | null,
     dateTo: null as string | null,
@@ -41,6 +44,11 @@ function restore(key: string, can: (permission: string) => boolean) {
     result.statusFilter = validKey(saved?.statusFilter) ?? 'all'
     result.creatorFilter = positiveId(saved?.creatorFilter) ?? 0
     if (can('formats.view')) result.formatFilter = validKey(saved?.formatFilter)
+    const codes = saved?.segmentFilters
+    if (result.formatFilter && codes && typeof codes === 'object' && !Array.isArray(codes)) {
+      const pairs = Object.entries(codes).filter((pair): pair is [string, string] => typeof pair[1] === 'string')
+      if (pairs.length) result.segmentFilters = Object.fromEntries(pairs)
+    }
     if (can('categories.view')) result.categoryFilter = validKey(saved?.categoryFilter)
     result.dateFrom = validDate(saved?.dateFrom)
     result.dateTo = validDate(saved?.dateTo)
@@ -91,6 +99,8 @@ export function useDocumentFilters() {
       : restore(key.value, auth.can)
   }
   const filters = reactive(initial())
+  // Clear before Object.assign restores the next account's own selections.
+  watch(() => filters.formatFilter, () => { filters.segmentFilters = null }, { flush: 'sync' })
   const hasFilters = computed(() => active(filters) || !!linkedFormat.value)
   watch([key, linkedFormat], () => Object.assign(filters, initial()))
   watch(filters, () => {
@@ -108,7 +118,61 @@ export function useDocumentFilters() {
   }
 
   const creatorSelector = useCreatorSelector(filters, key)
-  return { ...toRefs(filters), hasFilters, clearFilters, ...creatorSelector }
+  const segments = useSegmentFilters(filters, key, linkedFormat)
+  return { ...toRefs(filters), hasFilters, clearFilters, ...creatorSelector, ...segments }
+}
+
+function useSegmentFilters(filters: Filters, account: ComputedRef<string>, linkedFormat: ComputedRef<string | null>) {
+  const message = useMessage()
+  const selectedFormat = ref<DocumentFormat | null>(null)
+  const formatPending = ref(false)
+  const refresh = ref(0)
+  const segmentFields = computed(() => (selectedFormat.value?.segments_config ?? [])
+    .filter(segment => segment.type === 'select')
+    .sort((a, b) => a.order - b.order)
+    .map(({ config, label }) => ({
+      key: String(config.key),
+      label: label?.trim() || String(config.key),
+      options: (config.options as ListChoice[]).map(item => ({
+        label: `${item.label} (${item.code})`, value: item.code,
+      })),
+    })))
+
+  function setSegment(key: string, code: string | null) {
+    const codes = { ...filters.segmentFilters }
+    if (code) codes[key] = code
+    else delete codes[key]
+    filters.segmentFilters = Object.keys(codes).length ? codes : null
+  }
+
+  // Compact catalog entries lack segment definitions, even for local searches.
+  watch([() => filters.formatFilter, account, linkedFormat, refresh], async ([id], _, onCleanup) => {
+    selectedFormat.value = null
+    formatPending.value = !!id
+    if (!id) return
+    let stale = false
+    onCleanup(() => { stale = true })
+    try {
+      const { data } = await formatsApi.getFormat(id)
+      if (stale) return
+      selectedFormat.value = 'data' in data ? data.data : data
+      const valid = Object.entries(filters.segmentFilters ?? {}).filter(([key, code]) =>
+        segmentFields.value.some(field => field.key === key && field.options.some(item => item.value === code)))
+      filters.segmentFilters = valid.length ? Object.fromEntries(valid) : null
+    } catch (error: any) {
+      if (stale) return
+      if ([403, 404].includes(error.response?.status)) filters.formatFilter = null
+      else message.error('Seçilen format alınamadı. Yenile ile tekrar deneyin.')
+    } finally {
+      if (!stale) formatPending.value = false
+    }
+  }, { immediate: true })
+
+  function reloadFormat() {
+    refresh.value++
+  }
+
+  return { selectedFormat, segmentFields, setSegment, formatPending, reloadFormat }
 }
 
 // Only look up visible document authors when the selector needs them.

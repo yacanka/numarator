@@ -37,7 +37,7 @@ Yalnızca yöneticiler sol menüdeki **Yönetici** grubunu görür. Bu gruptan *
 | Panel | Toplam, aktif, kullanılan ve iptal edilen sayılar, bugün, pazartesiyle başlayan hafta, ay, son 12 ayın etkinliği ve ilk 10 format |
 | Formatlar | Arama, filtre, ekleme, düzenleme, kopyalama, etkinleştirme, devre dışı bırakma, arşiv, sürüm geçmişi, kategori yönetimi ve önizleme |
 | Üretim | Adım adım tek numara üretimi ve canlı önizleme. Yönetim → Formatlar üzerinden tek seferde 1–100 numara |
-| Belgeler | Detay, tam numara doğrulama, arama, durum, tarih, kategori ve format filtreleri, kopyalama, CSV, Excel ve 100 belgeye kadar toplu durum değişikliği |
+| Belgeler | Detay, ortak not, arama, durum, tarih, kategori, format ve seçim listesi filtreleri, kopyalama, CSV, Excel ve 100 belgeye kadar toplu durum değişikliği |
 | Ekler | Belge başına birden çok ek, aynı isimle ayrı dosyalar, özgün adla indirme, dosya başına 25 MiB, PDF, DOCX, XLSX, PPTX, PNG ve JPEG. Site sınırı daha düşük olabilir |
 | Kullanıcılar | Windows hesabına rol atama, rol düzenleme, devretme, pasifleştirme, profil ve görünüm tercihleri. Parola ve davet işlemlerini kurum yönetir. Uygulamadan çıkış Windows oturumunu kapatmaz |
 | Entegrasyon | Aynı sitede kullanıcının yetkileriyle çalışan ES modülü, TypeScript kaynağı ve bildirimleri. Django anahtarları, sunucusuz çalışan bu sürüme taşınmaz |
@@ -62,6 +62,8 @@ bağlıdır ve arama ile kategori filtrelerine uyar.
 **Tüm Son Üretilenler** tüm kullanıcıların ve entegrasyonların son beş numarasını
 gösterir. Her numara ayrı satırdadır. Sağdaki düğmeyle numarayı kopyalayabilirsiniz.
 
+**Belgeler** ekranında bir format seçince her seçim listesi için bir filtre açılır.
+Filtrelenmiş Excel raporu ve belge listesi seçtiğiniz tüm koşullara uyan belgeleri gösterir.
 Belge detayındaki **Notlar** alanını belgeyi görebilen herkes okuyabilir.
 Durum değiştirme yetkisine sahip kişiler ortak notu düzenleyebilir (en fazla 2.000 karakter).
 Notlar Excel raporuna ve harici entegrasyon yanıtlarına eklenmez.

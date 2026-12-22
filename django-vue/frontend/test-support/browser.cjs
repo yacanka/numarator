@@ -288,6 +288,15 @@ async function run() {
 
     const documents = p.getByRole('link', { name: 'Belgeler', exact: true })
     await documents.click()
+    await p.locator('.n-select').filter({ hasText: 'Format seçin' }).first().click()
+    await choose('SELECT_TEST - Birim Belgesi')
+    await p.locator('.filter-row .segment-filter').click()
+    await Promise.all([
+      p.waitForResponse(r => r.url().includes('segment_filters=') && r.ok()),
+      choose('Muhasebe (MH)'),
+    ])
+    await p.locator('.document-total strong', { hasText: /^2$/ }).waitFor()
+    await p.getByRole('button', { name: 'Filtreleri temizle' }).click()
     const row = rows.filter({ hasText: 'MHnative-regression0002' })
     await row.locator('.n-base-selection').click()
     await choose('İnceleniyor')

@@ -7,6 +7,7 @@ from django.test import TestCase, override_settings
 from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
+from apps.core.models import AccessRole, Role
 from apps.formats.models import DocumentFormat, FormatCategory
 from .models import GeneratedDocument
 
@@ -78,6 +79,48 @@ class DocumentExportTests(TestCase):
         self.assertEqual(sheet['A5'].value, 'TKL-01')
         self.assertEqual(self.workbook(search='MISSING').active.max_row, 4)
         self.assertEqual(self.client.get(self.url, {'format_id': 'invalid'}).status_code, 400)
+
+    def test_select_filters_match_literal_keys_and_codes_before_paging_and_export(self):
+        self.first.segments_config = [
+            {'type': 'select', 'config': {'key': 'unit__code', 'options': [{'label': 'Satış', 'code': 'A'}]}},
+            {'type': 'select', 'config': {'key': 'contains', 'options': [{'label': 'Kat', 'code': '1'}]}},
+            {'type': 'context', 'config': {'key': 'note'}},
+        ]
+        self.first.save()
+        matched = {'unit__code': 'A', 'contains': '1'}
+        GeneratedDocument.objects.filter(format=self.first).update(context_data=matched)
+        for index, data in enumerate([
+            {'unit': {'code': 'A'}, 'contains': '1'}, {**matched, 'contains': 1},
+            {**matched, 'unit__code': 'AA'}, {**matched, 'unit__code': 'a'}, {'unit__code': 'A'},
+        ]):
+            GeneratedDocument.objects.create(
+                format=self.first, document_number=f'A-1-{index}', sequence_value=index + 5,
+                context_data=data, generated_at=datetime.now(timezone.utc),
+            )
+        filters = {'format_id': self.first.id, 'segment_filters': '{"unit__code":"A","contains":"1"}',
+                   'page_size': 1, 'page': 2}
+        response = self.client.get('/api/v1/documents/', filters)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['pagination']['count'], 2)
+        self.assertEqual([row['document_number'] for row in response.data['data']], ['000123'])
+        sheet = self.workbook(**filters).active
+        self.assertEqual(sheet.max_row, 6)
+        self.assertIn('unit__code = A', sheet['A3'].value)
+        self.assertIn('contains = 1', sheet['A3'].value)
+        self.assertEqual(self.workbook(**filters, status='used').active.max_row, 5)
+        for invalid in ['{', '[]', '{"note":"A"}', '{"unit":"A"}', '{"contains":1}', '{"contains":"2"}']:
+            with self.subTest(invalid=invalid):
+                query = {'format_id': self.first.id, 'segment_filters': invalid}
+                self.assertEqual(self.client.get('/api/v1/documents/', query).status_code, 400)
+                self.assertEqual(self.client.get(self.url, query).status_code, 400)
+        self.assertEqual(self.client.get(self.url, {'segment_filters': filters['segment_filters']}).status_code, 400)
+
+    def test_select_filters_require_format_access_before_option_validation(self):
+        AccessRole.objects.filter(pk=Role.VIEWER).update(permissions=['documents.view', 'documents.export'])
+        self.client.force_authenticate(self.viewer)
+        query = {'format_id': self.first.id, 'segment_filters': '{"unit":"A"}'}
+        self.assertEqual(self.client.get('/api/v1/documents/', query).status_code, 403)
+        self.assertEqual(self.client.get(self.url, query).status_code, 403)
 
     def test_large_sequence_and_hidden_control_characters_remain_readable(self):
         GeneratedDocument.objects.filter(document_number='000123').update(

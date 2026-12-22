@@ -1,4 +1,5 @@
 """Create a filtered, pageless workbook using the document list's access and filter pipeline."""
+import json
 import re
 from itertools import chain
 from tempfile import SpooledTemporaryFile
@@ -90,7 +91,10 @@ def _filter_summary(params, first):
         'Arama': params.get('search'), 'Başlangıç': params.get('date_from'), 'Bitiş': params.get('date_to'),
         'Kullanıcı No': params.get('generated_by'),
     }
-    return '   •   '.join(f'{key} = {value}' for key, value in values.items() if value) or 'Tüm belgeler'
+    # Already validated by GeneratedDocumentFilter. Keep keys distinct from the standard filter names.
+    segments = json.loads(params.get('segment_filters', '').strip() or '{}')
+    items = chain(values.items(), segments.items())
+    return '   •   '.join(f'{key} = {value}' for key, value in items if value) or 'Tüm belgeler'
 
 
 def _start_sheet(book, summary, timestamp):

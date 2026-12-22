@@ -7,7 +7,8 @@ import { Workbook } from './workbook.ts'
 import { createDemo } from '../demo/seed.ts'
 import { report, history } from '../domain/queries.ts'
 import { saveStatus, statusList } from '../domain/statuses.ts'
-import { setStatus } from '../domain/documents.ts'
+import { issue, setStatus } from '../domain/documents.ts'
+import { saveFormat } from '../domain/catalog.ts'
 
 const now = new Date('2026-03-01T21:00:00Z')
 const record: ExportRow = {
@@ -125,6 +126,39 @@ test('rollover repeats the filter summary and header without dropping rows', asy
   assert.match(xml('workbook'), /name="Belgeler 2"/)
   assert.match(xml('worksheets/sheet1'), /second.*A4:K6/s)
   assert.match(xml('worksheets/sheet2'), /Kategori = Satış.*Belge numarası.*third.*A4:K5/s)
+})
+
+test('select codes intersect before paging and filtered reports include every matching row', async () => {
+  const s = await createDemo()
+  const options = [{ code: 'A', label: 'Satış' }, { code: 'AA', label: 'Depo' }]
+  const format = await saveFormat(s, 'create', undefined, {
+    code: 'TEST', name: 'Test', status: 'active', segments_config: [
+      { type: 'select', order: 0, config: { key: 'unit__code', options } },
+      { type: 'select', order: 1, config: { key: 'contains', options } },
+      { type: 'sequence', order: 2, config: {} },
+    ],
+  })
+  const context_data = { unit__code: 'A', contains: 'A' }
+  const [first] = await issue(s, format!.id, { context_data, count: 2 })
+  await issue(s, format!.id, { context_data: { ...context_data, unit__code: 'AA' } })
+  await issue(s, format!.id, { context_data: { ...context_data, contains: 'AA' } })
+  const filters = { format_id: format!.id, segment_filters: JSON.stringify(context_data), page_size: 1, page: 2 }
+  const result = await history(s, filters)
+  assert.equal(result.pagination.count, 2)
+  assert.deepEqual(result.data.map(doc => doc.document_number), [first.document_number])
+  const xml = await unpack(await report(s, filters, new AbortController().signal))
+  const sheet = xml('worksheets/sheet1')
+  assert.match(sheet, /unit__code = A   •   contains = A/)
+  assert.match(sheet, /<autoFilter ref="A4:K6"/)
+  assert.equal((await history(s, { ...filters, page: 1, status: 'used' })).pagination.count, 0)
+  for (const invalid of ['{', '[]', '{"note":"A"}', '{"contains":1}', '{"contains":"B"}']) {
+    await assert.rejects(history(s, { ...filters, segment_filters: invalid }), { status: 400 })
+  }
+  await assert.rejects(history(s, { segment_filters: filters.segment_filters }), { status: 400 })
+  await assert.rejects(history(s, filters, undefined, []), { status: 400 })
+  const restricted = { ...s, user: { ...s.user, is_staff: false, permissions: ['documents.view', 'documents.export'] } }
+  await assert.rejects(history(restricted, filters), { status: 403 })
+  await assert.rejects(report(restricted, filters, new AbortController().signal), { status: 403 })
 })
 
 test('aborted and failed producers never return a partial workbook', async () => {

@@ -24,6 +24,7 @@ export interface DocumentDetail extends GeneratedDocument, DocumentNote {
 export interface DocumentFilters {
   generated_by?: number
   format_id?: string
+  segment_filters?: string
   category?: string | number
   status?: string
   search?: string

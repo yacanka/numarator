@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { reactive } from 'vue'
-import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
+import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
 import { document, getStatuses } from '../../test-support/fixtures.ts'
 
 function storage() {
@@ -15,7 +15,8 @@ function storage() {
 }
 
 function setup(context: any, count = 1, permissions: string[] = ['numbers.status', 'numbers.cancel'],
-  options: { id?: number; site?: string; format?: string; local?: ReturnType<typeof storage>; session?: ReturnType<typeof storage> } = {}) {
+  options: { id?: number; site?: string; format?: string; local?: ReturnType<typeof storage>; session?: ReturnType<typeof storage>
+    getFormat?: (id: string) => Promise<unknown> } = {}) {
   const requests: any[] = []
   const creators = [{ id: 7, username: 'user' }, { id: 9, username: 'other' }, { id: 11, username: 'other' }]
   const route = reactive({ query: { format_id: options.format } })
@@ -58,11 +59,13 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
     },
     '@/host': { applicationRoot: () => ({ dataset: { webUrl: options.site ?? '/site' } }) },
     '@/api/formats': { formatsApi: {
-      getFormats: async () => ({ data: { data: [], pagination: { count: 0, total_pages: 1 } } }),
-      getFormat: async (id: string) => {
+      getFormats: async () => ({ data: options.getFormat
+        ? { data: [{ id: 'compact', code: 'C', name: 'Rapor' }], pagination: { count: 300, total_pages: 3 } }
+        : { data: [], pagination: { count: 0, total_pages: 1 } } }),
+      getFormat: options.getFormat ?? (async (id: string) => {
         if (id === 'removed') throw { response: { status: 404 } }
         return { data: { data: { id, code: 'FMT', name: 'Rapor' } } }
-      },
+      }),
     } },
     '@/api/documents': { documentsApi },
     '@/stores/formats': { useFormatsStore: () => ({
@@ -80,6 +83,100 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
   context.after(view.unmount)
   return { ...view, documentsApi, records, copies, exports, downloads, requests, route, messages: harness.messages }
 }
+
+test('select filters use full format data, persist valid codes and reset on format changes', async t => {
+  const local = storage()
+  const permissions = ['formats.view', 'documents.export']
+  const options = [{ code: 'X', label: 'Merkez' }]
+  const segments_config = [
+    { type: 'select', order: 2, config: { key: 'area', options } },
+    { type: 'context', order: 1, config: { key: 'job' } },
+    { type: 'select', order: 0, label: 'Birim', config: { key: 'unit', options } },
+  ]
+  const getFormat = async (id: string) => ({ data: { id, segments_config } })
+  const { state, requests, exports } = setup(t, 21, permissions, { local, getFormat })
+  await flushPromises()
+  assert.equal(state.remote, true)
+  state.formatFilter = 'compact'
+  await flushPromises()
+  assert.deepEqual(Array.from(state.segmentFields, (field: any) => field.label), ['Birim', 'area'])
+  assert.equal(state.segmentFields[0].options[0].label, 'Merkez (X)')
+  state.handlePageChange(2)
+  await flushPromises()
+  state.selectedIds = ['document-21']
+  state.setSegment('unit', 'X')
+  state.setSegment('area', 'X')
+  await flushPromises()
+  assert.equal(state.selectedIds.length, 0)
+  const filtered = { format_id: 'compact', segment_filters: '{"unit":"X","area":"X"}' }
+  assert.deepEqual(requests.at(-1), { ...filtered, page: 1, page_size: 20 })
+  state.openExport()
+  await state.downloadReport()
+  assert.deepEqual(exports, [filtered])
+  const linked = setup(t, 1, permissions, { local, getFormat, format: 'linked' })
+  await flushPromises()
+  assert.equal(linked.requests[0].segment_filters, undefined)
+  segments_config.shift()
+  linked.route.query.format_id = undefined
+  await flushPromises()
+  assert.equal(linked.requests.at(-1).segment_filters, '{"unit":"X"}')
+  const restored = setup(t, 1, permissions, { local, getFormat })
+  await flushPromises()
+  assert.equal(restored.requests[0].segment_filters, '{"unit":"X"}')
+  restored.state.formatFilter = 'next'
+  await flushPromises()
+  assert.equal(restored.requests.at(-1).segment_filters, undefined)
+  restored.state.setSegment('unit', 'X')
+  restored.state.clearFilters()
+  await flushPromises()
+  assert.equal(restored.state.segmentFields.length, 0)
+  assert.equal(local.values.size, 0)
+})
+
+test('late format details never replace newer filters', async t => {
+  const late = deferred<unknown>()
+  const getFormat = async (id: string) => id === 'slow' ? late.promise : { data: { id, segments_config: [] } }
+  const { state, requests } = setup(t, 1, ['formats.view'], { getFormat })
+  state.formatFilter = 'slow'
+  await flushPromises()
+  state.formatFilter = 'new'
+  await flushPromises()
+  late.resolve({ data: { id: 'slow' } })
+  await flushPromises()
+  assert.equal(state.selectedFormat.id, 'new')
+  assert.equal(requests.at(-1).format_id, 'new')
+})
+
+test('a failed format lookup keeps saved codes for retry and never sends unvalidated filters', async t => {
+  const local = storage()
+  const segments_config = [{ type: 'select', config: { key: 'branch', options: [{ code: 'A', label: 'Şube' }] } }]
+  const getFormat = async (id: string) => ({ data: { id, segments_config } })
+  const first = setup(t, 21, ['formats.view'], { local, getFormat })
+  first.state.formatFilter = 'compact'
+  await flushPromises()
+  first.state.setSegment('branch', 'A')
+  await flushPromises()
+  let offline = true
+  const { requests, state } = setup(t, 21, ['formats.view'], { local, getFormat: async id => {
+    if (offline) throw new Error('offline')
+    return getFormat(id)
+  } })
+  await flushPromises()
+  assert.equal(requests.length, 0)
+  assert.equal(state.loading, false)
+  offline = false
+  state.reloadFormat()
+  await flushPromises()
+  assert.equal(requests[0].segment_filters, '{"branch":"A"}')
+  state.handlePageChange(2)
+  await flushPromises()
+  state.reloadFormat()
+  await flushPromises()
+  assert.equal(requests.at(-1).page, 2)
+  state.setSegment('branch', null)
+  await flushPromises()
+  assert.deepEqual(requests.at(-1), { format_id: 'compact', page: 1, page_size: 20 })
+})
 
 test('catalog changes reach status choices, filters and the document list without changing document keys', async t => {
   const { state, records, documentsApi } = setup(t)

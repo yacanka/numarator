@@ -8,8 +8,8 @@ import {
 } from 'naive-ui'
 import { creatorName } from '@/files/creator'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
+import { matchesOption } from '@/components/production/optionSearch'
 import { useFormatPages } from '@/composables/useFormatPages'
-import { formatsApi, type FormatOption } from '@/api/formats'
 import { useDocumentFilters } from '@/composables/useDocumentFilters'
 import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
@@ -27,23 +27,9 @@ const documents = ref<GeneratedDocument[]>([])
 const loading = ref(false)
 const {
   searchQuery, statusFilter, formatFilter, categoryFilter, creatorFilter, dateFrom, dateTo,
+  segmentFilters, segmentFields, setSegment, selectedFormat, formatPending, reloadFormat,
   hasFilters, clearFilters, creatorOptions, creatorsLoading, loadCreators,
 } = useDocumentFilters()
-const checking = ref(false)
-const verification = ref('')
-async function verifyExact() {
-  if (checking.value || !searchQuery.value) return
-  const number = searchQuery.value
-  checking.value = true
-  try {
-    const { data } = await documentsApi.validateNumber(number)
-    const found = data.data
-    if (searchQuery.value !== number) return
-    const label = statusLabel(found.status)
-    verification.value = !found.exists ? 'Numara bulunamadı' : found.valid ? 'Numara geçerli' : 'Geçersiz numara · ' + label
-  } catch { message.error('Numara doğrulanamadı.') }
-  finally { checking.value = false }
-}
 const exportOpen = ref(false)
 const exporting = ref(false)
 const exportScope = ref<'filtered' | 'all' | 'format' | 'category'>('filtered')
@@ -85,7 +71,6 @@ function rowStatusOptions(row: GeneratedDocument) {
 
 const { items: choices, remote, load, batch, loading: choicesLoading, search, openFormatMenu, scrollFormats } =
   useFormatPages(true, () => message.error('Format listesi alınamadı'))
-const selectedFormat = ref<FormatOption | null>(null)
 const formatOptions = computed(() =>
   choices.value.map((format) => ({ label: `${format.code} - ${format.name}`, value: format.id }))
 )
@@ -94,26 +79,13 @@ function formatFallback(value: string) {
   return { value, label: item?.id === value ? item.code + ' - ' + item.name : value }
 }
 
-// A saved selection can be outside the first page of a remotely searched catalog.
-watch([formatFilter, choicesLoading], async ([id, pending], _, onCleanup) => {
-  if (selectedFormat.value?.id !== id) selectedFormat.value = null
-  if (!id || pending || selectedFormat.value) return
-  const current = choices.value.find(f => f.id === id)
-  if (current) {
-    selectedFormat.value = current
-    return
-  }
-  let stale = false
-  onCleanup(() => { stale = true })
-  try {
-    const { data } = await formatsApi.getFormat(id)
-    if (!stale) selectedFormat.value = 'data' in data ? data.data : data
-  } catch (error: any) {
-    if (stale) return
-    if ([403, 404].includes(error.response?.status)) formatFilter.value = null
-    else message.error('Seçilen format alınamadı.')
-  }
-})
+const segmentQuery = computed(() => segmentFilters.value ? JSON.stringify(segmentFilters.value) : undefined)
+const segmentsUnavailable = computed(() => !!segmentFilters.value && !selectedFormat.value)
+
+function segmentValue(key: string) {
+  const code = segmentFilters.value?.[key]
+  return typeof code === 'string' ? code : null
+}
 
 const categoryOptions = computed(() =>
   formatsStore.categories.map((category) => ({ label: category.name, value: category.id }))
@@ -142,7 +114,6 @@ onMounted(async () => {
 })
 
 watch(searchQuery, () => {
-  verification.value = ''
   historyRequest?.abort()
   resetSelection()
   latestFetchId++
@@ -152,10 +123,9 @@ watch(searchQuery, () => {
   searchDebounceTimer = setTimeout(fetchDocuments, SEARCH_DEBOUNCE_MS)
 })
 
-watch([statusFilter, formatFilter, categoryFilter, creatorFilter, dateFrom, dateTo], () => {
-  pagination.value.page = 1
-  fetchDocuments()
-})
+const listFilters = [statusFilter, formatFilter, segmentQuery, categoryFilter, creatorFilter, dateFrom, dateTo]
+watch(listFilters, () => { pagination.value.page = 1 })
+watch([...listFilters, formatPending], fetchDocuments)
 
 watch(documentStatusOptions, options => {
   if (options.length && !options.some(o => o.value === statusFilter.value)) statusFilter.value = 'all'
@@ -179,6 +149,7 @@ function currentFilters(): DocumentFilters {
     search: searchQuery.value || undefined,
     generated_by: creatorFilter.value || undefined,
     format_id: formatFilter.value || undefined,
+    segment_filters: segmentQuery.value,
     category: categoryFilter.value ?? undefined,
     status: statusFilter.value === 'all' ? undefined : statusFilter.value,
     ...(dateFrom.value ? { date_from: dateFrom.value } : {}),
@@ -228,11 +199,18 @@ async function downloadReport() {
 
 async function fetchDocuments(): Promise<void> {
   historyRequest?.abort()
-  const request = new AbortController()
-  historyRequest = request
   resetSelection()
   clearSearchDebounce()
   const fetchId = ++latestFetchId
+  // Validate stored codes before sending them, including after a format edit.
+  if (formatPending.value || segmentsUnavailable.value) {
+    loading.value = formatPending.value
+    documents.value = []
+    pagination.value.itemCount = 0
+    return
+  }
+  const request = new AbortController()
+  historyRequest = request
   loading.value = true
   try {
     const response = await documentsApi.getDocuments({
@@ -322,7 +300,6 @@ async function handleStatusChange(row: GeneratedDocument, nextStatus: GeneratedD
 }
 
 function applyDocumentUpdate(updatedDocument: GeneratedDocument) {
-  verification.value = ''
   const index = documents.value.findIndex((item) => item.id === updatedDocument.id)
   if (index === -1) return
 
@@ -391,7 +368,7 @@ async function submitBulk() {
       </div>
       <n-space align="center" :size="20">
         <span class="document-total">Toplam <strong>{{ pagination.itemCount.toLocaleString('tr-TR') }}</strong></span>
-        <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy" @click="openExport">
+        <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy || segmentsUnavailable" @click="openExport">
           Excel indir
         </n-button>
       </n-space>
@@ -400,8 +377,6 @@ async function submitBulk() {
     <n-card size="small" style="margin-bottom: 16px">
       <div class="filter-row">
         <n-input v-model:value="searchQuery" clearable placeholder="Numara ara..." style="width: 240px" />
-        <n-button :disabled="!searchQuery" :loading="checking" @click="verifyExact">Numarayı doğrula</n-button>
-        <n-text v-if="verification" role="status">{{ verification }}</n-text>
         <n-date-picker v-model:formatted-value="dateFrom" type="date" clearable value-format="yyyy-MM-dd"
           format="dd.MM.yyyy" placeholder="Başlangıç" style="width:160px" />
         <n-date-picker v-model:formatted-value="dateTo" type="date" clearable value-format="yyyy-MM-dd"
@@ -433,12 +408,19 @@ async function submitBulk() {
           placeholder="Format seçin"
           style="width: 280px"
         />
+        <n-select
+          v-for="field in segmentFields" :key="field.key" class="segment-filter"
+          :value="segmentValue(field.key)" :options="field.options"
+          :filter="(query, option) => matchesOption(query, String(option.label), String(option.value))"
+          :aria-label="field.label" :placeholder="field.label" clearable filterable
+          style="width: 240px" @update:value="setSegment(field.key, $event)"
+        />
         <n-select v-model:value="creatorFilter" :options="creatorOptions" filterable
           :loading="creatorsLoading" @update:show="loadCreators" aria-label="Oluşturan"
           placeholder="Oluşturan" style="width: 220px" />
         <div class="actions">
           <n-button :disabled="!hasFilters || saving" @click="clearFilters">Filtreleri temizle</n-button>
-          <n-button :disabled="saving" :loading="loading" @click="fetchDocuments">Yenile</n-button>
+          <n-button :disabled="saving" :loading="loading" @click="formatFilter ? reloadFormat() : fetchDocuments()">Yenile</n-button>
           <n-dropdown trigger="click" :options="actions" :disabled="busy || !selected.length" @select="bulkAction">
             <n-button type="primary" :disabled="busy || !selected.length">Toplu İşlemler ({{ selected.length }})</n-button>
           </n-dropdown>

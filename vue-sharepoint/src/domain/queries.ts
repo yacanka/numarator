@@ -1,4 +1,4 @@
-import type { GeneratedDocument as Document, DocumentFormat } from '../types/index.ts'
+import type { GeneratedDocument as Document, DocumentFormat, ListChoice } from '../types/index.ts'
 import { odataString, type Row } from '../sharepoint/store.ts'
 import { dateValues, periodStart } from '../engine/index.ts'
 import { exportWorkbook } from '../files/index.ts'
@@ -11,15 +11,16 @@ import { readDocument } from './documents.ts'
 import { statusCatalog } from './statuses.ts'
 
 export type Filters = {
-  format_id?:string; category?:string|number; status?:string; search?:string; generated_by?:number
+  format_id?:string; segment_filters?:string; category?:string|number; status?:string; search?:string; generated_by?:number
   external_reference?:string; document_number?:string; date_from?:string; date_to?:string; page?:number;page_size?:number
 }
 function dayKey(date:Date) {
   const {YYYY,MM,DD} = dateValues(date)
   return [YYYY,MM,DD].join('-')
 }
-function matches(doc:Document,format:DocumentFormat,f:Filters) {
+function matches(doc:Document,format:DocumentFormat,f:Filters,segments:[string,string][]) {
   if (f.format_id && doc.format!==f.format_id) return false
+  for (const [key,code] of segments) if (doc.context_data?.[key]!==code) return false
   if (f.category && format.category!==String(f.category)) return false
   if (f.status && doc.status!==f.status) return false
   if (f.generated_by && doc.generated_by!==f.generated_by) return false
@@ -31,6 +32,25 @@ function matches(doc:Document,format:DocumentFormat,f:Filters) {
   return (!f.date_from || day>=f.date_from) && (!f.date_to || day<=f.date_to)
 }
 type Catalog = Awaited<ReturnType<typeof catalog>>
+
+function segmentFilters(s:Session,source:Catalog,{format_id,segment_filters}:Filters,allowed?:string[]):[string,string][] {
+  if (segment_filters===undefined || segment_filters==='') return []
+  requireGrant(s.user,'formats.view')
+  const invalid = () => fail('Seçilen formatın liste filtrelerini kontrol edin.')
+  if (!format_id || (allowed && !allowed.includes(format_id))) return invalid()
+  if (typeof segment_filters!=='string' || segment_filters.length>4096) return invalid()
+  let codes:unknown
+  try { codes = JSON.parse(segment_filters) } catch { return invalid() }
+  if (!codes || typeof codes!=='object' || Array.isArray(codes)) return invalid()
+  const entries = Object.entries(codes)
+  const segments = source.formats.get(format_id)?.segments_config
+  if (!segments || !entries.length) return invalid()
+  for (const [key,code] of entries) {
+    const field = segments.find(item=>item.type==='select' && item.config.key===key)
+    if (!field?.config.options.some((option:ListChoice)=>option.code===code)) return invalid()
+  }
+  return entries
+}
 
 // Resolve each local calendar boundary separately rather than adding 24 hours
 // to the first UTC instant. Historical Istanbul days can cross a DST change.
@@ -78,6 +98,7 @@ async function* documentWindows({db}:Session,select:string[],signal?:AbortSignal
 }
 
 export async function* scan(s:Session,snap:Row,source:Catalog,filters:Filters,signal?:AbortSignal,allowed?:string[],windowSize=2000) {
+  const segments = segmentFilters(s,source,filters,allowed)
   // A published NumNext may be visible before NumStatus has been compacted.
   const clauses = snap.NumPending ? '' : indexedClauses(source,filters,allowed)
   for await (const rows of documentWindows(s,['NumData','NumNext','NumPending'],signal,clauses,windowSize)) {
@@ -87,7 +108,7 @@ export async function* scan(s:Session,snap:Row,source:Catalog,filters:Filters,si
       if (!doc || (allowed && !allowed.includes(doc.format))) continue
       const f = source.formats.get(doc.format)
       if (!f) return fail('Belgenin formatı eksik. Liste bütünlüğünü doğrulayın.',409)
-      if (matches(doc,f,filters)) yield {...doc,format_name:f.name,format_code:f.code,category_name:f.category_name??null}
+      if (matches(doc,f,filters,segments)) yield {...doc,format_name:f.name,format_code:f.code,category_name:f.category_name??null}
     }
   }
 }
