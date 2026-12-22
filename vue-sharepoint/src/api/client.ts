@@ -2,7 +2,7 @@ import { usePublicationWaitStore } from '../stores/publicationWait.ts'
 import { session } from '../runtime.ts'
 import { asApiError } from '../domain/errors.ts'
 import { canonical, fail, hash, requireGrant, type Session } from '../domain/schema.ts'
-import { categoryList, detail, formatList, saveCategory, saveFormat, versions } from '../domain/catalog.ts'
+import { categoryList, detail, formatList, reorderFormats, saveCategory, saveFormat, versions } from '../domain/catalog.ts'
 import { documentDetail, issue, setNote, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
 import { creators, history, recent, report, statistics } from '../domain/queries.ts'
 import { setFavorite } from '../domain/favorites.ts'
@@ -26,6 +26,7 @@ async function generate(s:Session,id:string,input:Issue) {
 
 async function formats(s:Session,method:string,id:string,action:string,input:any) {
   if (!id) return method==='get'?formatList(s,input):success(await saveFormat(s,'create',undefined,input))
+  if (id==='reorder' && method==='post') return success(await reorderFormats(s,input))
   if (id==='stats') return success((await statistics(s)).formats)
   if (id==='segment-types') {
     requireGrant(s.user,'formats.view')

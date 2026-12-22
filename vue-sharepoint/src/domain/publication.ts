@@ -112,10 +112,11 @@ function canResume(session:Session,row:Row) {
   if (!session.user.is_staff) fail('Kurtarma için yönetici yetkisi gerekli.',403)
   return intent
 }
-// A status plan carries only the mutable columns. Rebuild from the committed
-// row at its checked ETag, preserving large and distinct metadata across recovery.
+// Notes, status changes and reorders carry only the affected columns. Rebuild
+// from the committed row at its checked ETag, including during recovery.
 function payloadFor(c:Change,row?:Row) {
-  if (c.table!=='Documents' || !c.previous) return encode(c.value)
+  const reorder = c.table==='Formats' && exactFields(c.value,['display_order'])
+  if ((!reorder && c.table!=='Documents') || !c.previous) return encode(c.value)
   if (!row?.NumData) return fail('Kayıt verisi alınamadı.',409)
   const patch = c.value as Record<string,unknown>
   return encode({...decode<Record<string,unknown>>(row.NumData),...patch})
@@ -184,17 +185,23 @@ function validDocumentChange(c:Change,intent:Intent) {
     && typeof value.note_updated_at==='string' && Number.isFinite(Date.parse(value.note_updated_at))
     && value.note_updated_by_username===intent.username
 }
+function validOrderChange(c:Change) {
+  return !!c.previous && !c.fields && exactFields(c.value,['display_order'])
+    && typeof c.value.display_order==='number' && Number.isSafeInteger(c.value.display_order)
+    && c.value.display_order>0
+}
 function checkPlan(changes:Change[],intent:Intent,transfer=false) {
   const allowed:Record<string,string[]> = {
     issue:['Documents','Sequences'],status:['Documents','Sequences'],
-    format:['Formats','FormatVersions','Sequences'],category:['Categories'],
     note:['Documents'],
+    format:['Formats','FormatVersions','Sequences'],category:['Categories'],reorder:['Formats'],
     definition:['DocumentStatuses','Sequences'],
   }
-  const transfers:Record<string,string[]> = {category:['Formats','FormatVersions'],definition:['Documents']}
+  const transfers:Record<string,string[]> = {category:['Formats','FormatVersions'],definition:['Documents'],reorder:['Formats']}
   const tables = (transfer?transfers:allowed)[intent.kind]
   if(!changes.length || (intent.kind==='note' && changes.length!==1) || changes.some(c=>!tables?.includes(c.table)
      || (c.table==='Documents' && !validDocumentChange(c,intent))
+     || (intent.kind==='reorder' && !validOrderChange(c))
      || c.key===gateKey || Object.keys(c.fields??{}).some(k=>!['NumFormat','NumDate','NumNumber'].includes(k)))) {
     fail('Geçersiz işlem planı.',409)
   }
@@ -207,9 +214,10 @@ async function preflight(db:Store,changes:Change[],links:Relations) {
       if (row.NumPending || row.etag!==c.previous.etag || row.NumKey!==c.key) fail('Kayıt değişti.',409)
       await links.verify(c.table,row)
     }
+    const payload = payloadFor(c,row)
+    if (payload.length>63000) fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')
     if (c.table==='Formats' || (!c.previous && c.table!=='FormatVersions'))
-      await links.columns(c.table,c.key,c.value)
-    if (payloadFor(c,row).length>63000) fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')
+      await links.columns(c.table,c.key,decode(payload))
   })
 }
 

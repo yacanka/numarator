@@ -8,6 +8,7 @@ const shared = [
   'components/document/GenerateModal.vue',
   'components/format/categoryIcons.ts',
   'components/format/CategoryIconPicker.vue',
+  'components/format/FormatOrderEditor.vue',
   'components/format/SegmentEditor.vue',
   'components/format/SegmentPalette.vue',
   'components/production/LiveNumberPreview.vue',

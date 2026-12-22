@@ -26,6 +26,9 @@ export interface GenerateParams {
 }
 
 export const formatsApi = {
+  reorder: (expected_ids: string[], ids: string[]) =>
+    apiClient.post<void>('/formats/reorder/', { expected_ids, ids }),
+
   setFavorite: (id: string, favorite: boolean) =>
     apiClient.post<ApiResponse<{ is_favorite: boolean }>>(`/formats/${id}/favorite/`, { favorite }),
 

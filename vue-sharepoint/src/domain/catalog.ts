@@ -9,7 +9,7 @@ import { favoriteRanks } from './favorites.ts'
 
 type Stored<T> = T & {deleted?:boolean}
 type Category = Stored<FormatCategory>
-type Format = Stored<DocumentFormat>
+type Format = Stored<DocumentFormat> & { display_order?: number }
 type Filters = {page?:number;page_size?:number;category?:string;status?:string;search?:string;compact?:number;production?:number}
 
 export async function catalog(db:Store,snapshot:Row,includeDeleted=false) {
@@ -53,7 +53,9 @@ export function formatList(s:Session,filters:Filters={},allowed?:string[]) {
       && (!filters.status || f.status===filters.status)
       && (!filters.category || f.category===String(filters.category))
       && (!text || [f.name,f.code,f.description,...f.tags].join(' ').toLocaleLowerCase('tr').includes(text)))
-    if (ranks) items.sort((a,b)=>(ranks.get(a.id)??ranks.size)-(ranks.get(b.id)??ranks.size))
+    // Stable ties preserve the original descending list ID order for legacy rows.
+    items.sort((a,b) => (ranks ? (ranks.get(a.id)??ranks.size)-(ranks.get(b.id)??ranks.size) : 0)
+      || (a.display_order??0)-(b.display_order??0))
     const result = page(items,filters)
     return {...result,data:result.data.map(f=>{
       const item = filters.compact ? {id:f.id,code:f.code,name:f.name,status:f.status} :
@@ -62,6 +64,39 @@ export function formatList(s:Session,filters:Filters={},allowed?:string[]) {
     })}
   })
 }
+type FormatOrder = { expected_ids: string[]; ids: string[] }
+
+export async function reorderFormats(s:Session, input:FormatOrder) {
+  requireGrant(s.user,'formats.edit')
+  const {expected_ids, ids} = input
+  if (!Array.isArray(expected_ids) || !Array.isArray(ids) || !ids.length || ids.length!==expected_ids.length)
+    fail('Format listesi eksik.')
+  const expected = new Set(expected_ids)
+  if (new Set(ids).size!==ids.length || ids.some(id=>typeof id!=='string' || !expected.has(id)))
+    fail('Her formatı tam bir kez seçin.')
+  await transact(s,'reorder',input,async()=>{
+    const snap = await gate(s.db)
+    const rows = await s.db.rows(lists.Formats,{orderBy:'Id desc'})
+    const entries = rows.flatMap(row=>{
+      const format = visible<Format>(row,snap)
+      return format && !format.deleted ? [{format,row}] : []
+    }).sort((a,b)=>(a.format.display_order??0)-(b.format.display_order??0))
+    if (entries.length!==ids.length || entries.some(({format},i)=>format.id!==expected_ids[i]))
+      fail('Format sırası değişti. Listeyi yeniden yükleyin.',409)
+    const positions = new Map(ids.map((id,i)=>[id,i+1]))
+    const changes = entries.flatMap(({format,row})=>{
+      const display_order = positions.get(format.id)!
+      return format.display_order===display_order ? [] :
+        [change('Formats',format.id,{display_order},row)]
+    })
+    // Stage the remaining rows on bounded transfer pages. One gate publishes the entire order.
+    const first = changes.shift()
+    if (!first) return fail('Format sırası değişmedi.')
+    async function* remaining() { yield* changes }
+    return {changes:[first],keys:[first.key],transfer:remaining()}
+  })
+}
+
 export function requireFormat(formats:Map<string,Format>,id:string) {
   const f = formats.get(id)
   if (!f || f.deleted) return fail('Format bulunamadı.',404)
@@ -182,6 +217,8 @@ export async function saveFormat(s:Session,action:Action,id?:string,input:Partia
       status,category:data.category || null,tags:data.tags??[],segments_config:data.segments_config??[],
       sequence_reset_period:data.sequence_reset_period??'never',sequence_start:data.sequence_start??1,
       sequence_step:data.sequence_step??1,validation_regex:data.validation_regex??'',example_output:data.example_output??'',
+      display_order:fresh ? 1+[...formats.values()].reduce((max,f)=>Math.max(max,f.display_order??0),0)
+        : source!.display_order,
       total_generated:0,preview:'',created_at:fresh?timestamp:source!.created_at,updated_at:timestamp,
       revision:fresh?1:(source?.revision??0)+1,deleted:action==='delete',
     }

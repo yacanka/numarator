@@ -92,7 +92,7 @@ class FormatAccess(BasePermission):
         grant = {
             'stats': 'dashboard.view', 'generate': 'numbers.generate',
             'create': 'formats.create', 'duplicate': 'formats.create',
-            'update': 'formats.edit', 'partial_update': 'formats.edit',
+            'update': 'formats.edit', 'partial_update': 'formats.edit', 'reorder': 'formats.edit',
             'activate': 'formats.activate', 'deactivate': 'formats.activate',
             'destroy': 'formats.delete',
         }.get(view.action, 'formats.view' if request.method in SAFE_METHODS else None)

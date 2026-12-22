@@ -54,6 +54,13 @@ izni 2–100 adet için gereklidir. Bu izin başlangıçta format yöneticisine
 ve yöneticilere verilir. Operatör **Üretim** ekranından tek numara üretir
 ve **Yönetim** menüsünü görmez.
 
+**Yönetim → Formatlar → Sırayı düzenle** ile format düzenleme yetkisi olanlar
+ortak sıralamayı değiştirebilir. Kartı tutamacından sürükleyin, tutamaçta yön
+tuşlarını kullanın veya **Taşı** ile önüne yerleştireceğiniz formatı arayın.
+**Geri al** son hareketi geri alır. **Kaydet** tüm sırayı yayımlar.
+Yeni formatlar sona eklenir. Üretimde önce kişisel favoriler, ardından
+diğer aktif formatlar yönetimdeki sırayla görünür.
+
 **Üretim** ekranında kartın sağ üstündeki yıldız formatı ilk sıraya taşır.
 Yıldıza tekrar basınca format normal sırasına döner. Favoriler hesabınıza
 bağlıdır ve arama ile kategori filtrelerine uyar.

@@ -23,6 +23,7 @@ from .serializers import (
     FormatCategorySerializer,
     FormatFavoriteResponseSerializer,
     FormatFavoriteSerializer,
+    FormatOrderSerializer,
     GenerateDocumentSerializer,
     SavedListSerializer,
     validate_required_format_context,
@@ -91,6 +92,7 @@ class FormatCategoryViewSet(CatalogViewSet):
 
 
 class DocumentFormatViewSet(viewsets.ModelViewSet):
+    catalog_order = (F('display_order').asc(nulls_last=True), 'created_at', 'pk')
     permission_classes = [ApplicationAvailable, FormatAccess]
     filter_backends = [DjangoFilterBackend]
     filterset_class = DocumentFormatFilter
@@ -115,9 +117,33 @@ class DocumentFormatViewSet(viewsets.ModelViewSet):
             return queryset.filter(status='active').alias(
                 mine=FilteredRelation('favorites', condition=Q(favorites__owner=self.request.user)),
             ).annotate(is_favorite=Q(mine__isnull=False)).order_by(
-                F('mine__pk').desc(nulls_last=True), '-created_at', 'pk',
+                F('mine__pk').desc(nulls_last=True), *self.catalog_order,
             )
-        return queryset.order_by('-created_at', 'pk')
+        return queryset.order_by(*self.catalog_order)
+
+    @extend_schema(request=FormatOrderSerializer, responses={204: None})
+    @action(detail=False, methods=['post'], filter_backends=[], pagination_class=None)
+    @transaction.atomic
+    def reorder(self, request):
+        """Apply a permutation of the complete visible catalog without changing format revisions."""
+        serializer = FormatOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        # Lock in a stable order, then read the latest positions after waiting for other editors.
+        rows = {row.pk: row for row in DocumentFormat.objects.select_for_update().only(
+            'pk', 'display_order'
+        ).order_by('pk')}
+        current = list(DocumentFormat.objects.order_by(*self.catalog_order).values_list('pk', flat=True))
+        if current != values['expected_ids'] or len(current) != len(rows):
+            raise CatalogConflict('Format sırası değişti. Listeyi yeniden yükleyin.')
+        changed = []
+        for index, pk in enumerate(values['ids'], start=1):
+            row = rows[pk]
+            if row.display_order != index:
+                row.display_order = index
+                changed.append(row)
+        DocumentFormat.objects.bulk_update(changed, ['display_order'], batch_size=500)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_serializer_class(self):
         if self.compact_list():

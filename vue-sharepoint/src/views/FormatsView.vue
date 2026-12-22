@@ -11,13 +11,14 @@ import {
 import {
   AddOutline, SearchOutline, FilterOutline,
   CreateOutline, CopyOutline, TrashOutline,
-  PlayOutline, EllipsisHorizontalOutline,
+  PlayOutline, EllipsisHorizontalOutline, ReorderThreeOutline,
 } from '@vicons/ionicons5'
 import { batchSize, useFormatPages } from '@/composables/useFormatPages'
 import { useFormatsStore } from '@/stores/formats'
 import { useAuthStore } from '@/stores/auth'
 import type { DocumentFormat } from '@/types'
 import GenerateModal from '@/components/document/GenerateModal.vue'
+import FormatOrderEditor from '@/components/format/FormatOrderEditor.vue'
 
 const router = useRouter()
 const message = useMessage()
@@ -31,6 +32,7 @@ const categoryFilter = ref(allFilterValue)
 const generateModalLoading = ref(false)
 const showGenerateModal = ref(false)
 const selectedFormat = ref<DocumentFormat | null>(null)
+const ordering = ref(false)
 
 const statusOptions = [
   { label: 'Tümü', value: allFilterValue },
@@ -203,7 +205,9 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
 </script>
 
 <template>
-  <div>
+  <format-order-editor v-if="ordering && auth.can('formats.edit')" :initial-page="page"
+    @cancel="ordering = false" @saved="ordering = false; handleGenerated()" />
+  <div v-else>
     <!-- Header -->
     <n-space align="center" justify="space-between" style="margin-bottom: 24px">
       <div>
@@ -212,14 +216,16 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
           <template v-else>{{ items.length }} format tanımlanmış, {{ items.filter(item => item.status === 'active').length }} aktif</template>
         </n-text>
       </div>
-      <n-button
-        v-if="auth.can('formats.create')"
-        type="primary"
-        @click="router.push('/formats/new')"
-      >
-        <template #icon><n-icon :component="AddOutline" /></template>
-        Yeni Format
-      </n-button>
+      <n-space>
+        <n-button v-if="auth.can('formats.edit')" :disabled="loading" @click="ordering = true">
+          <template #icon><n-icon :component="ReorderThreeOutline" /></template>
+          Sırayı düzenle
+        </n-button>
+        <n-button v-if="auth.can('formats.create')" type="primary" @click="router.push('/formats/new')">
+          <template #icon><n-icon :component="AddOutline" /></template>
+          Yeni Format
+        </n-button>
+      </n-space>
     </n-space>
 
     <!-- Filters -->

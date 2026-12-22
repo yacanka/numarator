@@ -73,6 +73,8 @@ class DocumentFormat(SoftDeleteModel):
         related_name='created_formats'
     )
     tags = models.JSONField(default=list)
+    # New formats follow the manually positioned catalog in creation order.
+    display_order = models.PositiveIntegerField(null=True, editable=False)
 
     class Meta:
         ordering = ['-created_at']

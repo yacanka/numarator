@@ -37,6 +37,7 @@ class ProductionFavoriteTests(APITestCase):
         DocumentFormat.objects.bulk_create(
             DocumentFormat(code=f'F{i}', name=f'F{i}', status='active') for i in range(100)
         )
+        original = self.client.get(self.url, {'page_size': 100}).data['data']
         self.favorite(self.first, True)
         self.favorite(self.second, True)
         self.favorite(self.first, True)
@@ -44,9 +45,9 @@ class ProductionFavoriteTests(APITestCase):
         self.assertEqual(self.production(page_size=1, compact=1), [('BBB', True)])
         self.assertEqual(self.production(category=self.category.pk), [('AAA', True)])
         self.assertEqual(self.production(search='Third'), [('CCC', False)])
-        normal = self.client.get(self.url, {'page_size': 1}).data['data'][0]
-        self.assertNotIn('is_favorite', normal)
-        self.assertNotIn(normal['code'], ('AAA', 'BBB'))
+        normal = self.client.get(self.url, {'page_size': 100}).data['data']
+        self.assertNotIn('is_favorite', normal[0])
+        self.assertEqual([f['id'] for f in normal], [f['id'] for f in original])
         self.favorite(self.second, False)
         self.favorite(self.second, False)
         self.assertEqual(self.production(page_size=1), [('AAA', True)])

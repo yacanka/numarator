@@ -199,6 +199,17 @@ class DocumentFormatListSerializer(DocumentFormatOptionSerializer):
         ]
 
 
+class FormatOrderSerializer(serializers.Serializer):
+    expected_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
+    ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
+
+    def validate(self, attrs):
+        old, new = attrs['expected_ids'], attrs['ids']
+        if len(old) != len(new) or len(set(new)) != len(new) or set(old) != set(new):
+            raise serializers.ValidationError('Her formatı tam bir kez seçin.')
+        return attrs
+
+
 class FormatFavoriteSerializer(serializers.Serializer):
     favorite = serializers.BooleanField()
 
