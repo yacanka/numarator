@@ -72,7 +72,7 @@ try {
     const addList = async()=>{
       await page.locator('.segment-palette-item').getByText('Seçim Listesi',{exact:true}).click()
       assert.equal(await page.locator('.segment-list input').count(),0)
-      await button('Düzenle').last().click()
+      await page.getByRole('button',{name:/segmenti düzenle$/}).last().click()
       await button('Seçenek ekle').waitFor()
     }
     await addList()

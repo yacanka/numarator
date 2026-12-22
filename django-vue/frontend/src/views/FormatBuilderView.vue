@@ -7,7 +7,7 @@ import {
   NFormItem, NSelect, NTag, NText, NDivider, NModal,
   NIcon, NSpin, NAlert, NInputNumber, NDynamicInput, useMessage,
 } from 'naive-ui'
-import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
+import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline, TrashOutline, CreateOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 import { useFormatsStore } from '@/stores/formats'
 import { editableSegment, useFormatGuard } from '@/composables/useFormatGuard'
@@ -552,8 +552,14 @@ function handleBack() {
                     :aria-label="(index + 1) + '. segmenti yukarı taşı'" @click="move('up', index)">↑</n-button>
                   <n-button size="small" :disabled="index === segments.length - 1"
                     :aria-label="(index + 1) + '. segmenti aşağı taşı'" @click="move('down', index)">↓</n-button>
-                  <n-button size="small" type="error" text :disabled="removalLocked(segments[index])" @click="remove(index)">Kaldır</n-button>
-                  <n-button size="small" type="primary" secondary @click="editSegment(index)">Düzenle</n-button>
+                  <n-button size="small" type="error" secondary circle title="Kaldır"
+                    :aria-label="(index + 1) + '. segmenti kaldır'" :disabled="removalLocked(segments[index])" @click="remove(index)">
+                    <template #icon><n-icon :component="TrashOutline" /></template>
+                  </n-button>
+                  <n-button size="small" type="primary" secondary circle title="Düzenle"
+                    :aria-label="(index + 1) + '. segmenti düzenle'" @click="editSegment(index)">
+                    <template #icon><n-icon :component="CreateOutline" /></template>
+                  </n-button>
                 </n-space>
               </template>
             </n-dynamic-input>

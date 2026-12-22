@@ -234,7 +234,7 @@ async function run() {
     for (const name of ['Seçim Listesi', 'Kullanıcı Kodu', 'Sequence']) {
       await p.locator('.segment-palette-item').getByText(name, { exact: true }).click()
     }
-    await p.locator('.segment-item').first().getByText('Düzenle').click()
+    await p.getByRole('button', { name: '1. segmenti düzenle', exact: true }).click()
     const grouping = modal.getByRole('checkbox', { name: 'Her seçenek için ayrı sayaç kullan' })
     assert.equal(await grouping.isChecked(), false)
     await grouping.click()
@@ -263,7 +263,8 @@ async function run() {
     await modal.getByRole('button', { name: '1 Numara Oluştur' }).click()
     await modal.getByText('MHnative-regression0001', { exact: true }).waitFor()
     await modal.getByRole('button', { name: 'Kapat' }).click()
-    await p.locator('.segment-item').first().getByText('Düzenle').click()
+    assert.ok(await p.getByRole('button', { name: '1. segmenti kaldır', exact: true }).isDisabled())
+    await p.getByRole('button', { name: '1. segmenti düzenle', exact: true }).click()
     await grouping.waitFor()
     assert.ok(await grouping.isChecked())
     assert.ok(await grouping.isDisabled())
