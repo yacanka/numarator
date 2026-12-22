@@ -116,10 +116,8 @@ function canResume(session:Session,row:Row) {
 // row at its checked ETag, preserving large and distinct metadata across recovery.
 function payloadFor(c:Change,row?:Row) {
   if (c.table!=='Documents' || !c.previous) return encode(c.value)
-  if (!row?.NumData) return fail('Belge verisi alınamadı.',409)
+  if (!row?.NumData) return fail('Kayıt verisi alınamadı.',409)
   const patch = c.value as Record<string,unknown>
-  const keys = ['status','used_at','cancelled_at','cancellation_reason']
-  if (Object.keys(patch).length!==keys.length || !keys.every(k=>Object.hasOwn(patch,k))) fail('Durum alanları geçersiz.')
   return encode({...decode<Record<string,unknown>>(row.NumData),...patch})
 }
 async function stage(db:Store,key:string,c:Change,links:Relations,row?:Row) {
@@ -167,15 +165,36 @@ async function eachChange(db:Store, intent:Intent, changes:Change[],
   }
 }
 
+function exactFields(value:unknown,keys:string[]):value is Record<string,unknown> {
+  return !!value && typeof value==='object' && Object.keys(value).length===keys.length
+    && keys.every(k=>Object.hasOwn(value,k))
+}
+// Validate again when replaying a persisted plan. A note cannot create a document
+// or modify its lifecycle, and a lifecycle change cannot replace its note.
+function validDocumentChange(c:Change,intent:Intent) {
+  if (intent.kind==='issue') return !c.previous
+  if (!c.previous || c.fields) return false
+  if (intent.kind!=='note') return exactFields(c.value,['status','used_at','cancelled_at','cancellation_reason'])
+  if (!exactFields(c.value,['shared_note'])) return false
+  const value = c.value.shared_note
+  return exactFields(value,['note','note_revision','note_updated_at','note_updated_by_username'])
+    && typeof value.note==='string' && [...value.note].length<=2000 && !value.note.includes('\0')
+    && typeof value.note_revision==='number' && Number.isInteger(value.note_revision)
+    && value.note_revision>0 && value.note_revision<=2**31-1
+    && typeof value.note_updated_at==='string' && Number.isFinite(Date.parse(value.note_updated_at))
+    && value.note_updated_by_username===intent.username
+}
 function checkPlan(changes:Change[],intent:Intent,transfer=false) {
   const allowed:Record<string,string[]> = {
     issue:['Documents','Sequences'],status:['Documents','Sequences'],
     format:['Formats','FormatVersions','Sequences'],category:['Categories'],
+    note:['Documents'],
     definition:['DocumentStatuses','Sequences'],
   }
   const transfers:Record<string,string[]> = {category:['Formats','FormatVersions'],definition:['Documents']}
   const tables = (transfer?transfers:allowed)[intent.kind]
-  if(!changes.length || changes.some(c=>!tables?.includes(c.table)
+  if(!changes.length || (intent.kind==='note' && changes.length!==1) || changes.some(c=>!tables?.includes(c.table)
+     || (c.table==='Documents' && !validDocumentChange(c,intent))
      || c.key===gateKey || Object.keys(c.fields??{}).some(k=>!['NumFormat','NumDate','NumNumber'].includes(k)))) {
     fail('Geçersiz işlem planı.',409)
   }

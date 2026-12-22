@@ -701,6 +701,11 @@ try {
     assert.ok(Object.keys(workbook).some(k=>k.startsWith('xl/worksheets/') && strFromU8(workbook[k]).includes(number)))
     await page.getByRole('link',{name:number,exact:true}).click()
     await shown('Bu belgeye henüz dosya eklenmedi.')
+    await button('Not ekle').click()
+    await page.getByLabel('Belge notu').fill('Teslim kaydı')
+    await button('Kaydet').click()
+    await shown('Not kaydedildi.')
+    await shown('Teslim kaydı')
     const png = Buffer.from(await page.evaluate(()=>{
       const canvas = document.createElement('canvas')
       canvas.width=canvas.height=2
@@ -763,6 +768,7 @@ try {
     await nav('Belgeler')
     await firstStatus.getByText('Kullanıldı',{exact:true}).waitFor()
     await page.getByRole('link',{name:number,exact:true}).click()
+    await shown('Teslim kaydı')
     await shown('Deneme')
     console.log('Category reassignment, custom status, rename, export and transfer passed.')
     await checkListEditor()

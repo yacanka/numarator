@@ -62,6 +62,10 @@ bağlıdır ve arama ile kategori filtrelerine uyar.
 **Tüm Son Üretilenler** tüm kullanıcıların ve entegrasyonların son beş numarasını
 gösterir. Her numara ayrı satırdadır. Sağdaki düğmeyle numarayı kopyalayabilirsiniz.
 
+Belge detayındaki **Notlar** alanını belgeyi görebilen herkes okuyabilir.
+Durum değiştirme yetkisine sahip kişiler ortak notu düzenleyebilir (en fazla 2.000 karakter).
+Notlar Excel raporuna ve harici entegrasyon yanıtlarına eklenmez.
+
 **Belgeler → Oluşturan** alanında **Ben** seçeneği, hesabınıza bağlı
 entegrasyonların ürettiklerini de getirir. Bir kullanıcı arayabilir veya
 **Tüm kullanıcılar** seçeneğine dönebilirsiniz. Filtre seçimleri aynı hesap

@@ -27,9 +27,18 @@ export function documentId(id:string) {
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) fail('Geçersiz belge kimliği.')
   return Number(id)
 }
+type Note = {
+  note:string; note_revision:number; note_updated_at:string|null; note_updated_by_username:string|null
+}
+function documentRecord(row:Row | undefined,snap:Row) {
+  const data = visible<Document & {shared_note?:Note}>(row,snap)
+  if (!row || !data) return
+  const {shared_note,...document} = data
+  return {document:{...document,id:String(row.Id)},shared_note}
+}
+// History, validation, export, and replayed generation receipts share this projection.
 export function readDocument(row:Row | undefined,snap:Row) {
-  const data = visible<Document>(row,snap)
-  return row && data ? {...data,id:String(row.Id)} : undefined
+  return documentRecord(row,snap)?.document
 }
 async function numbered(db:Store,digest:string) {
   return (await db.rows(lists.Documents,{filter:'NumNumber eq '+odataString(digest),top:1}))[0]
@@ -160,15 +169,46 @@ export function validateNumber(s:Session,number:string,allowed?:string[]) {
     return {valid:doc.status==='active',exists:true,status:doc.status,document:doc}
   })
 }
-export function documentDetail(s:Session,id:string,signal?:AbortSignal,allowed?:string[]) {
+function loadDetail(s:Session,id:string,signal?:AbortSignal,allowed?:string[]) {
   requireGrant(s.user,'documents.view')
   return consistent(s.db,async snap=>{
     signal?.throwIfAborted()
-    const doc = readDocument(await s.db.get(lists.Documents,documentId(id)),snap)
+    const record = documentRecord(await s.db.get(lists.Documents,documentId(id)),snap)
+    const doc = record?.document
     if (!doc || (allowed && !allowed.includes(doc.format))) return fail('Belge bulunamadı.',404)
     const f = requireFormat((await catalog(s.db,snap)).formats,doc.format)
     signal?.throwIfAborted()
-    return {...doc,format_name:f.name,format_code:f.code,category_name:f.category_name??null,
+    const detail = {...doc,format_name:f.name,format_code:f.code,category_name:f.category_name??null,
       format_description:f.description,format_total:f.total_generated}
+    return {detail,shared_note:record.shared_note}
   })
+}
+export async function integrationDocument(s:Session,id:string,allowed?:string[]) {
+  return (await loadDetail(s,id,undefined,allowed)).detail
+}
+export async function documentDetail(s:Session,id:string,signal?:AbortSignal) {
+  const {detail,shared_note} = await loadDetail(s,id,signal)
+  return {...detail,note:shared_note?.note??'',note_revision:shared_note?.note_revision??0,
+    note_updated_at:shared_note?.note_updated_at??null,note_updated_by_username:shared_note?.note_updated_by_username??null}
+}
+
+export async function setNote(s:Session,id:string,input:{note:string;expected_revision:number}) {
+  requireGrant(s.user,'documents.view')
+  requireGrant(s.user,'numbers.status')
+  const pk = documentId(id)
+  if (!input || Object.keys(input).length!==2 || typeof input.note!=='string' || input.note.includes('\0')
+    || [...input.note].length>2000 || !Number.isInteger(input.expected_revision)
+    || input.expected_revision<0 || input.expected_revision>2**31-2) fail('Not ve sürüm bilgilerini kontrol edin.')
+  const {note,expected_revision} = input
+  let saved:Note|undefined
+  await transact(s,'note',{id,note,expected_revision},async now=>{
+    const snap = await gate(s.db)
+    const row = await s.db.get(lists.Documents,pk)
+    const record = documentRecord(row,snap)
+    if (!record) return fail('Belge bulunamadı.',404)
+    if ((record.shared_note?.note_revision??0)!==expected_revision) fail('Not değişti. Güncel notu kontrol edin.',409)
+    saved = {note,note_revision:expected_revision+1,note_updated_at:now.toISOString(),note_updated_by_username:s.user.username}
+    return {changes:[change('Documents',row.NumKey,{shared_note:saved},row)],keys:[row.NumKey]}
+  })
+  return saved ?? fail('Not kaydı doğrulanamadı. Güncel notu kontrol edin.',409)
 }

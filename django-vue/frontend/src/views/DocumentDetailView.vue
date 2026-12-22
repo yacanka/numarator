@@ -5,6 +5,7 @@ import { NAlert, NButton, NCard, NIcon, NSpin, NTag, NText, useMessage } from 'n
 import { ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
 import { documentsApi, type DocumentDetail } from '@/api/documents'
 import DocumentAttachments from '@/components/document/DocumentAttachments.vue'
+import DocumentNotes from '@/components/document/DocumentNotes.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDocumentStatuses } from '@/composables/useDocumentStatuses'
 
@@ -101,6 +102,8 @@ async function copyNumber() {
           </dl>
         </n-card>
       </div>
+      <document-notes :key="'notes-' + doc.id" :document-id="String(doc.id)" :initial="doc"
+        :format-date="date" />
       <document-attachments v-if="auth.can('files.view')" :key="doc.id" :document-id="String(doc.id)" />
     </template>
   </main>

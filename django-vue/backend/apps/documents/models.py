@@ -96,6 +96,12 @@ class GeneratedDocument(models.Model):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancellation_reason = models.TextField(blank=True)
 
+    # One shared note. Its revision is independent of lifecycle changes.
+    note = models.TextField(blank=True, max_length=2000)
+    note_revision = models.PositiveIntegerField(default=0)
+    note_updated_at = models.DateTimeField(null=True, blank=True)
+    note_updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='+')
+
     class Meta:
         ordering = ['-generated_at']
         verbose_name = 'Generated Document'

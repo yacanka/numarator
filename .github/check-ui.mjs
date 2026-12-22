@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 // Keep platform integrations out of this list. Compare shared UI without EOL noise.
 const shared = [
   'components/document/DocumentAttachments.vue',
+  'components/document/DocumentNotes.vue',
   'components/document/GenerateModal.vue',
   'components/format/categoryIcons.ts',
   'components/format/CategoryIconPicker.vue',

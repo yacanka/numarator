@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from django.db.models import Count, Q
@@ -28,6 +28,9 @@ from .serializers import (
     DocumentCreatorsResponseSerializer,
     DocumentDetailResponseSerializer,
     DocumentDetailSerializer,
+    DocumentNoteResponseSerializer,
+    DocumentNoteSerializer,
+    DocumentNoteUpdateSerializer,
     GeneratedDocumentSerializer,
     RecentDocumentsResponseSerializer,
     CancelDocumentSerializer,
@@ -83,6 +86,11 @@ class DocumentStatusViewSet(CatalogViewSet):
             raise CatalogConflict('Bağlı belge sayısı değişti. Listeyi yenileyin.')
 
 
+class NoteConflict(APIException):
+    status_code = 409
+    default_detail = 'Not değişti. Güncel notu kontrol edin.'
+
+
 class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSet):
     permission_classes = [ApplicationAvailable, NumberAccess]
     serializer_class = GeneratedDocumentSerializer
@@ -90,8 +98,10 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
     filterset_class = GeneratedDocumentFilter
 
     def get_queryset(self):
-        fmt = 'format__category' if self.action == 'retrieve' else 'format'
-        return GeneratedDocument.objects.select_related(fmt, 'generated_by').order_by('-generated_at')
+        documents = GeneratedDocument.objects.select_related('generated_by').order_by('-generated_at')
+        if self.action == 'retrieve':
+            return documents.select_related('format__category', 'note_updated_by')
+        return documents.select_related('format').defer('note')
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -133,7 +143,24 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
         serializer = DocumentDetailSerializer(instance)
-        return Response({'success': True, 'data': serializer.data})
+        return Response({'success': True, 'data': serializer.data}, headers={'Cache-Control': 'private, no-store'})
+
+    @extend_schema(request=DocumentNoteUpdateSerializer, responses=DocumentNoteResponseSerializer)
+    @action(detail=True, methods=['patch'], url_path='note', filter_backends=[])
+    def update_note(self, request, pk=None):
+        """Replace the shared note only if the last viewed revision is still current."""
+        doc = self.get_object()
+        serializer = DocumentNoteUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        expected = serializer.validated_data['expected_revision']
+        changes = {
+            'note': serializer.validated_data['note'], 'note_revision': expected + 1,
+            'note_updated_at': timezone.now(), 'note_updated_by': request.user,
+        }
+        if not GeneratedDocument.objects.filter(pk=doc.pk, note_revision=expected).update(**changes):
+            raise NoteConflict()
+        return Response({'success': True, 'data': DocumentNoteSerializer(changes).data},
+                        headers={'Cache-Control': 'private, no-store'})
 
     @extend_schema(methods=['GET'], responses=AttachmentListResponseSerializer,
                    parameters=[OpenApiParameter('page', int), OpenApiParameter('page_size', int)])

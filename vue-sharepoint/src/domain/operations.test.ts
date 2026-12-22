@@ -6,7 +6,7 @@ import { SpError, type Row } from '../sharepoint/store.ts'
 import { initializeGate, lists, type Session } from './schema.ts'
 import { gate, pending, recover } from './publication.ts'
 import { categoryList, detail, formatList, saveCategory, saveFormat, versions } from './catalog.ts'
-import { documentDetail, issue, setStatus, validateNumber } from './documents.ts'
+import { documentDetail, issue, setNote, setStatus, validateNumber } from './documents.ts'
 import { history, statistics } from './queries.ts'
 import { integrationClient, registerIntegration, revokeIntegration } from './integration.ts'
 
@@ -269,6 +269,79 @@ test('wait timeout clears the warning and leaves the interrupted transaction unt
   await assert.rejects(issue(other,f.id,{},'blocked'),{status:409,message:/Bekleme süresi doldu/})
   assert.deepEqual(events,['waiting','cleared'])
   assert.deepEqual(await gate(db),lock)
+})
+
+test('shared notes require both grants, reject invalid input and detect concurrent writes and clears',async()=>{
+  const {db,s,f} = await setup()
+  const [{id}] = await issue(s,f.id)
+  const initial = await documentDetail(s,id)
+  assert.equal(initial.note,'')
+  assert.equal(initial.note_revision,0)
+  assert.equal(initial.note_updated_at,null)
+  const user = {...s.user,is_staff:false,is_superuser:false,permissions:['documents.view']}
+  const edit = (note:string,expected_revision=0)=>setNote({db,user},id,{note,expected_revision})
+  await assert.rejects(edit('forbidden'),{status:403})
+  user.permissions = ['numbers.status']
+  await assert.rejects(edit('forbidden'),{status:403})
+  await assert.rejects(documentDetail({db,user},id),{status:403})
+  user.permissions.push('documents.view')
+  await assert.rejects(edit('x'.repeat(2001)),{status:400})
+  await assert.rejects(edit('n',-1),{status:400})
+  await assert.rejects(setNote(s,id,{note:'n',expected_revision:0,status:'used'} as any),{status:400})
+  const saved = await edit('🌍'.repeat(2000))
+  assert.equal(saved.note_updated_by_username,user.username)
+  assert.ok(saved.note_updated_at)
+  const results = await Promise.allSettled([edit('A',1),edit('B',1)])
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(results.find(r=>r.status==='rejected')?.reason.status,409)
+  assert.equal((await edit('',2)).note_revision,3)
+  await assert.rejects(edit('stale'),{status:409})
+  assert.equal((await documentDetail(s,id)).note,'')
+})
+
+test('note recovery preserves status and metadata and keeps notes out of integrations and logs',async()=>{
+  const db = new Interrupted()
+  const {s,f} = await setup(db)
+  const registration = await registerIntegration(s,{name:'Test',all_formats:true,allowed_formats:[],
+    scopes:['numbers:read','numbers:generate'],expires_at:null})
+  const sdk = integrationClient(async()=>s,registration.id)
+  const generate = ()=>sdk.generate(f.code,'one',{metadata:{field:'value'}})
+  const {id,document_number} = await generate()
+  const note = 'internal-note'
+  db.mode='staging'
+  await assert.rejects(setNote(s,id,{note,expected_revision:0}),/kayboldu/)
+  assert.equal((await documentDetail(s,id)).note,'')
+  await recover(s,await gate(db))
+  assert.equal((await documentDetail(s,id)).note,note)
+  await setStatus(s,[{id}],'used')
+  db.mode='published'
+  await assert.rejects(setNote(s,id,{note:note+'2',expected_revision:1}),/kayboldu/)
+  assert.equal((await documentDetail(s,id)).note,note+'2')
+  await recover(s,await gate(db))
+  const current = await documentDetail(s,id)
+  assert.equal(current.note_revision,2)
+  assert.equal(current.status,'used')
+  assert.deepEqual(current.metadata,{field:'value'})
+  for (const data of [await generate(),await sdk.document(id),await sdk.history(),await sdk.validate(document_number),
+    await db.rows(lists.AuditLogs),await db.rows(lists.Operations)]) {
+    assert.doesNotMatch(JSON.stringify(data),/internal-note|shared_note|note_revision|note_updated/)
+  }
+})
+
+test('note recovery rejects a plan that would overwrite lifecycle fields',async()=>{
+  const db = new Interrupted()
+  const {s,f} = await setup(db)
+  const [{id}] = await issue(s,f.id)
+  db.mode='staging'
+  await assert.rejects(setNote(s,id,{note:'test',expected_revision:0}),/kayboldu/)
+  const lock = await gate(db)
+  const plan = JSON.parse(lock.NumNext)
+  plan.changes[0].value.status = 'used'
+  const altered = await db.update(lists.Sequences,lock,{NumNext:JSON.stringify(plan)})
+  await assert.rejects(recover(s,altered),{status:409})
+  const doc = await documentDetail(s,id)
+  assert.equal(doc.status,'active')
+  assert.equal(doc.note,'')
 })
 
 test('bulk status verifies every source, hides partial updates, updates counts on recovery',async()=>{

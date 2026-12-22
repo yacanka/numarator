@@ -9,7 +9,7 @@ const grants: Record<string, string> = {
   'documents.view': 'Belgeleri görüntüle',
   'numbers.generate': 'Numara üret',
   'numbers.bulk_generate': 'Toplu numara üret',
-  'numbers.status': 'Durum değiştir',
+  'numbers.status': 'Durum değiştir ve belge notunu düzenle',
   'numbers.cancel': 'Numara iptal et',
   'documents.export': 'Excel indir',
   'files.view': 'Ekleri listele',

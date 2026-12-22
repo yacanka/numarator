@@ -279,6 +279,12 @@ async function run() {
     await p.getByRole('button', { name: 'Belgeyi aç' }).click()
     await p.getByText('Belge bilgileri', { exact: true }).waitFor()
     await p.getByText('Birim Evrakları', { exact: true }).waitFor()
+    await p.getByRole('button', { name: 'Not ekle' }).click()
+    await p.getByLabel('Belge notu').fill('Evrak teslim edildi.')
+    await p.getByRole('button', { name: 'Kaydet', exact: true }).click()
+    await p.getByText('Not kaydedildi.', { exact: true }).waitFor()
+    await p.reload()
+    await p.getByText('Evrak teslim edildi.', { exact: true }).waitFor()
 
     const documents = p.getByRole('link', { name: 'Belgeler', exact: true })
     await documents.click()

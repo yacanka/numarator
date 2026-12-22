@@ -75,13 +75,41 @@ class DocumentCreatorsResponseSerializer(serializers.Serializer):
     data = DocumentCreatorSerializer(many=True)
 
 
-class DocumentDetailSerializer(GeneratedDocumentSerializer):
+class DocumentNoteSerializer(serializers.ModelSerializer):
+    note_updated_by_username = serializers.CharField(source='note_updated_by.username', allow_null=True, read_only=True)
+
+    class Meta:
+        model = GeneratedDocument
+        fields = ['note', 'note_revision', 'note_updated_at', 'note_updated_by_username']
+        read_only_fields = fields
+
+
+class DocumentNoteResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = DocumentNoteSerializer()
+
+
+class DocumentNoteUpdateSerializer(serializers.Serializer):
+    note = serializers.CharField(max_length=2000, allow_blank=True, trim_whitespace=False)
+    expected_revision = serializers.IntegerField(min_value=0, max_value=2**31 - 2)
+
+    def to_internal_value(self, data):
+        # DRF normally coerces numbers into strings and ignores extra fields.
+        if (not isinstance(data, dict) or set(data) != set(self.fields)
+                or not isinstance(data.get('note'), str) or type(data.get('expected_revision')) is not int):
+            raise serializers.ValidationError({'detail': 'Not ve sürüm bilgilerini kontrol edin.'})
+        return super().to_internal_value(data)
+
+
+class DocumentDetailSerializer(GeneratedDocumentSerializer, DocumentNoteSerializer):
     category_name = serializers.CharField(source='format.category.name', allow_null=True, read_only=True)
     format_description = serializers.CharField(source='format.description', read_only=True)
     format_total = serializers.IntegerField(source='format.total_generated', read_only=True)
 
     class Meta(GeneratedDocumentSerializer.Meta):
-        fields = [*GeneratedDocumentSerializer.Meta.fields, 'category_name', 'format_description', 'format_total']
+        fields = [*GeneratedDocumentSerializer.Meta.fields, 'category_name', 'format_description', 'format_total',
+                  *DocumentNoteSerializer.Meta.fields]
+        read_only_fields = fields
 
 
 class AttachmentSerializer(serializers.ModelSerializer):

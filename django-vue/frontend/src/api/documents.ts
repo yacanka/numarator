@@ -8,7 +8,14 @@ import type {
   DocumentStatus,
 } from '@/types'
 
-export interface DocumentDetail extends GeneratedDocument {
+export interface DocumentNote {
+  note: string
+  note_revision: number
+  note_updated_by_username: string | null
+  note_updated_at: string | null
+}
+
+export interface DocumentDetail extends GeneratedDocument, DocumentNote {
   category_name: string | null
   format_description: string
   format_total: number
@@ -55,6 +62,12 @@ export const documentsApi = {
 
   getDocument: (id: string, signal?: AbortSignal) =>
     apiClient.get<ApiResponse<DocumentDetail>>(`/documents/${id}/`, { signal }),
+
+  updateNote: (id: string, note: string, expectedRevision: number) =>
+    apiClient.patch<ApiResponse<DocumentNote>>(`/documents/${id}/note/`, {
+      note,
+      expected_revision: expectedRevision,
+    }),
 
   exportDocuments: (filters: Omit<DocumentFilters, 'page' | 'page_size'>, signal: AbortSignal) =>
     apiClient.get<Blob>('/documents/export/', {

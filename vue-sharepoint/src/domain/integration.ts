@@ -1,7 +1,7 @@
 import { byKey, create, decode, encode, fail, lists, requireGrant, type Session } from './schema.ts'
 import { catalog } from './catalog.ts'
 import { consistent } from './publication.ts'
-import { documentDetail, documentId, issue, readDocument, setStatus, validateNumber, type Issue } from './documents.ts'
+import { integrationDocument, documentId, issue, readDocument, setStatus, validateNumber, type Issue } from './documents.ts'
 import { history, type Filters } from './queries.ts'
 import { renderNumber } from '../engine/index.ts'
 
@@ -102,7 +102,7 @@ export function integrationClient(open:()=>Promise<Session>,id:string) {
     },
     async document(document:string) {
       const {s,ids} = await allowed('numbers:read')
-      return documentDetail(s,document,undefined,ids)
+      return integrationDocument(s,document,ids)
     },
     async validate(number:string) {
       const {s,ids} = await allowed('numbers:read')

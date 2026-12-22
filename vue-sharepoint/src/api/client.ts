@@ -3,7 +3,7 @@ import { session } from '../runtime.ts'
 import { asApiError } from '../domain/errors.ts'
 import { canonical, fail, hash, requireGrant, type Session } from '../domain/schema.ts'
 import { categoryList, detail, formatList, saveCategory, saveFormat, versions } from '../domain/catalog.ts'
-import { documentDetail, issue, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
+import { documentDetail, issue, setNote, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
 import { creators, history, recent, report, statistics } from '../domain/queries.ts'
 import { setFavorite } from '../domain/favorites.ts'
 import { savedLists, saveList } from '../domain/savedLists.ts'
@@ -41,7 +41,7 @@ async function formats(s:Session,method:string,id:string,action:string,input:any
   const f = await detail(s,id)
   return success(action==='preview'?{preview:renderNumber(f,input,s.user.username,0n,s.db.now(),true)}:f)
 }
-async function documents(s:Session,id:string,action:string,input:any,signal?:AbortSignal) {
+async function documents(s:Session,method:string,id:string,action:string,input:any,signal?:AbortSignal) {
   switch (id) {
     case '': return history(s,input,signal)
     case 'stats': return success((await statistics(s)).documents)
@@ -52,6 +52,10 @@ async function documents(s:Session,id:string,action:string,input:any,signal?:Abo
     case 'bulk-status': return success(await setStatus(s,input.documents,input.status,input.reason))
   }
   if (!action) return success(await documentDetail(s,id,signal))
+  if (action==='note') {
+    if (method!=='patch') return fail('Geçersiz istek yöntemi.',405)
+    return success(await setNote(s,id,input))
+  }
   const status = action==='mark-used'?'used':action==='cancel'?'cancelled':input.status
   const [doc] = await setStatus(s,[{id,expected_status:input.expected_status}],status,input.reason)
   return success(doc)
@@ -66,7 +70,7 @@ async function invoke<T>(method:string,path:string,input:any={},signal?:AbortSig
     let result:unknown
     switch(resource) {
       case 'formats': result = await formats(s,method,id,action,input); break
-      case 'documents': result = await documents(s,id,action,input,signal); break
+      case 'documents': result = await documents(s,method,id,action,input,signal); break
       case 'saved-lists':
         result = success(method==='get'?await savedLists(s):await saveList(s,id||undefined,input,method==='delete'))
         break
