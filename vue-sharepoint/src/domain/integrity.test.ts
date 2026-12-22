@@ -37,14 +37,14 @@ test('v5 grants bulk generation to the format manager once and preserves revocat
   await seedAccess(db)
   await upgrade(db)
   assert.ok((await manager()).permissions.includes('numbers.bulk_generate'))
-  assert.equal((await gate(db)).NumSchema,'8')
+  assert.equal((await gate(db)).NumSchema,'9')
   await revoke()
-  for (const NumSchema of ['6','7']) {
+  for (const NumSchema of ['6','7','8']) {
     await db.update(lists.Sequences,await gate(db),{NumSchema})
     assert.equal(await hasBootstrap(db),false)
     await seedAccess(db)
     await upgrade(db)
-    assert.equal((await gate(db)).NumSchema,'8')
+    assert.equal((await gate(db)).NumSchema,'9')
     assert.ok(!(await manager()).permissions.includes('numbers.bulk_generate'))
   }
   await seedAccess(db)
@@ -59,7 +59,7 @@ test('v3 upgrades keep issued documents and validate grouped counter links',asyn
   await db.update(lists.Sequences,await gate(db),{NumSchema:'3'})
   assert.equal(await hasBootstrap(db),false)
   await upgrade(db)
-  assert.equal((await gate(db)).NumSchema,'8')
+  assert.equal((await gate(db)).NumSchema,'9')
   assert.deepEqual(await db.rows(lists.Documents),docs)
   const f=(await saveFormat(s,'create',undefined,{name:'Projeler',code:'PRJ',status:'active',
     segments_config:[{type:'select',order:0,config:{key:'project',group_sequence:true,options:[{code:'A',label:'A'}]}},

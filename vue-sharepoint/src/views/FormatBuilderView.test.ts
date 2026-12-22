@@ -19,6 +19,7 @@ function setup(context: any, actions = {}) {
       onBeforeRouteLeave: (guard: any) => guards.leave = guard,
       onBeforeRouteUpdate: (guard: any) => guards.update = guard,
     },
+    '@/api/segmentFavorites': { segmentFavoritesApi: { list: async () => ({ data: { data: [] } }) } },
     '@/api/savedLists': { savedListsApi: { list: async () => ({ data: { data: [] } }) } },
     '@/stores/formats': { useFormatsStore: () => ({
       categories: [], segmentTypes: [], fetchCategories: async () => {}, fetchSegmentTypes: async () => {},

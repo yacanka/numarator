@@ -5,7 +5,7 @@ import { canonical, fail, hash, requireGrant, type Session } from '../domain/sch
 import { categoryList, detail, formatList, reorderFormats, saveCategory, saveFormat, versions } from '../domain/catalog.ts'
 import { documentDetail, issue, setNote, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
 import { creators, history, recent, report, statistics } from '../domain/queries.ts'
-import { setFavorite } from '../domain/favorites.ts'
+import { segmentFavorites, setFavorite, setSegmentFavorite } from '../domain/favorites.ts'
 import { savedLists, saveList } from '../domain/savedLists.ts'
 import { statusList, saveStatus } from '../domain/statuses.ts'
 import { renderNumber, segmentTypes } from '../engine/index.ts'
@@ -72,6 +72,10 @@ async function invoke<T>(method:string,path:string,input:any={},signal?:AbortSig
     switch(resource) {
       case 'formats': result = await formats(s,method,id,action,input); break
       case 'documents': result = await documents(s,method,id,action,input,signal); break
+      case 'segment-favorites':
+        if (method!=='get' && method!=='post') return fail('Geçersiz istek yöntemi.',405)
+        result = success(method==='get' ? await segmentFavorites(s) : await setSegmentFavorite(s,input?.type,input?.favorite))
+        break
       case 'saved-lists':
         result = success(method==='get'?await savedLists(s):await saveList(s,id||undefined,input,method==='delete'))
         break

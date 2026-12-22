@@ -5,8 +5,8 @@ import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
 import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
 export { groups, lists, names, prefix, type Table } from '../sharepoint/names.ts'
-// Schema 8 adds administrator announcements and author-only receipts.
-export const schemaVersion = '8'
+// Schema 9 keeps each editor's segment palette independent of format favorites.
+export const schemaVersion = '9'
 const labels: Record<Table, string> = {
   Categories: 'Kategoriler', Formats: 'Formatlar', FormatVersions: 'Format sürümleri',
   Sequences: 'Sayaçlar', Documents: 'Belgeler', Operations: 'İşlemler', Attachments: 'Ekler',
@@ -14,6 +14,7 @@ const labels: Record<Table, string> = {
   AuditLogs: 'Denetim günlükleri', Settings: 'Ayarlar', Profiles: 'Profiller',
   DocumentStatuses: 'Belge durumları', SavedLists: 'Kişisel seçim listeleri', Favorites: 'Favori formatlar',
   Announcements: 'Duyurular', AnnouncementReads: 'Duyuru okuma kayıtları',
+  SegmentFavorites: 'Favori segment türleri',
 }
 export const directory = {
   adminGroup: groups.admin,
@@ -47,10 +48,11 @@ const acl: Record<Table, string[]> = {
   Attachments:[groups.uploader], Users:[], Roles:[], Integrations:[], Settings:[], Profiles:[groups.reader],
   DocumentStatuses:[groups.designer], SavedLists:[groups.designer], Favorites:[groups.writer],
   Announcements:[], AnnouncementReads:[groups.reader],
+  SegmentFavorites:[groups.designer],
 }
 export const schema: ListSpec[] = names.map(table => {
   // SharePoint 2019 can reject unique columns on author-only lists (ReadSecurity=2).
-  const ownItems = table==='SavedLists' || table==='Favorites' || table==='AnnouncementReads'
+  const ownItems = table==='SavedLists' || table==='Favorites' || table==='AnnouncementReads' || table==='SegmentFavorites'
   const fields: FieldSpec[] = [{...indexed('NumKey',!ownItems),required:true},note('NumData')]
   if (['Categories','Formats','FormatVersions','Sequences','Documents','Operations','DocumentStatuses'].includes(table)) {
     fields.push(note('NumNext'),indexed('NumPending'))

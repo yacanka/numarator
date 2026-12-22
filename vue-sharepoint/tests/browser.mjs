@@ -48,7 +48,20 @@ try {
     await nav('Yönetim')
     await managementTab('Formatlar')
     await button('Yeni Format').click()
-    const trigger = page.locator('.segment-palette-item').first()
+    const palette = page.locator('.segment-palette-item')
+    const before = await page.locator('.segment-list').count()
+    for (const name of ['Tarih', 'Dinamik Alan']) {
+      await button(name + ' favorilere ekle').click()
+      await button(name + ' favorilerden çıkar').waitFor()
+    }
+    assert.match(await palette.nth(0).innerText(), /Tarih/)
+    assert.match(await palette.nth(1).innerText(), /Dinamik Alan/)
+    assert.equal(await page.locator('.segment-list').count(), before)
+    for (const name of ['Tarih', 'Dinamik Alan']) {
+      await button(name + ' favorilerden çıkar').click()
+      await button(name + ' favorilere ekle').waitFor()
+    }
+    const trigger = palette.first()
     await trigger.hover()
     const tooltip = page.locator('.n-tooltip').first()
     await tooltip.waitFor()

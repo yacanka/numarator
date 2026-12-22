@@ -28,7 +28,8 @@ async function findByTitle(rest: SharePointRest, collection: 'lists' | 'sitegrou
 
 export function itemSecurity(title: string, ownItems = false) {
   if (title === lists.Profiles) return { ReadSecurity: 1, WriteSecurity: 2 }
-  if (ownItems || title === lists.SavedLists || title === lists.Favorites || title === lists.AnnouncementReads) {
+  if (ownItems || title === lists.SavedLists || title === lists.Favorites ||
+      title === lists.AnnouncementReads || title === lists.SegmentFavorites) {
     return { ReadSecurity: 2, WriteSecurity: 2 }
   }
 }

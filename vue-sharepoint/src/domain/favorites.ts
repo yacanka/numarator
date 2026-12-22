@@ -1,4 +1,5 @@
 import { SpError, type Row } from '../sharepoint/store.ts'
+import { segmentTypes } from '../engine/index.ts'
 import { byKey, decode, encode, fail, lists, requireGrant, type Session } from './schema.ts'
 import { consistent, reservePrivateRow, visible } from './publication.ts'
 
@@ -33,18 +34,45 @@ export async function setFavorite(s:Session,id:string,favorite:unknown) {
     if (!f || f.deleted || f.id!==id || f.status!=='active') return fail('Aktif format bulunamadı.',404)
   }
 
+  await setPreference(s,'Favorites',key,id,favorite)
+  return {is_favorite:favorite}
+}
+
+function editorKey({user}:Session) {
+  if (!Number.isSafeInteger(user.id) || user.id<1 ||
+      (!user.is_staff && !user.permissions?.some(p=>p==='formats.edit' || p==='formats.create'))) {
+    return fail('Favori segmentler için format düzenleme veya oluşturma yetkisi gerekli.',403)
+  }
+  return String(user.id)
+}
+
+export async function segmentFavorites(s:Session) {
+  return readIds(await byKey(s.db,'SegmentFavorites',editorKey(s)),s.user.id)
+}
+
+export async function setSegmentFavorite(s:Session,type:unknown,favorite:unknown) {
+  const key = editorKey(s)
+  if (typeof type!=='string' || !segmentTypes.some(segment=>segment.type===type) || typeof favorite!=='boolean') {
+    return fail('Favori segment seçimi geçersiz.')
+  }
+  return setPreference(s,'SegmentFavorites',key,type,favorite)
+}
+
+async function setPreference(s:Session,table:'Favorites'|'SegmentFavorites',key:string,id:string,favorite:boolean) {
   // Serialize only the initial allocation. Reapply this one change to the
   // latest ordering on a definite ETag conflict between tabs or devices.
   for (let attempt=0;attempt<3;attempt++) {
-    let row = await byKey(s.db,'Favorites',key)
-    if (!row && favorite) row = await reservePrivateRow(s,'Favorites',key)
+    let row = await byKey(s.db,table,key)
+    if (!row && favorite) row = await reservePrivateRow(s,table,key)
     const ids = readIds(row,s.user.id)
-    if (!row || ids.includes(id)===favorite) return {is_favorite:favorite}
-    const NumData = encode(favorite ? [id,...ids] : ids.filter(item=>item!==id))
+    if (!row || ids.includes(id)===favorite) return ids
+    // Production puts the latest star first. Palette stars retain insertion order.
+    const added = table==='Favorites' ? [id,...ids] : [...ids,id]
+    const NumData = encode(favorite ? added : ids.filter(item=>item!==id))
     if (NumData.length>63000) return fail('Favori listesi doldu. Önce bir favoriyi kaldırın.')
     try {
-      const saved = await s.db.update(lists.Favorites,row,{NumData})
-      if (readIds(saved,s.user.id).includes(id)===favorite) return {is_favorite:favorite}
+      const saved = readIds(await s.db.update(lists[table],row,{NumData}),s.user.id)
+      if (saved.includes(id)===favorite) return saved
       break
     } catch (error) {
       if (!(error instanceof SpError) || error.status!==412 || error.uncertain) throw error

@@ -90,7 +90,7 @@ const idle = (revision:number) => ({NumPending:null,NumNext:null,NumData:encode(
 /** Serialize first allocation only. The shared gate never holds private data.
  * A cancelled planner can leave only an empty slot. The caller can populate
  * that slot only after releasing the gate with its own ETag. */
-export async function reservePrivateRow(session:Session,table:'SavedLists'|'Favorites',listKey:string) {
+export async function reservePrivateRow(session:Session,table:'SavedLists'|'Favorites'|'SegmentFavorites',listKey:string) {
   const {db,user} = session
   const key = await hash(crypto.randomUUID())
   const lock = await reserve(session,key,{

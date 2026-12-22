@@ -8,7 +8,7 @@ export const groups = {
 export const names = [
   'Categories','Formats','FormatVersions','Sequences','Documents','Operations',
   'Attachments','Roles','Users','Integrations','AuditLogs','Settings','Profiles',
-  'DocumentStatuses','SavedLists','Favorites','Announcements','AnnouncementReads',
+  'DocumentStatuses','SavedLists','Favorites','Announcements','AnnouncementReads','SegmentFavorites',
 ] as const
 export type Table = typeof names[number]
 export const lists = Object.fromEntries(names.map(t => [t, prefix + t])) as Record<Table,string>

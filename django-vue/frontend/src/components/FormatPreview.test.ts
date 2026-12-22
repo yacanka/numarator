@@ -55,6 +55,7 @@ test('the format editor opts into draft previews for saved formats', async conte
     },
     'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }),
       onBeforeRouteLeave() {}, onBeforeRouteUpdate() {} },
+    '@/api/segmentFavorites': { segmentFavoritesApi: { list: async () => ({ data: { data: [] } }) } },
     '@/api/savedLists': { savedListsApi: {} },
     '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     '@/stores/formats': { useFormatsStore: () => ({
@@ -97,6 +98,7 @@ test('the format editor supplies its start value to the preview', async context 
     },
     'vue-router': { useRouter: () => ({ push() {} }), useRoute: () => ({ params: { id: 'format-a' } }),
       onBeforeRouteLeave() {}, onBeforeRouteUpdate() {} },
+    '@/api/segmentFavorites': { segmentFavoritesApi: { list: async () => ({ data: { data: [] } }) } },
     '@/api/savedLists': { savedListsApi: {} },
     '@/stores/auth': { useAuthStore: () => ({ can: () => true }) },
     '@/stores/formats': { useFormatsStore: () => ({

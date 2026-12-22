@@ -125,6 +125,18 @@ class FormatFavorite(models.Model):
         ]
 
 
+class SegmentFavorite(models.Model):
+    """The primary key preserves first-star-first order independently of format favorites."""
+
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='segment_favorites')
+    segment_type = models.CharField(max_length=32)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['owner', 'segment_type'], name='one_favorite_per_owner_segment'),
+        ]
+
+
 class FormatCategory(models.Model):
     name = models.CharField(max_length=100)
     code = models.SlugField(max_length=50, unique=True)
