@@ -20,7 +20,7 @@ npm audit
 
 Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
 
-`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v2.4.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v2.5.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
 
 ## Tam ekran ve pencere modu
 
@@ -192,7 +192,7 @@ Bakım modu uygulama arayüzü içindir. Liste izinleri ve bağımsız entegrasy
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
 
-## Lookup ve kalıcı kimlikler · şema 10
+## Lookup ve kalıcı kimlikler · şema 11
 
 Canlı kurulumu [kurulum rehberine](deployment/KURULUM.md) göre sıfırdan yapın.
 Test kurulumundaki listeler ve sayaçlar kullanılmaz. Aynı sitede başka bir
@@ -220,6 +220,8 @@ durum kodları alabilir. Durum yazma sözleşmesi `used` ve `cancelled` ile sın
 
 Lookup yerel liste öğesini, UUID hedefteki `NumKey` değerini tanımlar. Kurulum tek değerli, indeksli Lookup bağlantılarında [Restrict silme kuralını](https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-wssfo3/a437c710-184d-4b4d-a292-4cec25a2825f) denetler. Bu kural bağlı hedefin fiziksel silinmesini engeller. Kategori alanı isteğe bağlıdır. Roller tekil satırlarda gösterilir. Rol kataloğu ve eski belge kimlikleri uyumluluk için korunur.
 
+Geçmiş belgelerde `NumDate` belgenin tarihidir. Sıra ve üreten hesap sütunları boştur. Aktarımın kaynağı, zamanı ve yöneticisi `NumData` içinde saklanır.
+
 Belgelerde `NumDocumentNumber`, `NumStatus`, `NumDate`, `NumSequence`, `NumReference`, `NumLogin`, `NumActor` ve SharePoint kişi alanı `GeneratedBy` kullanılabilir. SharePoint görünümüne bu sütunları ekleyebilirsiniz. Rapor ve geçmiş sorguları uygun olduğunda format, durum, kullanıcı, tarih, tam numara ve referans koşullarını sunucuya gönderir. Kısmi numara araması yerel olarak tamamlanır. Yayım sırasında henüz güncellenmemiş sütunlara göre kayıt atlanmaması için daraltma geçici olarak kapatılır.
 
 Uygulama değişikliklerinde kimlikler ve bağlantılar denetlenir. Kurulumda otomatik tam kontrol yapılır. **Sistem ve kurtarma → İlişkileri denetle** aynı denetimi veri yazmadan çalıştırır. Liste sütunları ve JSON verileri birlikte tutulur. Doğrudan düzenleme tutarsızlığa yol açabilir. Çok listeli işlem görünürlüğü Numaratör içinde sağlanır. SharePoint görünümünde hazırlanan satırlar görünebilir. 1.0.x kurulumlarında önce KURULUM.md içindeki yükseltme adımlarını uygulayın.
@@ -228,7 +230,7 @@ Uygulama değişikliklerinde kimlikler ve bağlantılar denetlenir. Kurulumda ot
 
 Üretim, durum ve katalog yazmaları tek bir `Sequences/publication` satırının ETag'i ile sıraya girer. Uygulama önce planı saklar, değişecek kayıtları hazırlar ve doğrular. Tek bir sürüm değişikliğiyle grubu görünür kılar. Ardından kayıtları son hâline getirip işlem makbuzunu ve günlüğü tamamlar. Liste düzeyinde fiziksel geri alma yoktur. Üretilmiş belgesi bulunan format silinemez. Silinen formatların kodları korunur. Büyük aktarımların parçaları `Operations` listesinde saklanır. Kesintide yayımlanmamış parçalar tek başına kayıtları değiştirmez.
 
-Toplu üretimde numara çakışması, kayıt anahtarı denetimleri ve sonuç okumaları en fazla 20 GET içeren [SharePoint REST toplu istekleri](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/make-batch-requests-with-the-rest-apis) ile yapılır. Tek belge üretimi ve yazmalar tekil kalır. Sunucu `_api/$batch` için 404, 405 veya 501 döndürürse o istemci tekil okumalara döner. Eksik veya hatalı alt yanıt üretimi durdurur. Yayımlanmış işlemler için geçmişi kontrol edin.
+Toplu üretimde numara çakışması, kayıt anahtarı denetimleri ve sonuç okumaları en fazla 20 GET içeren [SharePoint REST toplu istekleri](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/make-batch-requests-with-the-rest-apis) ile yapılır. Tek belge üretimi çakışmasız olduğunda tekil okuma kullanır. Yazmalar tekil kalır. Sunucu `_api/$batch` için 404, 405 veya 501 döndürürse o istemci tekil okumalara döner. Eksik veya hatalı alt yanıt üretimi durdurur. Yayımlanmış işlemler için geçmişi kontrol edin.
 
 Kesintide otomatik kilit devralınmaz. Sistem ekranını yalnızca site sahibi ve doğrulanmış Numaratör yöneticisi kullanabilir. Her ikisi de başka bir kullanıcının işlemini kurtarabilir. Yönetici, diğer sekmelerin durduğunu doğruladıktan sonra **Sistem ve kurtarma → KURTAR** ile henüz kaydedilmemiş planı iptal eder veya hazırlanmış işlemi tamamlar. Manuel liste değişikliği ve sürüm uyuşmazlığında önce yetkili incelemesi gerekir. Aynı sekmede aynı istek tekrarlandığında belirsiz üretim yanıtı için tutulan işlem anahtarı yeniden kullanılır. Yeni bir sekmede tekrar üretmeden önce geçmişi denetleyin.
 

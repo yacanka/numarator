@@ -1,4 +1,4 @@
-# Numaratör 2.4.0 · SharePoint Server 2019
+# Numaratör 2.5.0 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -21,12 +21,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v2.4.0.zip'
+$zip = 'Numarator_SP2019_v2.5.0.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.4.0'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.5.0'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -114,6 +114,16 @@ Kurulum, `NUM_Readers`, `NUM_Operators`, `NUM_Designers`, `NUM_Uploaders`, `NUM_
 | AnnouncementReads | Duyuru onaylarını hesap bazında saklar. Normal kullanıcı yalnızca kendi kaydını okur ve düzenler. |
 
 Şema 8 için site sahibi **Sistem ve kurtarma** ekranında kurulumu denetlemeli ve eksik listeleri oluşturmalıdır. Hedefleme uygulamanın giriş penceresi için geçerlidir. `NUM_Announcements` listesine doğrudan okuma izni olanlar tüm duyuruları görebileceği için özel veya gizli içerik yayımlamayın.
+
+### Geçmiş belgeler
+
+Yönetici olarak **Belgeler → Geçmiş belge ekle** ekranında bir format seçin. Bir defada en fazla 100 satır girebilir veya Excel'den başlıksız iki sütun yapıştırabilirsiniz. İlk sütuna belge numarasını, ikinciye belge tarihini (`05.03.2021` veya `2021-03-05`) yazın. Baştaki sıfırları korumak için Excel'de numara sütununu metin olarak biçimlendirin. Geçerli tarihler 01.01.1900 ile İstanbul'da bugün arasındadır.
+
+**Önizle** ile aynı gruptaki tekrarları ve iptal edilmiş belgeler dahil kayıtlı numaraları kontrol edin. Hatalı satırları düzeltip tekrar önizleyin. Kaydederken numaralar yeniden denetlenir ve grup birlikte kaydedilir. Yanlış bir kaydı iptal edin. Geçmiş belge için doğru numarayı elle ekleyin, yanlış üretilen bir belge için yeni numara üretin. İptal edilen numara ayrılmış kalır.
+
+Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Tarih filtresi belgenin kendi tarihine göre çalışır. Geçmiş belgeler toplam belge sayısına girer. Son üretimlerde, üretim takviminde ve Kullanım Analizi'nde sayılmaz.
+
+Şema 11 için site sahibiyle **KUR** işlemini tamamlayın. Geçmiş belge kaydından önce tüm uygulama ve entegrasyon istemcilerini güncelleyin. Önceki sürümler boş sıra ve üretici alanlarını desteklemez.
 
 ### Tek belge üretiminde istekler
 

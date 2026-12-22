@@ -68,3 +68,11 @@ Güncellemede Django veritabanı geçişlerini çalıştırın. SharePoint'te si
 **Ayarlar** altındaki **Geri Bildirim** ekranında istek, şikâyet, hata veya öneri gönderebilir, kendi mesajlarınızı ve yanıtları görebilirsiniz. Bir sonraki girişte yeni yanıtlar duyurulardan sonra beşer saniye gösterilir. Bildirimi erken kapatabilirsiniz.
 
 Django'da süper kullanıcılar, SharePoint'te site sahipleri gelen kutusunu yönetir. Diğer uygulama yöneticilerine sekme gösterilmez. Hazır yanıt göndermek mesajı okundu olarak işaretler. Silme onaylandığında içerik ve yanıtlar iki taraftan kaldırılır, bekleyen bildirimler iptal edilir.
+
+## Geçmiş belgeler
+
+Yönetici olarak **Belgeler → Geçmiş belge ekle** ekranında bir format seçin. Bir defada en fazla 100 satır girebilir veya Excel'den başlıksız iki sütun yapıştırabilirsiniz. İlk sütuna belge numarasını, ikinciye belge tarihini (`05.03.2021` veya `2021-03-05`) yazın. Baştaki sıfırları korumak için Excel'de numara sütununu metin olarak biçimlendirin. Geçerli tarihler 01.01.1900 ile İstanbul'da bugün arasındadır.
+
+**Önizle** ile aynı gruptaki tekrarları ve iptal edilmiş belgeler dahil kayıtlı numaraları kontrol edin. Hatalı satırları düzeltip tekrar önizleyin. Kaydederken numaralar yeniden denetlenir ve grup birlikte kaydedilir. Yanlış bir kaydı iptal edin. Geçmiş belge için doğru numarayı elle ekleyin, yanlış üretilen bir belge için yeni numara üretin. İptal edilen numara ayrılmış kalır.
+
+Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Tarih filtresi belgenin kendi tarihine göre çalışır. Geçmiş belgeler toplam belge sayısına girer. Son üretimlerde, üretim takviminde ve Kullanım Analizi'nde sayılmaz.
