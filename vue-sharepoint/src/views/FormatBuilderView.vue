@@ -5,9 +5,9 @@ import { useRouter, useRoute } from 'vue-router'
 import {
   NCard, NSpace, NGrid, NGi, NButton, NInput, NForm,
   NFormItem, NSelect, NTag, NText, NDivider, NModal,
-  NIcon, NSpin, NAlert, NInputNumber, NDynamicInput, useMessage,
+  NIcon, NSpin, NAlert, NInputNumber, NDynamicInput, useMessage, type SelectOption,
 } from 'naive-ui'
-import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline, TrashOutline, CreateOutline } from '@vicons/ionicons5'
+import { SaveOutline, PlayOutline, ArrowBackOutline, CopyOutline, TrashOutline, CreateOutline, AddOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 import { useFormatsStore } from '@/stores/formats'
 import { lengthBounds } from '@/engine/segmentRules'
@@ -38,7 +38,8 @@ const form = ref<Partial<DocumentFormat>>(createEmptyFormat())
 const segments = ref<SegmentConfig[]>([])
 const editingSegmentIndex = ref<number | null>(null)
 const editor = ref<InstanceType<typeof SegmentEditor> | null>(null)
-const newCategoryName = ref('')
+const categorySearch = ref('')
+const categoriesReady = ref(false)
 let latestFormatLoad = 0
 
 const draft = computed(() => JSON.stringify({
@@ -100,8 +101,25 @@ const resetPeriodOptions = [
 ]
 
 const categoryOptions = computed(() =>
-  store.categories.map((category) => ({ label: category.name, value: category.id }))
+  store.categories.map(category => ({ label: category.name, value: category.id, code: category.code }))
 )
+
+function matchesCategory(query: string, option: SelectOption) {
+  const name = query.trim()
+  return String(option.label).toLocaleLowerCase('tr').includes(name.toLocaleLowerCase('tr')) ||
+    option.code === buildCategoryCode(name)
+}
+
+const canCreateCategory = computed(() => {
+  const name = categorySearch.value.trim()
+  return auth.can('categories.manage') && categoriesReady.value && !savingCategory.value && !saving.value &&
+    !loading.value && !!name && !categoryOptions.value.some(option => matchesCategory(name, option))
+})
+
+function leaveCategoryField(event: FocusEvent) {
+  // Keep the search while focus moves from the dropdown to the add button.
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) categorySearch.value = ''
+}
 
 const formRules = {
   code: [
@@ -138,7 +156,10 @@ function createEmptyFormat(): Partial<DocumentFormat> {
 }
 
 async function loadReferenceData() {
-  await Promise.all([store.fetchCategories(), store.fetchSegmentTypes()])
+  await Promise.all([
+    store.fetchCategories().then(() => { categoriesReady.value = true }),
+    store.fetchSegmentTypes(),
+  ])
 }
 
 async function loadFormat() {
@@ -177,7 +198,7 @@ function resetBuilder() {
   saving.value = false
   savingCategory.value = false
   generating.value = false
-  newCategoryName.value = ''
+  categorySearch.value = ''
   savedFormat.value = null
   showGenerateModal.value = false
   form.value = createEmptyFormat()
@@ -254,8 +275,8 @@ async function requestSegmentClose() {
 }
 
 async function handleCreateCategory() {
-  const name = newCategoryName.value.trim()
-  if (!name || savingCategory.value) return
+  if (!canCreateCategory.value) return
+  const name = categorySearch.value.trim()
 
   const loadId = latestFormatLoad
   savingCategory.value = true
@@ -263,7 +284,7 @@ async function handleCreateCategory() {
     const category = await store.createCategory({ name, code: buildCategoryCode(name) })
     if (loadId !== latestFormatLoad) return
     form.value.category = category.id
-    newCategoryName.value = ''
+    categorySearch.value = ''
     message.success('Kategori oluşturuldu')
   } catch (err: any) {
     if (loadId === latestFormatLoad) message.error(err.response?.data?.error?.message || 'Kategori oluşturulamadı')
@@ -460,28 +481,34 @@ function handleBack() {
               </n-form-item>
 
               <n-form-item label="Kategori">
-                <n-space vertical style="width: 100%">
+                <div class="category-field" @focusout="leaveCategoryField" @keydown.esc="categorySearch = ''">
+                  <!-- Reset the select's internal search even when reopened before the close animation ends. -->
                   <n-select
+                    :key="categoryOptions.length"
                     v-model:value="form.category"
                     :options="categoryOptions"
-                    clearable
+                    :filter="matchesCategory"
+                    :disabled="savingCategory"
+                    :input-props="{ 'aria-label': 'Kategori ara' }"
+                    clearable filterable
                     placeholder="Kategori seçin"
+                    @search="categorySearch = $event"
+                    @update:value="categorySearch = ''"
+                    @update:show="open => { if (open) categorySearch = '' }"
+                    @keydown.enter="!$event.isComposing && handleCreateCategory()"
                   />
-                  <n-space v-if="auth.can('categories.manage')" :wrap="false">
-                    <n-input
-                      v-model:value="newCategoryName"
-                      placeholder="Yeni kategori adı"
-                      @keyup.enter="handleCreateCategory"
-                    />
-                    <n-button
-                      :loading="savingCategory"
-                      :disabled="!newCategoryName.trim()"
-                      @click="handleCreateCategory"
-                    >
-                      Ekle
-                    </n-button>
-                  </n-space>
-                </n-space>
+                  <n-button
+                    v-if="auth.can('categories.manage')"
+                    type="primary" secondary
+                    aria-label="Kategori ekle" title="Kategori ekle"
+                    :loading="savingCategory"
+                    :disabled="!canCreateCategory"
+                    @mousedown.prevent
+                    @click="handleCreateCategory"
+                  >
+                    <template #icon><n-icon :component="AddOutline" /></template>
+                  </n-button>
+                </div>
               </n-form-item>
 
               <n-form-item label="Durum">
@@ -632,6 +659,15 @@ function getSegmentDescription(segment: SegmentConfig) {
 </script>
 
 <style scoped>
+.category-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+}
+
+.category-field > :only-child { grid-column: 1 / -1; }
+
 .empty-segments {
   text-align: center;
   padding: 40px;

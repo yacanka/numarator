@@ -4,7 +4,7 @@ import { reactive, shallowRef } from 'vue'
 import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
 import { format } from '../../test-support/fixtures.ts'
 
-function setup(context: any, actions = {}) {
+function setup(context: any, actions = {}, canManageCategories = true) {
   const route = reactive({ params: { id: 'format-a' as string | undefined } })
   const first = deferred<any>()
   const second = deferred<any>()
@@ -13,7 +13,9 @@ function setup(context: any, actions = {}) {
   const replacements: string[] = []
   const browser = new EventTarget()
   const harness = createVueHarness({
-    '@/stores/auth': { useAuthStore: () => ({ isAuthenticated: true, can: () => true }) },
+    '@/stores/auth': { useAuthStore: () => ({
+      isAuthenticated: true, can: (permission: string) => permission !== 'categories.manage' || canManageCategories,
+    }) },
     'vue-router': {
       useRoute: () => route, useRouter: () => ({ push() {}, replace: (to: string) => replacements.push(to) }),
       onBeforeRouteLeave: (guard: any) => guards.leave = guard,
@@ -37,6 +39,48 @@ function setup(context: any, actions = {}) {
 }
 
 const loadedFormat = (id: string, code: string) => ({ ...format(id, code), segments_config: [] })
+
+test('category search enables creation only without matches and selects the result once', async context => {
+  const pending = deferred<any>()
+  const calls: any[] = []
+  const { state, first } = setup(context, {
+    categories: [{ id: 1, name: 'İş Belgeleri', code: 'IS_BELGELERI' }],
+    createCategory(data: any) { calls.push(data); return pending.promise },
+  })
+  first.resolve({ ...loadedFormat('format-a', 'A'), category: 1 })
+  await flushPromises()
+  for (const query of ['', '  ', ' iş ', 'İŞ BELGELERİ', 'Is Belgeleri']) {
+    state.categorySearch = query
+    assert.equal(state.canCreateCategory, false, query)
+    await state.handleCreateCategory()
+  }
+  assert.equal(calls.length, 0)
+  state.categorySearch = '  Satın Alma  '
+  assert.equal(state.canCreateCategory, true)
+  const saving = state.handleCreateCategory()
+  assert.equal(state.canCreateCategory, false)
+  await state.handleCreateCategory()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].name, 'Satın Alma')
+  assert.equal(calls[0].code, 'SATIN_ALMA')
+  assert.equal(state.form.category, 1)
+  pending.resolve({ id: 2 })
+  await saving
+  assert.equal(state.form.category, 2)
+  assert.equal(state.categorySearch, '')
+  assert.equal(state.canCreateCategory, false)
+})
+
+test('searching without category management permission cannot create a category', async context => {
+  let calls = 0
+  const { state, first } = setup(context, { createCategory() { calls++ } }, false)
+  first.resolve(loadedFormat('format-a', 'A'))
+  await flushPromises()
+  state.categorySearch = 'Yeni Birim'
+  assert.equal(state.canCreateCategory, false)
+  await state.handleCreateCategory()
+  assert.equal(calls, 0)
+})
 
 test('grouping needs a sequence and locks after generating without reopening the editor', async context => {
   const { state, first, find } = setup(context)
