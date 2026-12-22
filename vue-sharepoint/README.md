@@ -30,6 +30,8 @@ Uygulama varsayılan olarak `dialog.showModal()` ile tam ekranda açılır. Yön
 
 ## İşlev ve uyumluluk
 
+Yalnızca yöneticiler sol menüdeki **Yönetici** grubunu görür. Bu gruptan **Sistem ve kurtarma**, **Kullanım Analizi**, **Entegrasyonlar**, **Duyurular** ve **Kullanıcılar** ekranlarına ulaşabilirsiniz. Profil ve tema ayarları herkes için **Ayarlar** ekranındadır.
+
 | Alan | Vue + SharePoint davranışı |
 | --- | --- |
 | Panel | Toplam, aktif, kullanılan ve iptal edilen sayılar, bugün, pazartesiyle başlayan hafta, ay, son 12 ayın etkinliği ve ilk 10 format |

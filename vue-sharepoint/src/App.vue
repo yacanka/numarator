@@ -32,7 +32,6 @@ const themeOverrides = {
     :preflight-style-disabled="!!shadow"
     :theme="activeTheme"
     :theme-overrides="themeOverrides"
-    :component-size="preferencesStore.componentSize"
   >
     <MaintenanceView v-if="maintenanceNotice" :notice="maintenanceNotice" />
     <n-message-provider v-else>

@@ -5,24 +5,24 @@ import { nextTick } from 'vue'
 import { usePreferencesStore } from './preferences.ts'
 
 const cases = [
-  { name: 'new installations use defaults', saved: {}, theme: 'light', density: 'comfortable' },
+  { name: 'new installations use the light theme', saved: {}, theme: 'light' },
   {
-    name: 'legacy preferences are copied to the new keys',
+    name: 'legacy theme is copied without migrating other preferences',
     saved: { docnumber_theme: 'dark', docnumber_density: 'compact' },
-    theme: 'dark', density: 'compact',
+    theme: 'dark',
   },
   {
-    name: 'new preferences take precedence over legacy values',
+    name: 'saved theme takes precedence over the legacy value',
     saved: {
       numarator_theme: 'light', numarator_density: 'comfortable',
       docnumber_theme: 'dark', docnumber_density: 'compact',
     },
-    theme: 'light', density: 'comfortable',
+    theme: 'light',
   },
   {
-    name: 'invalid legacy preferences use defaults',
+    name: 'invalid legacy theme falls back to light',
     saved: { docnumber_theme: 'invalid', docnumber_density: 'invalid' },
-    theme: 'light', density: 'comfortable',
+    theme: 'light',
   },
 ]
 
@@ -32,7 +32,10 @@ for (const scenario of cases) {
     const dataset: Record<string, string> = {}
     const replacements = {
       localStorage: {
-        getItem: (key: string) => storage.get(key) ?? null,
+        getItem: (key: string) => {
+          assert.ok(['numarator_theme', 'docnumber_theme'].includes(key))
+          return storage.get(key) ?? null
+        },
         setItem: (key: string, value: string) => storage.set(key, value),
       },
       document: { getElementById(id: string) {
@@ -53,16 +56,14 @@ for (const scenario of cases) {
     const store = usePreferencesStore(createPinia())
     context.after(() => store.$dispose())
     assert.equal(store.theme, scenario.theme)
-    assert.equal(store.density, scenario.density)
     assert.equal(storage.get('numarator_theme'), scenario.theme)
-    assert.equal(storage.get('numarator_density'), scenario.density)
+    assert.equal(storage.get('numarator_density'), scenario.saved.numarator_density)
     assert.equal(dataset.theme, scenario.theme)
 
     store.setTheme(store.theme === 'light' ? 'dark' : 'light')
-    store.setDensity(store.density === 'comfortable' ? 'compact' : 'comfortable')
     await nextTick()
     assert.equal(storage.get('numarator_theme'), store.theme)
-    assert.equal(storage.get('numarator_density'), store.density)
+    assert.equal(storage.get('numarator_density'), scenario.saved.numarator_density)
     assert.equal(dataset.theme, store.theme)
     assert.equal(storage.get('docnumber_theme'), scenario.saved.docnumber_theme)
     assert.equal(storage.get('docnumber_density'), scenario.saved.docnumber_density)

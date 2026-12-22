@@ -2,8 +2,8 @@
 
 Numarator, tanımlı formatlardan atomik ve izlenebilir belge numaraları üreten Django REST + Vue uygulamasıdır.
 
-Önceki DocNumber sürümünden geçişte kayıtlı tema ve görünüm tercihleri korunur;
-yeni kayıtlar `numarator_theme` ve `numarator_density` anahtarlarını kullanır.
+Önceki DocNumber sürümünden geçişte kayıtlı tema korunur.
+**Ayarlar** ekranında seçtiğiniz tema tarayıcıda `numarator_theme` anahtarıyla saklanır.
 Oturum uyumluluğu için mevcut `dn_` çerez adları korunur. `.env.example` yeni
 kurulumlarda veritabanı ve kullanıcı adı olarak `numarator` önerir; mevcut
 kurulumların `DB_NAME` ve `DB_USER` değerlerini değiştirmek gerekmez.
@@ -21,6 +21,10 @@ Django 5.2 LTS geçişi, mevcut kurulumlar ve offline paketlerin yenilenmesi iç
 [13 Aralık 2026 sürüm notları ve yükseltme adımları](docs/release-2026-12-13.md)
 
 ## Kullanıcılar ve belge işlemleri
+
+Yalnızca yöneticiler sol menüdeki **Yönetici** grubunu görür. Bu gruptan
+**Kullanım Analizi**, **Entegrasyonlar**, **Duyurular** ve **Kullanıcılar**
+ekranlarına ulaşabilirsiniz. **Entegrasyonlar** bağlantısı **API Anahtarları** ekranını açar.
 
 Güncellemede backend bağımlılıklarını kurun, bekleyen migration’ları uygulayın ve arayüzü yeniden derleyin.
 Excel raporları için `openpyxl` gerekir. Çevrimdışı kurulum paketini de yenileyin.

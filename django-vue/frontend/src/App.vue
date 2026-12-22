@@ -28,7 +28,6 @@ const themeOverrides = {
   <n-config-provider
     :theme="activeTheme"
     :theme-overrides="themeOverrides"
-    :component-size="preferencesStore.componentSize"
   >
     <n-global-style />
     <MaintenanceView v-if="maintenanceNotice && !adminLogin" :notice="maintenanceNotice">

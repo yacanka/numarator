@@ -11,7 +11,7 @@ import {
 } from 'naive-ui'
 import {
   GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
-  BarChartOutline, LogOutOutline, PersonOutline,
+  BarChartOutline, LogOutOutline, PersonOutline, ShieldOutline,
   ChevronDownOutline, KeyOutline, PeopleOutline, MegaphoneOutline, StatsChartOutline,
 } from '@vicons/ionicons5'
 import AnnouncementDialog from '@/components/announcements/AnnouncementDialog.vue'
@@ -53,46 +53,35 @@ const menuOptions = computed(() => [
   ...(authStore.can('dashboard.view') ? [{
     label: 'Dashboard',
     key: '/',
-    icon: () => h(NIcon, null, { default: () => h(BarChartOutline) }),
+    icon: BarChartOutline,
   }] : []),
   ...(authStore.can('numbers.generate') ? [{
     label: 'Üretim',
     key: '/production',
-    icon: () => h(NIcon, null, { default: () => h(BarcodeOutline) }),
+    icon: BarcodeOutline,
   }] : []),
   ...(managementPath.value ? [{
     label: 'Yönetim',
     key: managementPath.value,
-    icon: () => h(NIcon, null, { default: () => h(GridOutline) }),
+    icon: GridOutline,
   }] : []),
   ...(authStore.can('documents.view') ? [{
     label: 'Belgeler',
     key: '/documents',
-    icon: () => h(NIcon, null, { default: () => h(DocumentTextOutline) }),
+    icon: DocumentTextOutline,
   }] : []),
-  ...(authStore.isAdmin ? [{
-    label: 'Duyurular',
-    key: '/settings/announcements',
-    icon: () => h(NIcon, null, { default: () => h(MegaphoneOutline) }),
-  }, {
-    label: 'Kullanım Analizi',
-    key: '/settings/analytics',
-    icon: () => h(NIcon, null, { default: () => h(StatsChartOutline) }),
-  }, {
-    label: 'Kullanıcılar',
-    key: '/settings/users',
-    icon: () => h(NIcon, null, { default: () => h(PeopleOutline) }),
-  }, {
-    label: 'API Anahtarları',
-    key: '/settings/api-keys',
-    icon: () => h(NIcon, null, { default: () => h(KeyOutline) }),
-  }] : []),
-  {
-    label: 'Ayarlar',
-    key: '/settings',
-    icon: () => h(NIcon, null, { default: () => h(SettingsOutline) }),
-  },
 ])
+
+const adminOptions = [
+  { label: 'Kullanım Analizi', key: '/settings/analytics', icon: StatsChartOutline },
+  { label: 'Entegrasyonlar', key: '/settings/api-keys', icon: KeyOutline },
+  { label: 'Duyurular', key: '/settings/announcements', icon: MegaphoneOutline },
+  { label: 'Kullanıcılar', key: '/settings/users', icon: PeopleOutline },
+]
+const adminExpanded = ref(false)
+watch(() => route.name, () => {
+  if (route.meta.requiresAdmin) adminExpanded.value = true
+}, { immediate: true })
 
 const beforeLogout = shallowRef<() => Promise<boolean>>()
 provide(beforeLogoutKey, beforeLogout)
@@ -136,14 +125,40 @@ async function handleUserAction(key: string) {
         <img v-if="!collapsed || narrow" src="../../assets/numarator.svg" width="28" height="28" alt="" />
         <n-text v-if="!collapsed || narrow" strong>Numarator</n-text>
       </div>
-      <nav aria-label="Ana menü">
+      <nav aria-label="Ana menü" :class="{ collapsed: collapsed && !narrow }">
         <RouterLink
           v-for="item in menuOptions" :key="item.key" :to="item.key"
           :title="item.label" :aria-label="item.label"
           @click="narrow && drawer?.close()"
         >
-          <component :is="item.icon" />
+          <n-icon :component="item.icon" />
           <span v-if="!collapsed || narrow">{{ item.label }}</span>
+        </RouterLink>
+        <template v-if="authStore.isAdmin">
+          <button
+            type="button" class="admin-toggle" title="Yönetici" aria-label="Yönetici"
+            :class="{ active: route.meta.requiresAdmin && !adminExpanded }"
+            :aria-expanded="adminExpanded" aria-controls="admin-links"
+            @click="adminExpanded = !adminExpanded"
+          >
+            <n-icon :component="ShieldOutline" />
+            <span v-if="!collapsed || narrow">Yönetici</span>
+            <n-icon class="chevron" :component="ChevronDownOutline" />
+          </button>
+          <div id="admin-links" :hidden="!adminExpanded">
+            <RouterLink
+              v-for="item in adminOptions" :key="item.key" :to="item.key"
+              :title="item.label" :aria-label="item.label"
+              @click="narrow && drawer?.close()"
+            >
+              <n-icon :component="item.icon" />
+              <span v-if="!collapsed || narrow">{{ item.label }}</span>
+            </RouterLink>
+          </div>
+        </template>
+        <RouterLink to="/settings" title="Ayarlar" aria-label="Ayarlar" @click="narrow && drawer?.close()">
+          <n-icon :component="SettingsOutline" />
+          <span v-if="!collapsed || narrow">Ayarlar</span>
         </RouterLink>
       </nav>
     </component>
@@ -230,7 +245,7 @@ dialog.sidebar {
   color: var(--app-text-color);
 }
 dialog::backdrop { background: rgb(0 0 0 / 45%); }
-nav a, .account {
+nav a, .admin-toggle, .account {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -238,15 +253,20 @@ nav a, .account {
   border-radius: 6px;
   min-height: 44px;
 }
-nav a {
+nav a, .admin-toggle {
   margin: 4px 8px;
   padding: 0 14px;
   text-decoration: none;
 }
-nav a:hover, nav .router-link-exact-active, .account:hover { background: rgb(24 144 255 / 14%); }
-.account { border: none; background: transparent; cursor: pointer; font: inherit; }
+.admin-toggle { width: calc(100% - 16px); position: relative; }
+.chevron { margin-left: auto; }
+.admin-toggle[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+nav.collapsed .chevron { position: absolute; right: 3px; font-size: 10px; }
+nav:not(.collapsed) #admin-links a { padding-left: 32px; }
+nav a:hover, nav .router-link-exact-active, .admin-toggle:hover, .admin-toggle.active, .account:hover { background: rgb(24 144 255 / 14%); }
+.admin-toggle, .account { border: none; background: transparent; cursor: pointer; font: inherit; }
 .account-name { max-width: min(40vw, 230px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-nav a:focus-visible, .account:focus-visible { outline: 2px solid #1677d2; }
+nav a:focus-visible, .admin-toggle:focus-visible, .account:focus-visible { outline: 2px solid #1677d2; }
 @media (max-width: 800px) {
   .app-header { padding: 0 12px; }
 }

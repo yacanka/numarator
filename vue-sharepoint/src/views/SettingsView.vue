@@ -20,7 +20,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import MaintenanceSettings from '@/components/MaintenanceSettings.vue'
 import { usePreferencesStore } from '@/stores/preferences'
-import type { InterfaceDensity, ThemePreference, UserProfileUpdate } from '@/types'
+import type { ThemePreference, UserProfileUpdate } from '@/types'
 
 const message = useMessage()
 const authStore = useAuthStore()
@@ -72,18 +72,13 @@ function selectTheme(nextTheme: ThemePreference) {
   preferencesStore.setTheme(nextTheme)
   message.success(`${nextTheme === 'dark' ? 'Koyu' : 'Açık'} tema etkinleştirildi.`)
 }
-
-function selectDensity(nextDensity: InterfaceDensity) {
-  preferencesStore.setDensity(nextDensity)
-  message.success('Arayüz yoğunluğu güncellendi.')
-}
 </script>
 
 <template>
   <n-space vertical size="large">
     <div>
       <n-text tag="h1" class="page-title">Ayarlar</n-text>
-      <n-text depth="3">Profil, tema ve kullanım tercihlerinizi buradan yönetin.</n-text>
+      <n-text depth="3">Profil bilgilerinizi ve temanızı buradan yönetin.</n-text>
     </div>
 
     <n-grid cols="1 640:2" :x-gap="20" :y-gap="20" responsive="self">
@@ -139,18 +134,6 @@ function selectDensity(nextDensity: InterfaceDensity) {
             >
               <n-radio-button value="light">Light</n-radio-button>
               <n-radio-button value="dark">Dark</n-radio-button>
-            </n-radio-group>
-          </n-card>
-
-          <n-card title="Arayüz Yoğunluğu" :bordered="false">
-            <n-text depth="3">Tablo ve formlarda daha kompakt bir görünüm tercih edebilirsiniz.</n-text>
-            <n-radio-group
-              :value="preferencesStore.density"
-              style="margin-top: 16px"
-              @update:value="selectDensity"
-            >
-              <n-radio-button value="comfortable">Rahat</n-radio-button>
-              <n-radio-button value="compact">Kompakt</n-radio-button>
             </n-radio-group>
           </n-card>
         </n-space>

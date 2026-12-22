@@ -20,7 +20,6 @@ export interface UserProfileUpdate {
 }
 
 export type ThemePreference = 'light' | 'dark'
-export type InterfaceDensity = 'comfortable' | 'compact'
 
 // src/types/index.ts
 export interface SegmentConfig {
