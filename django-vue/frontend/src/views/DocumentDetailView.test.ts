@@ -41,6 +41,21 @@ function setup(context: any, permissions: string[]) {
   return { mount, route, calls, documentsApi, attachmentsApi, messages: harness.messages }
 }
 
+test('cancelled documents show the cancellation date without the stored reason', async context => {
+  const { mount, documentsApi } = setup(context, [])
+  documentsApi.getDocument = async id => ({ data: { data: {
+    ...document(id, 'ABC-1'), format_total: 1, status: 'cancelled', cancelled_at: '2026-03-01T12:00:00Z',
+    cancellation_reason: 'Eski gerekçe', external_reference: 'REF-1',
+  } } })
+  const view = mount('@/views/DocumentDetailView.vue')
+  await flushPromises()
+  const details = view.find('dl')!.children.map(item => item.text)
+  assert.ok(details.includes('İptal'))
+  assert.ok(details.includes('REF-1'))
+  assert.ok(!details.includes('İptal gerekçesi'))
+  assert.ok(!details.includes('Eski gerekçe'))
+})
+
 test('document detail rejects invalid routes, ignores stale responses, and hides unauthorized attachments', async context => {
   const { mount, calls, route, documentsApi } = setup(context, [])
   const first = deferred<any>()

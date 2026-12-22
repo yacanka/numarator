@@ -51,10 +51,9 @@ test('system codes are protected and transfers cannot bypass cancellation permis
   await state.remove()
   assert.equal(calls.length, 1)
   state.replacement = 'cancelled'
-  state.reason = '  Eksik  '
   await state.remove()
   assert.deepEqual(calls[1], [custom.code, {
-    revision: 1, expected_document_count: 2, replacement: 'cancelled', reason: 'Eksik',
+    revision: 1, expected_document_count: 2, replacement: 'cancelled',
   }])
 })
 

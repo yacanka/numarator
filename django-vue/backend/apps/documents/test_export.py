@@ -48,11 +48,14 @@ class DocumentExportTests(TestCase):
     def test_filtered_export_is_unpaginated_and_uses_safe_excel_types(self):
         sheet = self.workbook(format_id=self.first.id, page=2, page_size=1).active
         self.assertEqual(sheet.freeze_panes, 'B5')
-        self.assertEqual(sheet.auto_filter.ref, 'A4:L6')
+        self.assertEqual(sheet.auto_filter.ref, 'A4:K6')
+        self.assertEqual(sheet.max_column, 11)
+        self.assertIn('A1:K1', sheet.merged_cells)
         self.assertIn('ORDER', sheet['A3'].value)
         self.assertEqual(sheet['A5'].value, '=2+2')
         self.assertEqual(sheet['A5'].data_type, 's')
-        self.assertEqual(sheet['L5'].data_type, 's')
+        self.assertEqual(sheet['K5'].data_type, 's')
+        self.assertEqual(sheet['K5'].value, '=1+1')
         self.assertEqual(sheet['A6'].value, '000123')
         self.assertEqual(sheet['E6'].value, 'Kullanıldı')
         self.assertNotEqual(sheet['E5'].fill.fgColor.rgb, sheet['E6'].fill.fgColor.rgb)
@@ -83,7 +86,14 @@ class DocumentExportTests(TestCase):
         sheet = self.workbook(search='000123').active
         self.assertEqual(sheet['F5'].value, '10000000000000001')
         self.assertIsNone(sheet['G5'].value)
-        self.assertEqual(sheet['L5'].value, 'XY')
+        self.assertEqual(sheet['K5'].value, 'XY')
+
+    def test_cancellation_date_is_exported_without_the_reason(self):
+        GeneratedDocument.objects.get(document_number='TKL-01').cancel(reason='Eski gerekçe')
+        sheet = self.workbook(status='cancelled').active
+        self.assertEqual([cell.value for cell in sheet[4][9:]], ['İptal', 'Dış referans'])
+        self.assertIsInstance(sheet['J5'].value, datetime)
+        self.assertNotIn('Eski gerekçe', [cell.value for cell in sheet[5]])
 
     def test_sheet_rollover_preserves_all_numbers(self):
         with patch('apps.documents.export.MAX_DATA_ROWS', 2):

@@ -163,9 +163,10 @@ test('result respects independent cancellation rights and refreshes a conflictin
   await view.state.saveStatus()
   assert.equal(requests.length, 0)
   view.state.target = 'cancelled'
-  view.state.reason = '  Hatalı  '
+  await flushPromises()
+  assert.equal(view.find('NInput'), undefined)
   await view.state.saveStatus()
-  assert.deepEqual(requests, [['123', 'cancelled', 'Hatalı', 'active']])
+  assert.deepEqual(requests, [['123', 'cancelled', '', 'active']])
   assert.equal(view.state.target, null)
   assert.equal(view.state.doc.status, 'used')
   assert.match(view.state.error, /değişti/)

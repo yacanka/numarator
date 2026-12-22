@@ -23,8 +23,9 @@ MAX_DATA_ROWS = 1_048_576 - HEADER_ROW
 COLUMNS = (
     ('Belge numarası', 32), ('Kategori', 22), ('Format kodu', 18), ('Format adı', 27),
     ('Durum', 19), ('Sıra', 14), ('Oluşturan', 22), ('Oluşturulma', 23),
-    ('Kullanım', 23), ('İptal', 23), ('İptal gerekçesi', 44), ('Dış referans', 27),
+    ('Kullanım', 23), ('İptal', 23), ('Dış referans', 27),
 )
+LAST_COLUMN = get_column_letter(len(COLUMNS))
 INVALID_XML = re.compile(r'[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]')
 
 
@@ -109,7 +110,7 @@ def _start_sheet(book, summary, timestamp):
         (timestamp.strftime('%d.%m.%Y %H:%M'), 'subtitle', 23),
         (summary, 'filters', 26),
     ], start=1):
-        sheet.merged_cells.add(f'A{row}:L{row}')
+        sheet.merged_cells.add(f'A{row}:{LAST_COLUMN}{row}')
         sheet.row_dimensions[row].height = height
         sheet.append([_cell(sheet, text, style)])
     sheet.row_dimensions[HEADER_ROW].height = 25
@@ -129,7 +130,7 @@ def _document_row(sheet, record, style):
         record.document_number, fmt.category.name if fmt.category else None, fmt.code, fmt.name,
         record.get_status_display(), sequence, record.generated_by.username if record.generated_by else None,
         _local_time(record.generated_at), _local_time(record.used_at), _local_time(record.cancelled_at),
-        record.cancellation_reason, record.external_reference,
+        record.external_reference,
     )
     return [_cell(sheet, value, record.status if index == 4 else style) for index, value in enumerate(values)]
 
@@ -148,12 +149,12 @@ def _write_report(output, queryset, params, timestamp):
             _add_status_style(book, record.status_definition)
             styled.add(record.status)
         if count == MAX_DATA_ROWS:
-            sheet.auto_filter.ref = f'A4:L{HEADER_ROW + count}'
+            sheet.auto_filter.ref = f'A{HEADER_ROW}:{LAST_COLUMN}{HEADER_ROW + count}'
             sheet = _start_sheet(book, summary, timestamp)
             count = 0
         sheet.append(_document_row(sheet, record, 'even' if count % 2 else 'odd'))
         count += 1
-    sheet.auto_filter.ref = f'A4:L{HEADER_ROW + count}'
+    sheet.auto_filter.ref = f'A{HEADER_ROW}:{LAST_COLUMN}{HEADER_ROW + count}'
     book.save(output)
 
 
@@ -165,7 +166,7 @@ class DocumentExportMixin:
         queryset = self.filter_queryset(self.get_queryset()).select_related('format__category', 'status_definition').only(
             'document_number', 'format__category__name', 'format__code', 'format__name',
             'status_definition__name', 'status_definition__color', 'sequence_value', 'generated_by__username', 'generated_at',
-            'used_at', 'cancelled_at', 'cancellation_reason', 'external_reference',
+            'used_at', 'cancelled_at', 'external_reference',
         ).order_by('-generated_at', '-pk')
         timestamp = timezone.localtime(timezone=REPORT_ZONE)
         output = SpooledTemporaryFile(max_size=4 * 1024 * 1024, mode='w+b')

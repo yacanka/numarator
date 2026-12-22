@@ -79,9 +79,6 @@ async function copyNumber() {
             <template v-if="doc.cancelled_at">
               <dt>İptal</dt><dd>{{ date(doc.cancelled_at) }}</dd>
             </template>
-            <template v-if="doc.cancellation_reason">
-              <dt>İptal gerekçesi</dt><dd>{{ doc.cancellation_reason }}</dd>
-            </template>
             <template v-if="doc.external_reference">
               <dt>Dış referans</dt><dd>{{ doc.external_reference }}</dd>
             </template>

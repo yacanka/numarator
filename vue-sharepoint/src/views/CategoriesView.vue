@@ -27,7 +27,6 @@ const editing = ref<Entry>()
 const draft = ref({ name: '', code: '', icon: '', color: '#2080f0', order: 0 })
 const removing = ref<Entry>()
 const replacement = ref<string | number | null>(null)
-const reason = ref('')
 const uncategorized = '__uncategorized__'
 const linked = computed(() => {
   const item = removing.value
@@ -108,7 +107,6 @@ function save() {
 function confirmRemoval(item: Entry) {
   if ('system' in item && item.system) return
   replacement.value = null
-  reason.value = ''
   removing.value = item
 }
 
@@ -123,10 +121,9 @@ function remove() {
     }), 'Kategori silindi.')
   }
   if (item.system) return
-  const note = target === 'cancelled' ? reason.value.trim() : undefined
   return run(() => documentsApi.deleteStatus(item.code, {
     revision: item.revision, expected_document_count: item.document_count,
-    replacement: target as string | undefined, reason: note,
+    replacement: target as string | undefined,
   }), 'Durum silindi.')
 }
 </script>
@@ -218,8 +215,6 @@ function remove() {
           :render-label="renderStatusOption" :disabled="saving" :placeholder="categories ? 'Yeni kategoriyi seçin' : 'Yeni durumu seçin'"
           :aria-label="categories ? 'Yeni kategori' : 'Yeni durum'" />
         <n-alert v-else type="warning">Bağlı belgeleri aktarmak için durum değiştirme yetkisi gerekli.</n-alert>
-        <n-input v-if="replacement === 'cancelled'" v-model:value="reason" :maxlength="500"
-          placeholder="İptal gerekçesi (isteğe bağlı)" type="textarea" :disabled="saving" />
       </template>
       <n-space justify="end">
         <n-button :disabled="saving" @click="removing = undefined">Vazgeç</n-button>

@@ -46,7 +46,6 @@ const selected = computed(() => documents.value.filter(row => selectedIds.value.
 const bulkOpen = ref(false)
 const saving = ref(false)
 const bulkStatus = ref<GeneratedDocument['status']>('used')
-const reason = ref('')
 const busy = computed(() => saving.value || loading.value || updatingStatusIds.value.length > 0)
 const actions = computed(() => [
   { label: 'Numaraları kopyala', key: 'copy' },
@@ -333,7 +332,6 @@ async function bulkAction(key: string) {
     return
   }
   if (!allowedStatuses.value.length) return
-  reason.value = ''
   bulkStatus.value = maySetStatus('used') ? 'used' : 'cancelled'
   bulkOpen.value = true
 }
@@ -342,8 +340,7 @@ async function submitBulk() {
   if (busy.value || !maySetStatus(bulkStatus.value) || !selected.value.length) return
   saving.value = true
   try {
-    const result = await documentsApi.bulkStatus(selected.value, bulkStatus.value,
-      bulkStatus.value === 'cancelled' ? reason.value.trim() : '')
+    const result = await documentsApi.bulkStatus(selected.value, bulkStatus.value)
     result.data.data.forEach(applyDocumentUpdate)
     await fetchDocuments()
     message.success('Seçilen belgelerin durumu güncellendi.')
@@ -495,8 +492,6 @@ async function submitBulk() {
       <n-space vertical>
         <n-select v-model:value="bulkStatus" :options="allowedStatuses" :render-label="renderStatusOption"
           :disabled="saving" aria-label="Yeni durum" />
-        <n-input v-if="bulkStatus === 'cancelled'" v-model:value="reason" type="textarea" :maxlength="500"
-          placeholder="İptal gerekçesi (isteğe bağlı)" :disabled="saving" />
         <div>{{ selected.length }} belgenin durumu “{{ statusLabel(bulkStatus) }}” olacak.</div>
         <n-space justify="end">
           <n-button :disabled="saving" @click="bulkOpen = false">Vazgeç</n-button>

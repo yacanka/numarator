@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NIcon, NInput, NSelect, useMessage } from 'naive-ui'
+import { NAlert, NButton, NIcon, NSelect, useMessage } from 'naive-ui'
 import { CheckmarkCircleOutline, CopyOutline, RefreshOutline } from '@vicons/ionicons5'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -19,7 +19,6 @@ const doc = ref(props.document)
 const id = String(doc.value.id)
 const options = computed(() => allowedStatuses.value.filter(item => item.value !== doc.value.status))
 const target = ref<GeneratedDocument['status'] | null>(null)
-const reason = ref('')
 const saving = ref(false)
 const error = ref('')
 const heading = ref<HTMLElement>()
@@ -40,11 +39,9 @@ async function saveStatus() {
   saving.value = true
   error.value = ''
   try {
-    const note = next === 'cancelled' ? reason.value.trim() : ''
-    const { data } = await documentsApi.updateStatus(id, next, note, doc.value.status)
+    const { data } = await documentsApi.updateStatus(id, next, '', doc.value.status)
     doc.value = data.data
     target.value = null
-    reason.value = ''
     message.success('Belge durumu güncellendi.')
   } catch (err: any) {
     if (err.response?.status === 409) {
@@ -91,8 +88,6 @@ async function saveStatus() {
       <div class="actions">
         <n-select v-model:value="target" :options="options" :render-label="renderStatusOption" placeholder="Durumu değiştir"
           clearable aria-label="Yeni durum" :disabled="saving" />
-        <n-input v-if="target === 'cancelled'" v-model:value="reason" :maxlength="500"
-          :disabled="saving" placeholder="İptal gerekçesi (isteğe bağlı)" />
         <n-button :loading="saving" :disabled="!target" @click="saveStatus"
           :type="target === 'cancelled' ? 'error' : 'default'">
           {{ target === 'cancelled' ? 'İptali onayla' : 'Durumu kaydet' }}
@@ -116,5 +111,5 @@ h1 .n-icon { color: var(--n-success-color, #18a058); font-size: 28px; }
 .result { text-align: center; }
 .result > * { justify-content: center; }
 .number { white-space: pre-wrap; user-select: all; font: 650 clamp(22px, 3.6vw, 38px)/1.45 ui-monospace, Consolas, monospace; }
-.n-select, .n-input { flex: 1 1 190px; min-width: 0; }
+.n-select { flex: 1 1 190px; min-width: 0; }
 </style>

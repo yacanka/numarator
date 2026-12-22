@@ -9,8 +9,9 @@ const packageNS = 'http://schemas.openxmlformats.org/package/2006'
 const columns = [
   ['Belge numarası', 32], ['Kategori', 22], ['Format kodu', 18], ['Format adı', 27],
   ['Durum', 19], ['Sıra', 14], ['Oluşturan', 22], ['Oluşturulma', 23],
-  ['Kullanım', 23], ['İptal', 23], ['İptal gerekçesi', 44], ['Dış referans', 27],
+  ['Kullanım', 23], ['İptal', 23], ['Dış referans', 27],
 ] as const
+const lastColumn = String.fromCharCode(65 + columns.length - 1)
 
 const styles = {
   title: { fill: '142F4C', color: 'FFFFFF', bold: true, size: 17 },
@@ -125,8 +126,7 @@ function documentRow(doc: ExportRow, row: number, statuses: StatusStyles) {
     cell('H' + row, dateStyle, serialDate(doc.generated_at)) +
     cell('I' + row, dateStyle, serialDate(doc.used_at)) +
     cell('J' + row, dateStyle, serialDate(doc.cancelled_at)) +
-    cell('K' + row, style, doc.cancellation_reason) +
-    cell('L' + row, style, doc.external_reference) + '</row>'
+    cell('K' + row, style, doc.external_reference) + '</row>'
 }
 
 function header(now: Date, summary: string) {
@@ -153,8 +153,8 @@ function header(now: Date, summary: string) {
 
 function footer(last: number) {
   return `</sheetData>
-    <autoFilter ref="A4:L${last}"/>
-    <mergeCells count="3"><mergeCell ref="A1:L1"/><mergeCell ref="A2:L2"/><mergeCell ref="A3:L3"/></mergeCells>
+    <autoFilter ref="A4:${lastColumn}${last}"/>
+    <mergeCells count="3"><mergeCell ref="A1:${lastColumn}1"/><mergeCell ref="A2:${lastColumn}2"/><mergeCell ref="A3:${lastColumn}3"/></mergeCells>
     <pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>
   </worksheet>`
 }
@@ -223,7 +223,7 @@ export class Workbook {
     let xml = ''
     for (const doc of rows) {
       // ZIP32 stores uncompressed sizes in four bytes. Leave space for the
-      // buffered XML and final row even for very long cancellation reasons.
+      // buffered XML and final row even for very long text values.
       if (this.row === this.maxRows + 4 || this.sheet.size >= 2 ** 32 - 8 * 1024 * 1024) {
         this.sheet.push(strToU8(xml + footer(this.row)), true)
         this.open()
