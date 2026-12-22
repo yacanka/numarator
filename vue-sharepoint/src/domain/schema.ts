@@ -5,8 +5,8 @@ import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
 import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
 export { groups, lists, names, prefix, type Table } from '../sharepoint/names.ts'
-// Schema 9 keeps each editor's segment palette independent of format favorites.
-export const schemaVersion = '9'
+// Schema 10 separates private feedback from application administration.
+export const schemaVersion = '10'
 const labels: Record<Table, string> = {
   Categories: 'Kategoriler', Formats: 'Formatlar', FormatVersions: 'Format sürümleri',
   Sequences: 'Sayaçlar', Documents: 'Belgeler', Operations: 'İşlemler', Attachments: 'Ekler',
@@ -15,6 +15,7 @@ const labels: Record<Table, string> = {
   DocumentStatuses: 'Belge durumları', SavedLists: 'Kişisel seçim listeleri', Favorites: 'Favori formatlar',
   Announcements: 'Duyurular', AnnouncementReads: 'Duyuru okuma kayıtları',
   SegmentFavorites: 'Favori segment türleri',
+  Feedback: 'Geri bildirimler', FeedbackReads: 'Yanıt okuma kayıtları',
 }
 export const directory = {
   adminGroup: groups.admin,
@@ -40,8 +41,9 @@ const projections:Partial<Record<Table,FieldSpec[]>> = {
   Roles:[indexed('NumCode'),text('NumName')],
   Announcements:[indexed('NumStatus')],
   AnnouncementReads:[indexed('NumRecipient')],
+  Feedback:[indexed('NumStatus'),note('NumReplies')],
 }
-const acl: Record<Table, string[]> = {
+const acl: Record<Exclude<Table,'Feedback'|'FeedbackReads'>, string[]> = {
   Categories:[groups.designer], Formats:[groups.designer], FormatVersions:[groups.designer],
   Documents:[groups.writer], Operations:[groups.writer,groups.designer],
   Sequences:[groups.writer,groups.designer], AuditLogs:[groups.writer,groups.designer,groups.uploader],
@@ -51,6 +53,12 @@ const acl: Record<Table, string[]> = {
   SegmentFavorites:[groups.designer],
 }
 export const schema: ListSpec[] = names.map(table => {
+  // Only the owners group may edit submissions. Receipts are append-only too.
+  if (table==='Feedback' || table==='FeedbackReads') {
+    const fields: FieldSpec[] = [{...indexed('NumKey'),required:true},...(projections[table]??[])]
+    if (table==='Feedback') fields.push(note('NumData'))
+    return {title:lists[table],fields,read:[],write:[],submit:[groups.reader],ownItems:true}
+  }
   // SharePoint 2019 can reject unique columns on author-only lists (ReadSecurity=2).
   const ownItems = table==='SavedLists' || table==='Favorites' || table==='AnnouncementReads' || table==='SegmentFavorites'
   const fields: FieldSpec[] = [{...indexed('NumKey',!ownItems),required:true},note('NumData')]

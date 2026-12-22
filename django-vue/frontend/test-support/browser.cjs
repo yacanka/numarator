@@ -30,6 +30,11 @@ async function run() {
     await p.getByText('Toplam Format', { exact: true }).waitFor()
     await p.getByText('v' + version, { exact: true }).waitFor()
 
+    assert.equal(await p.getByRole('link', { name: 'Geri Bildirim' }).count(), 0)
+    await p.goto(app + '/feedback')
+    await p.getByText('Toplam Format', { exact: true }).waitFor()
+    assert.equal(path(), '/')
+
     const calendar = p.getByRole('group', { name: 'Günlük belge sayıları' })
     await calendar.waitFor()
     assert.ok([365, 366].includes(await calendar.getByRole('button').count()))

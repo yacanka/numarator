@@ -29,13 +29,15 @@ async function findByTitle(rest: SharePointRest, collection: 'lists' | 'sitegrou
 export function itemSecurity(title: string, ownItems = false) {
   if (title === lists.Profiles) return { ReadSecurity: 1, WriteSecurity: 2 }
   if (ownItems || title === lists.SavedLists || title === lists.Favorites ||
-      title === lists.AnnouncementReads || title === lists.SegmentFavorites) {
+      title === lists.AnnouncementReads || title === lists.SegmentFavorites ||
+      title === lists.Feedback || title === lists.FeedbackReads) {
     return { ReadSecurity: 2, WriteSecurity: 2 }
   }
 }
 function listSelect(title: string) {
   return 'Id,Title,Description,BaseTemplate,ListItemEntityTypeFullName,EnableAttachments,HasUniqueRoleAssignments,ItemCount,Hidden,DefaultViewUrl'
     + (itemSecurity(title) ? ',ReadSecurity,WriteSecurity' : '')
+    + (title === lists.Feedback ? ',EnableVersioning' : '')
 }
 
 function verifyList(title: string, meta: Entity) {
@@ -107,6 +109,8 @@ export async function loadTable(rest: SharePointRest, title: string, signal?: Ab
   const security = itemSecurity(title)
   if (security && (meta.ReadSecurity !== security.ReadSecurity || meta.WriteSecurity !== security.WriteSecurity))
     throw new SpError('Liste gizlilik ayarları doğrulanamadı.')
+  if (title === lists.Feedback && meta.EnableVersioning !== false)
+    throw new SpError('Geri bildirim listesinde sürüm geçmişi kapalı olmalı.')
   const fields = await listFields(rest, path, signal)
   const columns = new Map<string, Entity>()
   const aliases = new Map<string, string>()

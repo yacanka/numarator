@@ -10,10 +10,11 @@ import {
   NBreadcrumb, NBreadcrumbItem, NTag, useMessage,
 } from 'naive-ui'
 import {
-  GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
+  ChatboxEllipsesOutline, GridOutline, DocumentTextOutline, SettingsOutline, BarcodeOutline,
   BarChartOutline, LogOutOutline, PersonOutline, ShieldOutline, ConstructOutline,
   ChevronDownOutline, KeyOutline, PeopleOutline, MegaphoneOutline, StatsChartOutline,
 } from '@vicons/ionicons5'
+import FeedbackAlerts from './FeedbackAlerts.vue'
 import AnnouncementDialog from '@/components/announcements/AnnouncementDialog.vue'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { managementLink, visibleTabs } from '@/router/management'
@@ -24,6 +25,9 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const checkAnnouncements = authStore.beginAnnouncementCheck()
+const announcementsDone = ref(false)
+const canUseFeedback = computed(() => authStore.user && (!authStore.isAdmin || authStore.user.is_superuser))
+const unread = ref(0)
 const publication = usePublicationWaitStore()
 const message = useMessage()
 watch(() => publication.waiting, (waiting, _, onCleanup) => {
@@ -174,6 +178,13 @@ async function handleUserAction(key: string) {
           <n-icon :component="SettingsOutline" />
           <span v-if="!collapsed || narrow">Ayarlar</span>
         </RouterLink>
+        <RouterLink v-if="canUseFeedback" to="/feedback" title="Geri Bildirim" aria-label="Geri Bildirim"
+          @click="narrow && drawer?.close()">
+          <n-icon :component="ChatboxEllipsesOutline" />
+          <span v-if="!collapsed || narrow">Geri Bildirim</span>
+          <span v-if="authStore.user?.is_superuser && unread" class="feedback-badge"
+            :title="unread + ' okunmamış geri bildirim'">{{ unread > 99 ? '99+' : unread }}</span>
+        </RouterLink>
       </nav>
     </component>
 
@@ -226,7 +237,11 @@ async function handleUserAction(key: string) {
       </n-layout-content>
     </n-layout>
   </n-layout>
-  <AnnouncementDialog v-if="checkAnnouncements && authStore.user" :key="authStore.user.id" />
+  <AnnouncementDialog v-if="checkAnnouncements && authStore.user" :key="authStore.user.id"
+    @done="announcementsDone = true" />
+  <FeedbackAlerts v-if="canUseFeedback && authStore.user" :key="'feedback-' + authStore.user.id"
+    :manager="authStore.user.is_superuser" :ready="checkAnnouncements && announcementsDone"
+    @unread="unread = $event" />
 </template>
 
 <style scoped>
@@ -265,6 +280,15 @@ dialog.sidebar {
   color: var(--app-text-color);
 }
 dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.feedback-badge {
+  border-radius: 12px;
+  padding: 1px 6px;
+  font-size: 12px;
+  color: white;
+  background: #b42318;
+}
+.collapsed .feedback-badge { position: absolute; top: 0; right: 0; }
+.collapsed a[href$="/feedback"] { position: relative; }
 nav a, .admin-toggle, .account {
   display: flex;
   align-items: center;

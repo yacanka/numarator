@@ -78,6 +78,47 @@ class AnnouncementReceipt(models.Model):
         ]
 
 
+class Feedback(TimeStampedModel):
+    """Private submissions. Every management action must claim the current revision."""
+
+    class Kind(models.TextChoices):
+        REQUEST = 'request', 'İstek'
+        COMPLAINT = 'complaint', 'Şikâyet'
+        BUG = 'bug', 'Hata'
+        SUGGESTION = 'suggestion', 'Öneri'
+
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    revision = models.UUIDField(default=uuid.uuid4)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    message = models.TextField(max_length=2000)
+    read = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        indexes = [
+            models.Index(fields=['sender', '-created_at', '-id']),
+            models.Index(fields=['-created_at', '-id']),
+        ]
+
+
+class FeedbackReply(TimeStampedModel):
+    """The sender's notification lives on the reply and is deleted with it."""
+
+    class Code(models.TextChoices):
+        THANKS = 'thanks', 'Teşekkür'
+        SEEN = 'seen', 'Görüldü'
+        REVIEW = 'review', 'Değerlendirmeye alındı'
+        RESOLVED = 'resolved', 'Sorun giderildi'
+        DECLINED = 'declined', 'Uygun bulunmadı'
+
+    feedback = models.ForeignKey(Feedback, on_delete=models.CASCADE, related_name='replies')
+    code = models.CharField(max_length=12, choices=Code.choices)
+    acknowledged = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['created_at', 'pk']
+
+
 class Role(models.TextChoices):
     """Initial role keys. Staff access remains independent of editable roles."""
     VIEWER = 'viewer', 'İzleyici'

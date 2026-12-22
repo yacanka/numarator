@@ -23,7 +23,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     owner: true, denyRole: false, failField: false, writes: [] as string[], gets: [] as string[],
     list: undefined as Entity | undefined, members: [] as number[], groups: [] as Entity[],
     target: emptyTable(), extra: new Map<string, ReturnType<typeof emptyTable>>(),
-    failProfileKey: false, links: [] as Entity[], failLink: false, ignoreOwnerGrant: false,
+    failProfileKey: false, links: [] as Entity[], failLink: false, ignoreOwnerGrant: false, ignoreFeedbackOwner: false,
     xml: [] as string[], ignoreMerge: false, ignoreField: false, malformedField: false,
     fields: [] as Entity[], assignments: new Map<number,number>(), levels: [
       { Id: 20, RoleTypeKind: 2, BasePermissions: { Low: '138612833', High: '176' } },
@@ -46,7 +46,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     if (path === 'web/associatedownergroup') return send({ Id: 3 })
     if (path === 'web/roledefinitions') {
       if (write && state.denyRole) return new Response(null, { status: 403 })
-      if (write) state.levels.push({ ...body, Id: 60 })
+      if (write) state.levels.push({ ...body, Id: body.Name === 'NUM_Submit' ? 61 : 60 })
       return collection(state.levels)
     }
     if (!write && (path === 'web/sitegroups' || path === 'web/lists')) {
@@ -100,7 +100,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
       return send({Id:state.links.length})
     }
     if (path.endsWith('/roleassignments/removeroleassignment(principalid=1,roledefid=50)') && write) {
-      assert.equal(table.list!.Title, 'Numaratör')
+      assert.ok(['Numaratör','NUM_Feedback','NUM_FeedbackReads'].includes(table.list!.Title))
       table.assignments.delete(1)
       return send({})
     }
@@ -126,6 +126,7 @@ function site(missingListStatus = 404, discoveryFailure = 0) {
     const grant = path.match(/addroleassignment\(principalid=(\d+),roledefid=(\d+)\)/)
     if (grant && write) {
       if (state.ignoreOwnerGrant && table.list?.Title === 'Numaratör' && grant[1] === '3') return send({})
+      if (state.ignoreFeedbackOwner && table.list?.Title === 'NUM_Feedback' && grant[1] === '3') return send({})
       table.assignments.set(Number(grant[1]), Number(grant[2]))
       return send({})
     }
@@ -261,7 +262,7 @@ test('resume all 13 legacy lists from a failure at Profiles.NumKey without recre
   assert.deepEqual(state.writes, [])
 })
 
-for (const title of ['NUM_Profiles','NUM_SavedLists','NUM_Favorites','NUM_AnnouncementReads','NUM_SegmentFavorites']) {
+for (const title of ['NUM_Profiles','NUM_SavedLists','NUM_Favorites','NUM_AnnouncementReads','NUM_SegmentFavorites','NUM_Feedback','NUM_FeedbackReads']) {
   test(title+' applies the expected read scope and limits edits to the author', async () => {
     const { client, state } = site()
     const ownItems = title !== 'NUM_Profiles'
@@ -466,7 +467,7 @@ test('fresh production installation uses one namespace for all lists, links, gro
     'NUM_Categories','NUM_Formats','NUM_FormatVersions','NUM_Sequences','NUM_Documents','NUM_Operations',
     'NUM_Attachments','NUM_Roles','NUM_Users','NUM_Integrations','NUM_AuditLogs','NUM_Settings',
     'NUM_Profiles','NUM_DocumentStatuses','NUM_SavedLists','NUM_Favorites',
-    'NUM_Announcements','NUM_AnnouncementReads','NUM_SegmentFavorites',
+    'NUM_Announcements','NUM_AnnouncementReads','NUM_SegmentFavorites','NUM_Feedback','NUM_FeedbackReads',
   ]
   assert.deepEqual(appSchema.map(spec => spec.title), expected)
   assert.equal(marker, 'Numarator / NUM_ / v1')
@@ -479,13 +480,40 @@ test('fresh production installation uses one namespace for all lists, links, gro
   assert.deepEqual(state.groups.map(group => group.Title).sort(), [
     'NUM_Admins','NUM_Designers','NUM_Downloaders','NUM_Operators','NUM_Readers','NUM_Uploaders',
   ])
-  assert.equal(state.levels.at(-1)?.Name, 'NUM_AddEdit')
+  assert.deepEqual(state.levels.slice(2).map(role => role.Name), ['NUM_AddEdit','NUM_Submit'])
+  assert.equal(state.levels[3].BasePermissions.Low, String(138612833 | 2))
+  for (const title of ['NUM_Feedback', 'NUM_FeedbackReads']) {
+    const table = state.extra.get(title)!
+    assert.equal(table.list!.Hidden, true)
+    assert.deepEqual(table.assignments, new Map([[3, 50], [state.groups.find(group => group.Title === 'NUM_Readers')!.Id, 61]]))
+  }
   state.writes = []
   assert.ok((await provision(client, appSchema, 'KUR', directory)).every(check => check.ok))
   assert.deepEqual(state.writes, [])
 })
 
-for (const [version,count] of [[6,15],[7,16],[8,18]]) test('v'+version+' upgrade adds only new lists and directory links',async()=>{
+test('feedback rejects versioning, unexpected grants and edit permissions on the submit role', async () => {
+  const { client, state } = fullSite()
+  const specs = appSchema.filter(spec => spec.title === 'NUM_Feedback')
+  const table = state.extra.get('NUM_Feedback')!
+  state.ignoreFeedbackOwner = true
+  assert.ok((await provision(client, specs, 'KUR')).some(check => !check.ok))
+  assert.deepEqual(table.assignments, new Map([[1, 50]]))
+  state.ignoreFeedbackOwner = false
+  assert.ok((await provision(client, specs, 'KUR')).every(check => check.ok))
+  assert.equal(table.list!.EnableVersioning, false)
+  table.list!.EnableVersioning = true
+  await assert.rejects(client.rows('NUM_Feedback'), /sürüm geçmişi/)
+  assert.ok((await audit(client, specs)).some(check => !check.ok))
+  table.list!.EnableVersioning = false
+  table.assignments.set(1, 50)
+  assert.ok((await audit(client, specs)).some(check => !check.ok))
+  table.assignments.delete(1)
+  state.levels[3].BasePermissions.Low = state.levels[2].BasePermissions.Low
+  await assert.rejects(provision(client, specs, 'KUR'), /NUM_Submit/)
+})
+
+for (const [version,count] of [[6,15],[7,16],[8,18],[9,19]]) test('v'+version+' upgrade adds only new lists and directory links',async()=>{
   const {client,state} = fullSite()
   const previous = appSchema.slice(0,count)
   const oldDirectory = {...directory,labels:new Map([...directory.labels].slice(0,count))}
@@ -500,10 +528,10 @@ for (const [version,count] of [[6,15],[7,16],[8,18]]) test('v'+version+' upgrade
   assert.ok(result.every(c=>c.ok),JSON.stringify(result.filter(c=>!c.ok)))
   assert.deepEqual(documents,original)
   assert.deepEqual(state.links.slice(0,count),links)
-  assert.equal(state.links.length,19)
+  assert.equal(state.links.length,21)
   assert.equal(state.links[15].NumKey,'NUM_Favorites')
-  assert.deepEqual(state.links.slice(16).map(link=>link.NumKey),['NUM_Announcements','NUM_AnnouncementReads','NUM_SegmentFavorites'])
-  assert.equal(state.writes.filter(path=>path==='web/lists').length,19-count)
+  assert.deepEqual(state.links.slice(16).map(link=>link.NumKey),['NUM_Announcements','NUM_AnnouncementReads','NUM_SegmentFavorites','NUM_Feedback','NUM_FeedbackReads'])
+  assert.equal(state.writes.filter(path=>path==='web/lists').length,21-count)
   const favorites = state.extra.get('NUM_Favorites')!.list!
   assert.ok(favorites.Hidden && favorites.ReadSecurity===2 && favorites.WriteSecurity===2)
   const segments = state.extra.get('NUM_SegmentFavorites')!.list!
@@ -539,13 +567,13 @@ test('KUR resumes from SavedLists.NumKey HTTP 500 with the original lists, grant
   assert.deepEqual(snapshot(),before)
   assert.equal(saved.list!.Id,savedId)
   assert.equal(statuses.list!.Id,statusId)
-  assert.equal(state.writes.filter(p=>p==='web/lists').length,5) // Both favorites lists, announcements, reads and the directory.
+  assert.equal(state.writes.filter(p=>p==='web/lists').length,7) // Favorites, announcements, feedback, their receipts and the directory.
   assert.equal(saved.list!.ReadSecurity,2)
   assert.equal(saved.list!.WriteSecurity,2)
   assert.deepEqual(saved.fields.map(f=>f.InternalName),['NumKey','NumData'])
   assert.ok(saved.fields[0].Required && saved.fields[0].Indexed && !saved.fields[0].EnforceUniqueValues)
   assert.ok(statuses.fields[0].EnforceUniqueValues)
-  assert.equal(state.links.length,19)
+  assert.equal(state.links.length,21)
   state.writes = []
   assert.ok((await provision(client,appSchema,'KUR',directory)).every(c=>c.ok))
   assert.deepEqual(state.writes,[])
@@ -574,7 +602,7 @@ test('KUR verifies the administrator directory before hiding lists and resumes w
   const failed = await provision(client,appSchema,'KUR',directory)
   assert.match(failed[0].message,/503/)
   const data = [state, state.target, ...[...state.extra.values()].filter(t=>t!==links)]
-  assert.equal(data.length,19)
+  assert.equal(data.length,21)
   assert.ok(data.every(t=>t.list?.Hidden === false))
   assert.equal(state.links.length,3)
   assert.equal(links.list?.Hidden,true)
@@ -590,7 +618,7 @@ test('KUR verifies the administrator directory before hiding lists and resumes w
   assert.equal(links.assignments.size,2)
   assert.ok(data.every(t=>t.list!.Hidden))
   assert.deepEqual(data.map(t=>[t.list!.Id,t.list!.ItemCount,[...t.assignments]]),before)
-  assert.equal(state.links.length,19)
+  assert.equal(state.links.length,21)
   assert.equal(state.links.find(r=>r.NumKey==='NUM_Documents')!.URL.Description,'Belgeler')
   state.writes = []
   assert.ok((await provision(client,appSchema,'KUR',directory)).every(c=>c.ok))

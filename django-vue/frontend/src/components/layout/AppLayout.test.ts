@@ -3,14 +3,15 @@ import { test } from 'node:test'
 import { h, nextTick, reactive, type App } from 'vue'
 import { createVueHarness } from '../../../test-support/vue.ts'
 
-function mount(isAdmin: boolean, requiresAdmin = false) {
+function mount(isAdmin: boolean, requiresAdmin = false, owner = false) {
   const route = reactive({ name: requiresAdmin ? 'Users' : 'Dashboard', meta: { requiresAdmin } })
-  const auth = { isAdmin, can: () => true, beginAnnouncementCheck: () => false }
+  const auth = { user: { id: 1, is_superuser: owner }, isAdmin, can: () => true, beginAnnouncementCheck: () => false }
   const harness = createVueHarness({
     '../../assets/numarator.svg': {},
     '../../../package.json': { version: 'test' },
     'vue-router': { useRouter: () => ({}), useRoute: () => route },
     '@/stores/auth': { useAuthStore: () => auth },
+    './FeedbackAlerts.vue': { render: () => null },
     '@/components/announcements/AnnouncementDialog.vue': {},
   })
   const layout = harness.mount('@/components/layout/AppLayout.vue', {}, [(app: App) => {
@@ -61,4 +62,13 @@ test('direct admin links start expanded', t => {
   const { unmount, toggle } = mount(true, true)
   t.after(unmount)
   assert.equal(toggle()!.props['aria-expanded'], true)
+})
+
+test('feedback appears last for senders and owners, but never for ordinary admins', t => {
+  for (const [admin, owner, visible] of [[false, false, true], [true, true, true], [true, false, false]]) {
+    const { nav, unmount } = mount(admin, false, owner)
+    t.after(unmount)
+    const links = nav().children.filter(node => node.type === 'a')
+    assert.equal(links.at(-1)?.props.to === '/feedback', visible)
+  }
 })

@@ -167,6 +167,8 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'ENUM_NAME_OVERRIDES': {
+        'AnnouncementKindEnum': ['info', 'success', 'warning', 'error'],
+        'FeedbackKindEnum': 'apps.core.models.Feedback.Kind',
         'FormatStatusEnum': 'apps.formats.models.DocumentFormat.STATUS_CHOICES',
         'PrivateNumberStatusEnum': ['used', 'cancelled'],
     },

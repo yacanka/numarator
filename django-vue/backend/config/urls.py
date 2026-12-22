@@ -2,7 +2,7 @@
 from django.contrib import admin
 from django.urls import path, include
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from apps.core import accounts, announcements, roles
+from apps.core import accounts, announcements, feedback, roles
 from apps.core.maintenance import MaintenanceAdmin, MaintenanceStatus
 from apps.documents.analytics import Analytics
 
@@ -19,6 +19,13 @@ urlpatterns = [
     path('api/v1/announcements/pending/', announcements.PendingAnnouncements.as_view(), name='pending_announcements'),
     path('api/v1/announcements/acknowledge/', announcements.AcknowledgeAnnouncements.as_view(),
          name='acknowledge_announcements'),
+    path('api/v1/feedback/', feedback.FeedbackList.as_view(), name='feedback'),
+    path('api/v1/feedback/unread-count/', feedback.UnreadFeedbackCount.as_view(), name='feedback_unread_count'),
+    path('api/v1/feedback/<uuid:pk>/read/', feedback.ReadFeedback.as_view(), name='feedback_read'),
+    path('api/v1/feedback/<uuid:pk>/reply/', feedback.ReplyToFeedback.as_view(), name='feedback_reply'),
+    path('api/v1/feedback/<uuid:pk>/remove/', feedback.RemoveFeedback.as_view(), name='feedback_remove'),
+    path('api/v1/feedback/pending/', feedback.PendingReplies.as_view(), name='feedback_pending'),
+    path('api/v1/feedback/acknowledge/', feedback.AcknowledgeReply.as_view(), name='feedback_acknowledge'),
     path('api/v1/maintenance/', MaintenanceStatus.as_view(), name='maintenance_status'),
     path('api/v1/settings/maintenance/', MaintenanceAdmin.as_view(), name='maintenance_settings'),
     path('api/v1/auth/register/', accounts.Register.as_view(), name='register'),

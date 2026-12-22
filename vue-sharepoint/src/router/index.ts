@@ -93,6 +93,12 @@ const router = createRouter({
           meta: { title: 'Entegrasyonlar', requiresAdmin: true },
         },
         {
+          path: 'feedback',
+          name: 'Feedback',
+          component: () => import('@/views/FeedbackView.vue'),
+          meta: { title: 'Geri Bildirim' },
+        },
+        {
           path: 'settings',
           name: 'Settings',
           component: () => import('@/views/SharePointSettingsView.vue'),
@@ -129,6 +135,9 @@ router.beforeEach(async (to) => {
       authStore.landing = [401, 403, 404].includes(status) ? 'denied' : 'offline'
       return home || redirectHome
     }
+  }
+  if (to.name === 'Feedback' && authStore.isAdmin && !authStore.user?.is_superuser) {
+    return { name: 'Dashboard', replace: true }
   }
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     authStore.systemDenied = system

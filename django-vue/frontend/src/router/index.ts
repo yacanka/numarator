@@ -91,6 +91,12 @@ const router = createRouter({
           meta: { title: 'API Anahtarları', requiresAdmin: true },
         },
         {
+          path: 'feedback',
+          name: 'Feedback',
+          component: () => import('@/views/FeedbackView.vue'),
+          meta: { title: 'Geri Bildirim' },
+        },
+        {
           path: 'settings',
           name: 'Settings',
           component: () => import('@/views/SettingsView.vue'),
@@ -126,6 +132,9 @@ router.beforeEach(async (to) => {
     return { name: 'Login', query: { redirect: to.fullPath } }
   }
 
+  if (to.name === 'Feedback' && authStore.isAdmin && !authStore.user?.is_superuser) {
+    return { name: 'Dashboard', replace: true }
+  }
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     return { name: 'Dashboard' }
   }

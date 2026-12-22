@@ -1,6 +1,6 @@
 import { checkName, findGroupInfo, findListInfo, guid, itemSecurity, listInfo, marker } from './catalog.ts'
 import type { SharePointClient } from './client.ts'
-import { lists as titles, roleName } from './names.ts'
+import { lists as titles, roleName, submitRole } from './names.ts'
 import { createMissingAccess, grant, missingRoles, roles, type Access } from './permissions.ts'
 import type { Entity, SharePointRest } from './rest.ts'
 import { checkDirectory, findDirectory, setupDirectory, type DirectorySpec } from './directory.ts'
@@ -24,6 +24,8 @@ export type ListSpec = {
   ownItems?: boolean
   read: string[]
   write: string[]
+  /** Read and add only. These lists cannot retain a personal installer grant. */
+  submit?: string[]
 }
 export type Check = { name: string; ok: boolean; missing?: boolean; message: string }
 type Info = Awaited<ReturnType<typeof listInfo>>
@@ -49,7 +51,7 @@ function validate(lists: ListSpec[]) {
     const title = checkName(list.title).toLowerCase()
     if (names.has(title)) throw new SpError('Tekrarlanan liste adı.')
     names.add(title)
-    for (const name of [...list.read, ...list.write]) groups.add(checkName(name))
+    for (const name of [...list.read, ...list.write, ...list.submit ?? []]) groups.add(checkName(name))
     const seen = new Set(['title', 'id'])
     for (const field of list.fields) {
       if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field.name) || seen.has(field.name.toLowerCase())
@@ -124,16 +126,19 @@ async function missingFields(rest: SharePointRest, info: Info, spec: ListSpec, l
   return missing
 }
 
-async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access: Access, lists: ListMap) {
+async function inspect(rest: SharePointRest, info: Info, spec: ListSpec, access: Access, lists: ListMap, preparing = false) {
   if (info.meta.HasUniqueRoleAssignments !== true) throw new SpError('Liste siteden izin devralıyor.')
   if (info.meta.EnableAttachments !== !!spec.attachments) throw new SpError('Ek dosya ayarı beklenenden farklı.')
+  if (spec.title === titles.Feedback && info.meta.EnableVersioning !== false)
+    throw new SpError('Geri bildirim listesinde sürüm geçmişi kapalı olmalı.')
   const security = itemSecurity(spec.title, spec.ownItems)
   const upgradeProfile = spec.title === titles.Profiles && info.meta.ReadSecurity === 2 && info.meta.WriteSecurity === 2
   if (security && !upgradeProfile &&
       (info.meta.ReadSecurity !== security.ReadSecurity || info.meta.WriteSecurity !== security.WriteSecurity))
     throw new SpError(`${spec.title} öğe okuma veya düzenleme ayarları beklenenden farklı.`)
   const fields = await missingFields(rest, info, spec, lists)
-  const grants = await missingRoles(rest, info.path, spec, access, info.installer)
+  const installer = !spec.submit || preparing ? info.installer : undefined
+  const grants = await missingRoles(rest, info.path, spec, access, installer)
   return { fields, grants, upgradeProfile }
 }
 
@@ -161,6 +166,11 @@ export async function audit(client: SharePointClient, lists: ListSpec[], directo
     checks.push(access.levels.write
       ? { name: roleName, ok: true, message: 'Ekleme ve düzenleme izni doğrulandı.' }
       : missing(roleName, 'Silme yetkisi içermeyen özel yazma düzeyi eksik.'))
+    if (lists.some(spec => spec.submit?.length)) {
+      checks.push(access.levels.submit
+        ? { name: submitRole, ok: true, message: 'Okuma ve ekleme izni doğrulandı.' }
+        : missing(submitRole, 'Düzenleme yetkisi içermeyen özel gönderim düzeyi eksik.'))
+    }
   } catch (error) {
     return [...checks, failure('Site izinleri', error)]
   }
@@ -223,6 +233,7 @@ async function createList(rest: SharePointRest, spec: ListSpec, installer: numbe
   const result = await rest.post('web/lists', {
     __metadata: { type: 'SP.List' }, Title: spec.title, Description: marker + '; installer=' + installer,
     BaseTemplate: 100, EnableAttachments: !!spec.attachments, OnQuickLaunch: false,
+    ...(spec.title === titles.Feedback ? { EnableVersioning: false } : {}),
     ...itemSecurity(spec.title, spec.ownItems),
   })
   const info = await listInfo(rest, spec.title)
@@ -311,10 +322,32 @@ async function applyPlans(rest: SharePointRest, plans: Plan[], lists: ListMap, a
     if (missing.length)
       throw new SpError(`${spec.title} yazma sonrası doğrulanamayan sütunlar • ${missing.map(f => f.name).join(', ')}. Grup izinleri verilmedi.`)
   }
-  for (const { info, grants } of plans) {
+  for (const { info, grants, spec } of plans) {
+    // Do not grant submissions while a former installer could retain access.
+    if (spec.submit && info.meta.ItemCount === 0) {
+      const owner = access.levels.ownerGroup
+      if (grants.has(owner)) {
+        await grant(rest, info.path, owner, access.levels.admin)
+        grants.delete(owner)
+      }
+      await removeInstallerGrant(rest, info, spec, access)
+    }
     for (const [principal, role] of grants)
       await step(`${info.meta.Title} izin ataması`, () => grant(rest, info.path, principal, role))
   }
+}
+
+async function removeInstallerGrant(rest: SharePointRest, info: Info, spec: ListSpec, access: Access) {
+  const { path, installer } = info
+  if (!installer || info.meta.ItemCount !== 0) throw new SpError('Kurulum hesabı veya boş liste doğrulanamadı.')
+  const missing = await missingRoles(rest, path, spec, access, installer)
+  if (missing.has(access.levels.ownerGroup))
+    throw new SpError('Site sahipleri izni doğrulanamadı. Kurulum hesabının erişimi korundu.')
+  const roles = await rest.all(path + '/roleassignments?$select=PrincipalId')
+  if (!roles.some(row => row.PrincipalId === installer)) return
+  await rest.post(path + '/roleassignments/removeroleassignment(principalid=' + installer +
+    ',roledefid=' + access.levels.admin + ')')
+  await missingRoles(rest, path, spec, access)
 }
 
 /** Explicit administrator action. No deletes, permissions replacement or automatic retries. */
@@ -340,7 +373,7 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
   try {
     // Preflight populated lists before making any changes, including creating groups.
     const plans = await populatedPlans(rest, lists, access, existing, account.Id)
-    await createMissingAccess(rest, access, names)
+    await createMissingAccess(rest, access, names, lists.some(spec => !!spec.submit?.length))
     for (const spec of lists) {
       const current = existing.get(spec.title) ?? await createList(rest, spec, account.Id)
       if (current.meta.ItemCount !== 0) continue
@@ -351,7 +384,7 @@ export async function provision(client: SharePointClient, lists: ListSpec[], con
       }
       const info = await prepareEmpty(rest, current, spec, access)
       existing.set(spec.title, info)
-      plans.push({ info, spec, ...await inspect(rest, info, spec, access, existing) })
+      plans.push({ info, spec, ...await inspect(rest, info, spec, access, existing, true) })
     }
     await applyPlans(rest, plans, existing, access)
     if (directory) await setupDirectory(rest, directory, existing, access, account.Id)

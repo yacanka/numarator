@@ -106,19 +106,23 @@ export class SharePointClient implements Store {
     return rows
   }
 
-  async lookupMany(list: string, field: 'NumKey' | 'NumNumber', keys: string[]) {
+  async lookupMany(list: string, field: 'NumKey' | 'NumNumber' | 'Id', keys: string[]) {
     const table = await this.table(list)
     const found = new Map<string, Row>()
     const unique = [...new Set(keys)]
     for (let start = 0; start < unique.length; start += readBatchSize) {
       const group = unique.slice(start, start + readBatchSize)
-      const paths = group.map(key => table.queryPath({ filter: field + ' eq ' + odataString(key) }) + '&$top=1')
+      const paths = group.map(key => {
+        const value = field === 'Id' ? String(checkId(Number(key))) : odataString(key)
+        return table.queryPath({ filter: field + ' eq ' + value }) + '&$top=1'
+      })
       const rows = await this.rest.batchGet(paths) ?? await this.singleReads(paths)
       for (const [index, raw] of rows.entries()) {
         if (raw === undefined) continue
         const row = table.row(raw)
-        if (row[field] !== group[index]) throw new SpError('Okunan kayıt anahtarı eşleşmiyor.')
-        found.set(group[index], row)
+        const value = field === 'Id' ? String(row.Id) : row[field]
+        if (value !== group[index]) throw new SpError('Okunan kayıt anahtarı eşleşmiyor.')
+        found.set(value, row)
       }
     }
     return found

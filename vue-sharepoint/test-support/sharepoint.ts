@@ -15,7 +15,7 @@ export function server(login = 'owner', currentAuthor = () => 1) {
     const entity = 'SP.Data.' + spec.title.replaceAll('_', '_x005f_') + 'ListItem'
     const meta = {
       Id: crypto.randomUUID(), Title: spec.title, Description: marker + '; installer=1', BaseTemplate: 100,
-      EnableAttachments: !!spec.attachments, HasUniqueRoleAssignments: true,
+      EnableAttachments: !!spec.attachments, HasUniqueRoleAssignments: true, EnableVersioning: false,
       ReadSecurity: spec.ownItems ? 2 : 1, WriteSecurity: spec.ownItems || spec.title === lists.Profiles ? 2 : 1,
       ListItemEntityTypeFullName: entity,
     }
@@ -115,7 +115,8 @@ export function server(login = 'owner', currentAuthor = () => 1) {
     if (!match[1]) {
       if (table.items.some(row => table.unique.some(f=>changes[f.name] && row[f.name]===changes[f.name])))
         return new Response(null, { status: 409 })
-      const saved = { ...changes, Id: table.items.length + 1, AuthorId: currentAuthor(), version: 1 }
+      const saved = { ...changes, Id: table.items.length + 1, AuthorId: currentAuthor(), version: 1,
+        Created: new Date(date).toISOString(), EditorId: currentAuthor() }
       table.items.push(saved)
       seen.inserts++
       return reply(verbose(saved), 201)
@@ -126,7 +127,7 @@ export function server(login = 'owner', currentAuthor = () => 1) {
       seen.stale++
       return new Response(null, { status: 412 })
     }
-    Object.assign(item, changes)
+    Object.assign(item, changes, { EditorId: currentAuthor() })
     item.version++
     seen.merges++
     return new Response(null, { status: 204, headers: { date } })

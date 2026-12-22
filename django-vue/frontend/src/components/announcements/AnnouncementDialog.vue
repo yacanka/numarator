@@ -7,6 +7,7 @@ import type { AnnouncementSlide } from '@/types/announcements'
 import { useAuthStore } from '@/stores/auth'
 import { kinds } from './kinds'
 
+const emit = defineEmits<{ done: [] }>()
 const auth = useAuthStore()
 const message = useMessage()
 const slides = ref<AnnouncementSlide[]>([])
@@ -24,6 +25,7 @@ function move(index: number) {
 }
 
 function dismiss() {
+  if (slides.value.length) emit('done')
   slides.value = []
   seen.value.clear()
   current.value = 0
@@ -38,9 +40,11 @@ watch(() => auth.user?.id, async (id, _, onCleanup) => {
   try {
     const pending = await pendingAnnouncements()
     if (request !== generation) return
+    if (!pending.length) emit('done')
     slides.value = pending
     move(0)
   } catch {
+    if (request === generation) emit('done')
     if (request === generation) message.warning('Duyurular alınamadı. Uygulamayı kullanmaya devam edebilirsiniz.')
   }
 }, { immediate: true })

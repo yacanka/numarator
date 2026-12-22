@@ -278,9 +278,9 @@ try {
     await button('Tekrar dene').click()
     await shown('Sistem durumu')
     await button('Yeniden denetle').click()
-    const missing = schema.length + Object.keys(groups).length + 2
+    const missing = schema.length + Object.keys(groups).length + 3
     await shown(missing+' kurulum öğesi eksik')
-    for (const title of ['NUM_Favorites','NUM_Documents','NUM_Operators','NUM_AddEdit']) {
+    for (const title of ['NUM_Favorites','NUM_Documents','NUM_Operators','NUM_AddEdit','NUM_Submit','NUM_Feedback','NUM_FeedbackReads']) {
       assert.equal(await page.getByText(title,{exact:true}).count(),1)
     }
     assert.equal(await page.getByText('Eksik',{exact:true}).count(),missing)
@@ -338,6 +338,42 @@ try {
     assert.equal(await button('Sınamayı başlat').count(),0)
     assert.ok(remote.every(method=>method==='GET'))
     console.log('Access home, outage, viewer, logout and application administrator passed.')
+    assert.equal(await page.locator('nav a[href*="feedback"]').count(), 0)
+    const asViewer = async entry => {
+      siteOverrides.set('web/currentuser',{Id:7,LoginName:'viewer-test',Title:'viewer-test',PrincipalType:1})
+      siteOverrides.set('web/currentuser/groups',{results:[{Title:groups.reader,Description:marker}]})
+      siteOverrides.set('web',{EffectiveBasePermissions:{Low:'138612833',High:'176'}})
+      await page.goto(classic+'?feedback='+entry+'#/')
+      await shown('Toplam Format')
+    }
+    await asViewer('submit')
+    await nav('Geri Bildirim')
+    await page.getByText('Öneri',{exact:true}).click()
+    await page.getByPlaceholder('Geri bildiriminizi yazın').fill('Örnek geri bildirim')
+    await button('Gönder').click()
+    await shown('Örnek geri bildirim')
+    siteOverrides.clear()
+    await page.goto(classic+'?feedback=owner#/feedback')
+    await shown('Örnek geri bildirim')
+    await shown('Okunmadı')
+    await button('Yanıtla').click()
+    await page.getByText('Yönetici mesajınızı gördü.',{exact:true}).click()
+    await button('Yanıt gönder').click()
+    await shown('Yönetici yanıtı')
+    await asViewer('receipt')
+    await shown('Geri bildiriminize yanıt geldi')
+    await page.locator('.feedback-alert .n-base-close').click()
+    await nav('Geri Bildirim')
+    await shown('Yönetici yanıtı')
+    siteOverrides.clear()
+    await page.goto(classic+'?feedback=remove#/feedback')
+    await button('Sil').click()
+    await page.locator('.n-dialog').getByRole('button',{name:'Sil',exact:true}).click()
+    await shown('Henüz geri bildirim yok.')
+    await asViewer('deleted')
+    await nav('Geri Bildirim')
+    await shown('Henüz geri bildirim göndermediniz.')
+    console.log('Feedback submission, owner response, receipt and deletion passed.')
     siteOverrides.clear()
     const s = {db,user:await resolveUser(db,await db.currentUser())}
     const f = await saveFormat(s,'create',undefined,{
