@@ -58,6 +58,16 @@ class DocumentNumberGeneratorTests(TestCase):
         self.assertEqual(second.sequence_value, 9)
         self.assertTrue(first.document_number.endswith('0007'))
 
+    def test_preview_uses_segment_label_but_generation_keeps_default(self):
+        self.format.segments_config = [
+            {'type': 'context', 'label': 'Birim', 'config': {'key': 'dept', 'default': 'gen'}},
+            {'type': 'select', 'label': 'Proje', 'config': {'key': 'unit', 'options': [{'code': 'A', 'label': 'A'}]}},
+        ]
+        generator = self.format.get_generator()
+        self.assertEqual(generator.preview(), '[Birim][Proje]')
+        self.assertEqual(generator.preview({'dept': 'abc', 'unit': 'A'}), 'ABCA')
+        self.assertEqual(generator.generate(context_data={'unit': 'A'}).document_number, 'GENA')
+
     def test_preview_does_not_advance_sequence(self):
         """Preview renders a sample number without creating sequence state."""
         preview = self.format.generate_preview()

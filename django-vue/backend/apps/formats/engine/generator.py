@@ -18,7 +18,8 @@ from redis.exceptions import RedisError
 from apps.core.exceptions import DuplicateNumberError, GenerationBusy
 
 from .segments import (
-    BaseSegment, ChecksumSegment, SegmentConfig, SelectSegment, UserCodeSegment, get_segment_class, grouped_keys,
+    BaseSegment, ChecksumSegment, ContextSegment, SegmentConfig, SelectSegment, UserCodeSegment,
+    get_segment_class, grouped_keys,
 )
 
 logger = logging.getLogger(__name__)
@@ -116,7 +117,9 @@ class DocumentNumberGenerator:
         for segment_config in sorted(self.format.segments_config, key=self._segment_order):
             segment_type = segment_config.get('type')
             options = segment_config.get('config', {})
-            segments.append(get_segment_class(segment_type)(SegmentConfig(**options)))
+            segment = get_segment_class(segment_type)(SegmentConfig(**options))
+            segment.label = (segment_config.get('label') or '').strip()
+            segments.append(segment)
         return segments
 
     @staticmethod
@@ -251,8 +254,9 @@ class DocumentNumberGenerator:
         for segment in self.segments:
             if isinstance(segment, ChecksumSegment):
                 context['partial_number'] = ''.join(parts)
-            if preview and isinstance(segment, SelectSegment) and segment.config.get('key') not in context['context_data']:
-                parts.append(segment.preview())
+            if (preview and isinstance(segment, (SelectSegment, ContextSegment))
+                    and segment.config.get('key') not in context['context_data']):
+                parts.append(f'[{segment.label}]' if segment.label else segment.preview())
             elif preview and isinstance(segment, UserCodeSegment) and not context['user']:
                 parts.append(segment.preview())
             else:

@@ -28,7 +28,7 @@ defineEmits<{ select: []; favorite: [button: HTMLButtonElement] }>()
       <span v-if="format.description" class="description">{{ format.description }}</span>
       <span class="sample">
         <span>Örnek numara</span>
-        <code>{{ format.example_output || format.preview || '—' }}</code>
+        <code>{{ format.preview || format.example_output || '—' }}</code>
       </span>
       <span class="foot">
         <span><n-icon :component="DocumentTextOutline" />{{ format.total_generated.toLocaleString('tr-TR') }} belge</span>
