@@ -20,11 +20,13 @@ npm audit
 
 Yerel Vite oturumu yalnızca localhost veya 127.0.0.1 üzerinde ve SharePoint bağlamı yoksa bellekte üç örnek belge oluşturur. Yenileme verileri sıfırlar. Tarayıcı sınamaları Windows'ta kurulu Chrome veya Edge'i bulur. Diğer ortamlarda `CHROME_PATH` tanımlanabilir veya `npx playwright install chromium` çalıştırılabilir.
 
-`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v2.2.0.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
+`npm run build` tip denetimi, uygulama, istemci ve bildirim dosyalarını derler. `package/Numarator_SP2019_v2.2.1.zip` ve yanında SHA-256 dosyası oluşur. Üretim paketi yerel veri kaynağına geçmez. Derlemeyi statik dosyadan açmak SharePoint oturumu sağlamaz.
 
 ## Tam ekran ve pencere modu
 
-Klasik sayfada `ScriptEditor.html` veya aynı içeriğe sahip `Script-Editor.txt` kullanılır. Yükleyici HTTPS site adresini doğrular, ardından tek uygulama modülünü bütünlük kontrolüyle yükler. Paketleme sırasında Vue stilleri modüle gömülür. Excel çalışanı yalnızca rapor istendiğinde yüklenir. `client/numarator.js` ayrı entegrasyon istemcisidir.
+Klasik sayfaya ilk kurulumda veya eski yükleyiciden geçerken `Script-Editor.txt` içeriğini bir kez yapıştırın. `ScriptEditor.html` aynı kodu içerir. Sonraki güncellemelerde yalnızca `SiteAssets/Numarator/` içeriğini yenileyin. Yükleme sırası için `KURULUM.md` içindeki **Mevcut kurulumu güncelleme** bölümünü izleyin.
+
+Yükleyici HTTPS site adresini doğrular ve her sayfa açılışında `manifest.json` dosyasını önbelleği kullanmadan okur. Modülün sürümlü adresini ve SHA-384 bütünlük özetini bu dosyadan alır. Paketleme sırasında Vue stilleri modüle gömülür. Excel çalışanı yalnızca rapor istendiğinde yüklenir. `client/numarator.js` ayrı entegrasyon istemcisidir.
 
 Uygulama varsayılan olarak `dialog.showModal()` ile tam ekranda açılır. Yöneticiler **Ayarlar → Yönetici ayarları** bölümünde **Pencere** seçeneğiyle SharePoint menülerine erişebilir. Bu modda `dialog.show()` aynı uygulamayı web bölümünde tutar. Seçim tarayıcıda site ve yönetici hesabına göre saklanır. Shadow DOM, sayfanın stilleriyle uygulamanın stillerini ayırır. Vue pencere ve menüleri aynı katmana taşır. Naive UI olaylarını bu katmanda dinlemek için `evtd` uyarlaması kullanılır. Esc iç pencereleri kapatabilir, ana ekranı kapatmaz. Bu görünüm erişim yetkilerini değiştirmez.
 

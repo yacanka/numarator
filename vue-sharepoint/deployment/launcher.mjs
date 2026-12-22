@@ -1,5 +1,5 @@
 // Serialized into ScriptEditor.html. Keep this function self-contained.
-export function launchNumarator(prefix, styles, main) {
+export function launchNumarator(prefix) {
   'use strict'
   const host = document.getElementById('numarator-host')
   if (!host || host.shadowRoot) return
@@ -62,6 +62,26 @@ export function launchNumarator(prefix, styles, main) {
 
   root.dataset.webUrl = web
   const base = web + '/' + prefix + '/'
+  // Validate the entire manifest before adding any elements. An invalid SRI
+  // string could otherwise leave a resource without a usable digest.
+  function validAsset(asset, extension) {
+    if (typeof asset?.path !== 'string' || typeof asset.integrity !== 'string') return false
+    const path = asset.path.replace(/\?v=[a-f0-9]{16}$/, '')
+    return /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(path) && path.endsWith(extension) &&
+      /^sha384-[A-Za-z0-9+/]{64}$/.test(asset.integrity)
+  }
+  async function readManifest() {
+    const response = await fetch(base + 'manifest.json', {
+      cache: 'no-store', mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok) throw new Error()
+    const { version, styles, main } = await response.json()
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version) ||
+        !Array.isArray(styles) || !styles.every(style => validAsset(style, '.css')) ||
+        !validAsset(main, '.js')) throw new Error()
+    return { styles, main }
+  }
+
   function load(asset, isStyle) {
     return new Promise((resolve, reject) => {
       const element = document.createElement(isStyle ? 'link' : 'script')
@@ -79,7 +99,10 @@ export function launchNumarator(prefix, styles, main) {
       }
     })
   }
-  Promise.all(styles.map(style => load(style, true)))
-    .then(() => load(main, false))
+  readManifest()
+    .then(async ({ styles, main }) => {
+      await Promise.all(styles.map(style => load(style, true)))
+      await load(main, false)
+    })
     .catch(() => fail('Numaratör yüklenemedi. Sayfayı yenileyin. Sorun sürerse yöneticinize başvurun.'))
 }

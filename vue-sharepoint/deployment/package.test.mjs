@@ -46,7 +46,10 @@ test('upgrading changes the archive name but preserves the site path', () => {
   assert.doesNotMatch(strFromU8(entries['ScriptEditor.html']), /Numarator\/2\.0\.0\//)
 })
 
-test('the production module embeds scoped styles and pins the combined bytes in both snippets', () => {
+const manifestPath = prefix + 'manifest.json'
+const readManifest = files => JSON.parse(strFromU8(files[manifestPath]))
+
+test('the production module embeds scoped styles and pins the combined bytes in the manifest', async () => {
   const dist = { ...fixture.dist,
     'index.html': strToU8(strFromU8(fixture.dist['index.html']).replace('assets/app-123.js','numarator.js')),
     'numarator.js': strToU8('export const ready = true'),
@@ -58,10 +61,26 @@ test('the production module embeds scoped styles and pins the combined bytes in 
   assert.deepEqual(files['Script-Editor.txt'],files['ScriptEditor.html'])
   assert.ok(strFromU8(module).includes(strFromU8(dist['assets/style-456.css'])))
   assert.ok(strFromU8(module).endsWith(strFromU8(dist['numarator.js'])))
-  assert.ok(snippet.includes('numarator.js?v=' + hash(module).slice(0,16)))
-  assert.ok(snippet.includes('sha384-' + createHash('sha384').update(module).digest('base64')))
+  const path = 'numarator.js?v=' + hash(module).slice(0,16)
+  const integrity = 'sha384-' + createHash('sha384').update(module).digest('base64')
+  assert.deepEqual(readManifest(files), { version: fixture.version, styles: [], main: { path, integrity } })
+  assert.ok(!snippet.includes(path) && !snippet.includes(integrity))
   assert.doesNotMatch(snippet,/style-456|awc=off|SharePoint’e dön/)
   assert.deepEqual(archive.bytes, buildArchive({ ...fixture, dist }).bytes)
+
+  const updated = { ...dist, 'assets/style-456.css': strToU8('body { color: blue }') }
+  const next = unzipSync(buildArchive({ ...fixture, version: '2.0.0', dist: updated }).bytes)
+  assert.deepEqual(next['Script-Editor.txt'], files['Script-Editor.txt'])
+  assert.equal(strFromU8(next['ScriptEditor.html']), fragment)
+  const web = 'https://site.test'
+  const first = await launch(web, { manifest: readManifest(files) })
+  const second = await launch(web, { manifest: readManifest(next) })
+  assert.deepEqual(first.calls.map(c => c.src), [web + '/' + prefix + path])
+  assert.equal(first.calls[0].integrity, integrity)
+  assert.notEqual(second.calls[0].src, first.calls[0].src)
+  assert.notEqual(second.calls[0].integrity, integrity)
+  assert.equal(second.calls[0].src, web + '/' + prefix + readManifest(next).main.path)
+  assert.equal(second.calls[0].integrity, readManifest(next).main.integrity)
 })
 
 test('fail closed for incomplete or non-local builds', () => {
@@ -77,11 +96,19 @@ test('fail closed for incomplete or non-local builds', () => {
   assert.throws(() => buildArchive({ ...fixture, version: '1.0/../../' }), /sürümü/)
 })
 
-const fragment = strFromU8(unzipSync(buildArchive(fixture).bytes)['ScriptEditor.html'])
+const archiveFiles = unzipSync(buildArchive(fixture).bytes)
+const fragment = strFromU8(archiveFiles['ScriptEditor.html'])
 const script = fragment.match(/<script>([\s\S]+)<\/script>/)[1]
 
-async function launch(web, errorTag, editing = false) {
+async function launch(web, { errorTag, editing, manifest, status = 200 } = {}) {
   const calls = []
+  const requests = []
+  async function fetch(url, options) {
+    requests.push({ url, ...options })
+    if (status === 0) throw new Error('offline')
+    const body = typeof manifest === 'string' ? manifest : JSON.stringify(manifest)
+    return new Response(body ?? archiveFiles[manifestPath], { status })
+  }
   const nodes = []
   const container = {
     appendChild(element) {
@@ -107,26 +134,33 @@ async function launch(web, errorTag, editing = false) {
     head: container,
   }
   const window = { location: new URL('https://site.test/page.aspx'), _spPageContextInfo: web && { webAbsoluteUrl: web } }
-  runInNewContext(script, { window, document, URL })
+  runInNewContext(script, { window, document, URL, fetch, AbortSignal })
   await new Promise(resolve => setImmediate(resolve))
-  return { root:nodes.find(node=>node.id==='numarator-app'), calls }
+  return { root:nodes.find(node=>node.id==='numarator-app'), calls, requests }
 }
 
 test('a classic page already in edit mode remains editable', async () => {
-  const { root, calls } = await launch('https://site.test', undefined, true)
+  const { root, calls, requests } = await launch('https://site.test', { editing: true })
   assert.equal(root,undefined)
+  assert.deepEqual(requests,[])
   assert.deepEqual(calls,[])
 })
 
-test('subsite loader requests only the stylesheet and module using verified local bytes', async () => {
+test('subsite loader reads one fresh local manifest before loading verified styles and module', async () => {
   assert.match(fragment, /id="numarator-host"/)
-  assert.doesNotMatch(fragment, /\beval\(|\bfetch\(|XMLHttpRequest/)
+  assert.doesNotMatch(fragment, /\beval\(|XMLHttpRequest/)
   for (const web of ['https://site.test', 'https://site.test/sites/alt']) {
-    const { root, calls } = await launch(web + '/')
+    const { root, calls, requests } = await launch(web + '/')
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].url, web + '/' + manifestPath)
+    assert.equal(requests[0].cache, 'no-store')
+    assert.equal(requests[0].mode, 'same-origin')
+    assert.equal(requests[0].redirect, 'error')
     assert.equal(root.dataset.webUrl, web)
     assert.deepEqual(calls.map(c => c.tag), ['link', 'script'])
     assert.equal(calls[0].href, web + '/' + prefix + 'assets/style-456.css')
     assert.equal(calls[0].rel, 'stylesheet')
+    assert.equal(calls[0].integrity, 'sha384-' + createHash('sha384').update(fixture.dist['assets/style-456.css']).digest('base64'))
     assert.equal(calls[1].src, web + '/' + prefix + 'assets/app-123.js')
     assert.equal(calls[1].type, 'module')
     const hash = createHash('sha384').update(fixture.dist['assets/app-123.js']).digest('base64')
@@ -137,7 +171,8 @@ test('subsite loader requests only the stylesheet and module using verified loca
 test('missing context, cross-origin, HTTP, credentials and query strings stop before loading assets', async () => {
   for (const web of [undefined, '', '/sites/local', 'https://other.test', 'https://site.test:1234',
     'http://site.test', 'https://user@site.test', 'https://site.test?q=1', 'https://site.test#fragment']) {
-    const { root, calls } = await launch(web)
+    const { root, calls, requests } = await launch(web)
+    assert.equal(requests.length, 0)
     assert.equal(calls.length, 0)
     assert.equal(root.role, 'alert')
     assert.match(root.textContent, /Uygulama adresi/)
@@ -146,8 +181,30 @@ test('missing context, cross-origin, HTTP, credentials and query strings stop be
 
 test('a failed stylesheet or module shows a visible error and stops loading', async () => {
   for (const tag of ['link', 'script']) {
-    const { root, calls } = await launch('https://site.test', tag)
+    const { root, calls } = await launch('https://site.test', { errorTag: tag })
     assert.equal(calls.at(-1).tag, tag)
+    assert.equal(root.role, 'alert')
+    assert.match(root.textContent, /yüklenemedi/)
+  }
+})
+
+test('missing, malformed or unsafe manifest stops before any CSS or JS request', async () => {
+  const valid = readManifest(archiveFiles)
+  const invalid = ['<html>Sign in</html>', null, {}, { ...valid, version: '' },
+    { ...valid, styles: null }, { ...valid, main: null },
+    { ...valid, styles: [...valid.styles, valid.main] },
+    { ...valid, styles: [{ ...valid.styles[0], integrity: '' }] }]
+  for (const path of ['https://other.test/a.js', '//site.test/a.js', '/app.js', '../a.js', 'assets/../a.js',
+    'assets/%2e%2e/a.js', 'assets\\a.js', 'a.js#x', 'a.js?v=bad', 'a.css', ['a.js']]) {
+    invalid.push({ ...valid, main: { ...valid.main, path } })
+  }
+  for (const integrity of ['', null, 'sha384-bad', valid.main.integrity + ' sha256-other']) {
+    invalid.push({ ...valid, main: { ...valid.main, integrity } })
+  }
+  for (const options of [{ status: 0 }, { status: 404 }, ...invalid.map(manifest => ({ manifest }))]) {
+    const { root, calls, requests } = await launch('https://site.test', options)
+    assert.equal(requests.length, 1)
+    assert.deepEqual(calls, [])
     assert.equal(root.role, 'alert')
     assert.match(root.textContent, /yüklenemedi/)
   }

@@ -1,4 +1,4 @@
-# Numaratör 2.2.0 · SharePoint Server 2019
+# Numaratör 2.2.1 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -6,11 +6,11 @@ Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Ed
 
 ## Dağıtımdan önce
 
-- Hedef sitede önceki kurulumdan kalan **Numaratör** bağlantı listesi bulunmamalı. Başka bir kuruluma ait aynı adlı liste varsa işlem yazma yapmadan durur. Bu durumda temiz bir hedef site seçin.
-- Uygulama, Betik Düzenleyicisi kodu ve entegrasyon istemcisi aynı ZIP'ten alınmalıdır. Eski istemciler eski listeleri hedefler.
+- Sıfırdan kurulumda hedef sitede önceki kurulumdan kalan **Numaratör** bağlantı listesi bulunmamalı. Başka bir kuruluma ait aynı adlı liste varsa işlem yazma yapmadan durur. Bu durumda temiz bir hedef site seçin. Mevcut canlı kurulum için [güncelleme adımlarını](#mevcut-kurulumu-güncelleme) izleyin.
+- Uygulama, `manifest.json` ve entegrasyon istemcisini aynı ZIP'ten alın. Eski test istemcileri eski listeleri hedefler.
 
 - Hedef sitede HTTPS, klasik sayfa, Betik Düzenleyicisi ve `SiteAssets` kitaplığının kullanılabildiğini doğrulayın. Güncel bir Edge veya Chrome sürümüyle çalışın. Sayfanın JavaScript modüllerini, CSS dosyalarını ve aynı kaynaktaki Web Worker dosyalarını yükleyebildiğini kontrol edin.
-- Sayfa ve uygulama dosyaları için kullanıcılara okuma izni verin. Bu dosyaları değiştirebilen kişiler kullanıcıların oturumuyla kod çalıştırabileceği için yazma erişimini dağıtım sorumlularıyla sınırlayın.
+- Sayfa ve uygulama dosyaları için kullanıcılara okuma izni verin. Sayfaya ve `manifest.json` dahil tüm uygulama dosyalarına yazma erişimini dağıtım sorumlularıyla sınırlayın. Tarayıcı beklenen SHA-384 özetini manifestten alır. Hem manifesti hem de modülü değiştirebilen biri kullanıcı oturumunda kod çalıştırabilir.
 - Önce bir deneme sitesinde kurun. Mevcut bir dağıtımı değiştiriyorsanız sayfanın önceki sürümünü, çalışan betik parçasını ve mevcut uygulama dosyalarının yedeğini saklayın. Liste verileri, dosya ekleri ve izinler için geri yüklenebilir yedek bulunduğunu doğrulayın.
 - Kurulumu yapacak hesap sayfayı düzenleyebilmeli, dosyaları yükleyebilmeli, liste oluşturabilmeli ve izinleri yönetebilmelidir. Kurum ilkesi betik çalıştırmayı engelliyorsa site yöneticisinden onaylı dağıtım yolunu öğrenin.
 
@@ -21,12 +21,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v2.2.0.zip'
+$zip = 'Numarator_SP2019_v2.2.1.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.2.0'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.2.1'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -34,10 +34,20 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 ## Klasik sayfaya ekleme
 
 1. Arşivdeki `SiteAssets/Numarator/` klasörünü alt klasörleriyle birlikte hedef sitenin `SiteAssets` kitaplığına yükleyin. Örneğin hedef sitenin yolu `/sites/arsiv` ise uygulama dosyası `/sites/arsiv/SiteAssets/Numarator/numarator.js` olmalıdır. Sürüm klasörü eklemeyin.
-2. Kitaplıkta teslim veya onay süreci varsa tamamlayın. Okuma yetkili bir hesapla `numarator.js` ve Excel raporları için `assets/` altındaki Worker dosyasına erişimi doğrulayın. `client/numarator.js` diğer uygulamalara yönelik ayrı istemcidir.
+2. Kitaplıkta teslim veya onay süreci varsa tamamlayın. Okuma yetkili bir hesapla `manifest.json`, `numarator.js` ve Excel raporları için `assets/` altındaki Worker dosyasına erişimi doğrulayın. `client/numarator.js` diğer uygulamalara yönelik ayrı istemcidir.
 3. Aynı sitede Numaratör için bir klasik sayfa açın veya oluşturun. Sayfayı düzenleyin, **Betik Düzenleyicisi** web bölümünü bir kez ekleyin ve **Kod parçasını düzenle** seçeneğini açın.
 4. ZIP kökündeki `Script-Editor.txt` dosyasını UTF-8 metin olarak açın. İçeriğinin tamamını yapıştırıp kaydedin. `ScriptEditor.html` aynı kodu içerir. Sayfaya yalnızca birini ekleyin. Sayfanın teslim veya yayımlama işlemlerini tamamlayın. Kullanıcıları bu sayfaya yönlendirin. `index.html` dosyasını doğrudan açmak SharePoint sayfa bağlamını sağlamaz.
 5. Sayfayı yenileyin. Yükleyici adresi `window._spPageContextInfo.webAbsoluteUrl` değerinden alır ve sayfayla aynı protokol, sunucu adı ve bağlantı noktasını gerektirir. Hedef adres HTTPS olmalıdır. Sayfanın URL'sine `#/system` ekleyerek **Sistem durumu** ekranını açın.
+
+## Mevcut kurulumu güncelleme
+
+**2.2.0 ve önceki sürümlerden geçerken** mevcut Betik Düzenleyicisi kodunu yeni ZIP'teki `Script-Editor.txt` içeriğiyle bir kez değiştirip sayfayı yayımlayın. İkinci bir web bölümü eklemeyin. Bu işlemi yeni dosyaları yükledikten sonra yapın.
+
+**Sonraki güncellemelerde** aynı yükleyiciyi koruyun. Dosya adları veya bütünlük özetleri değiştiğinde sayfayı yeniden düzenlemeniz gerekmez.
+
+1. ZIP'i doğrulayın. Çalışan sürümü yedekleyin, bekleyen işlemlerin bitmesini bekleyin ve güncelleme sırasında erişimi sınırlayın.
+2. ZIP'teki `SiteAssets/Numarator/` içeriğini alt klasörleriyle aynı konuma yükleyin. Önce alt klasörleri ve uygulama dosyalarını, **en son `manifest.json` dosyasını** yayımlayın. Modül ve manifest farklı paketlerden geldiği sürece yeni açılışlarda bütünlük denetimi başarısız olabilir.
+3. İlk geçişte yukarıdaki kod değişikliğini yapın. Sayfayı yenileyip uygulama sürümünü ve **Sistem durumu** ekranını kontrol edin. Açık sekmeler yenilendiğinde yeni sürümü alır.
 
 ## Görünüm ve yönetici erişimi
 
@@ -109,7 +119,7 @@ Yerel REST testinde oturum ve liste bilgileri hazırken, daha önce kullanılmı
 | Belirti | Kontrol |
 | --- | --- |
 | Site bilgisi veya HTTPS hatası | Hedef siteye ait klasik sayfayı doğrudan HTTPS ile açın. Sayfa bağlamındaki web adresini kontrol edin. |
-| Uygulama yüklenemedi | Tarayıcı ağ panelinde `numarator.js` isteğinin doğru siteye gittiğini, dosya yerine oturum açma HTML'i dönmediğini, MIME türünü ve okuma izinlerini kontrol edin. Gömülü stilleri de içeren modülün bütünlük özeti betik parçasıyla eşleşmelidir. |
+| Uygulama yüklenemedi | Ağ panelinde önce `manifest.json` isteğinin yönlendirme olmadan JSON döndürdüğünü, ardından `numarator.js?v=…` isteğinin doğru siteye gittiğini kontrol edin. MIME türlerini ve okuma izinlerini doğrulayın. Modülün SHA-384 özeti manifestteki `main.integrity` ile eşleşmelidir. |
 | Excel indirilemiyor | `assets/` altındaki Web Worker dosyasının erişimini ve sayfa ilkesinin bu dosyayı yüklemeye izin verdiğini doğrulayın. |
 | İşleminiz bekliyor | Önceki işlem sürerken veya yarıda kaldığında uyarı görünür. İsteği yeniden göndermeyin. Kilit açılınca uygulama otomatik devam eder. Bekleme uzarsa yöneticinize bildirin. Beş dakikalık bekleme süresi dolduğunda kilit korunur. Yeniden denemeden önce işlem sonucunu kontrol edin. |
 | Yazma yanıtı alınamadı | Yeni bir numara istemeden önce yöneticinizden **Sistem durumu → İşlem kurtarma** bölümünü incelemesini isteyin. Başka sekmede süren işlem olmadığını doğrulayın. Site sahibi veya doğrulanmış Numaratör yöneticisi **KURTAR** ile kaydedilmemiş planı iptal edebilir ya da hazırlanmış işlemi tamamlayabilir. |
@@ -121,5 +131,5 @@ Test sürümünün dosyaları canlı listelere bağlanmaz. Aşağıdaki adımlar
 
 1. Yeni yazma işlemlerini durdurun ve açık sekmeleri kapatmadan önce bekleyen işlemleri denetleyin. Etkin işlemler tamamlanana kadar sürüm değiştirmeyin.
 2. Önceki uygulama sürümünün mevcut liste şeması ve verilerle uyumlu olduğunu doğrulayın. Uyumluluk bilinmiyorsa erişimi sınırlı tutup bir yedek üzerinde sınayın.
-3. Klasik sayfanın önceki sürümünü geri yükleyin veya önceki ZIP'in `ScriptEditor.html` içeriğini web bölümüne yeniden yapıştırın. Önceki paketin dosyalarını o paketin betiğinde belirtilen konuma geri yükleyin. Sayfayı yayımlayıp yeni bir oturumda **Sistem durumu** denetimini tekrarlayın.
+3. Önceki paketin `SiteAssets/Numarator/` içeriğini geri yükleyin. Paket manifest kullanıyorsa `manifest.json` dosyasını en son yayımlayın ve sayfa kodunu koruyun. Manifestsiz bir sürüme dönüyorsanız o sürümün sayfasını geri yükleyin veya o ZIP'in `Script-Editor.txt` içeriğini web bölümüne yapıştırıp sayfayı yayımlayın. Yeni bir oturumda **Sistem durumu** denetimini tekrarlayın.
 4. İlk kurulumdan vazgeçiyorsanız uygulamayı içermeyen sayfa sürümünü geri yükleyin veya yeni sayfaya erişimi kapatın. Listeleri, ekleri, grupları ve izinleri envantere kaydedin. Bu adımlar veri ve sayaçları geri almaz. Veri kurtarma gerekirse belge kayıtlarını, ekleri ve sıra sayaçlarını birlikte değerlendirerek yetkili yedekleme sorumlusuyla ilerleyin.

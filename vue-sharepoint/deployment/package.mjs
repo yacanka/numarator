@@ -34,11 +34,10 @@ function entryAssets(dist) {
   }
 }
 
-function fragment(prefix, { styles, main }) {
-  const args = [prefix, styles, main].map(value => JSON.stringify(value)).join(', ')
+function fragment(prefix) {
   return `<div id="numarator-host"></div>
 <script>
-;(${launchNumarator.toString()})(${args})
+;(${launchNumarator.toString()})(${JSON.stringify(prefix)})
 </script>
 `
 }
@@ -72,7 +71,9 @@ export function buildArchive({ version, dist, readme, guide, examples = {} }) {
   if (!readme?.length || !guide?.length) throw new Error('Kurulum belgeleri eksik.')
   const prefix = 'SiteAssets/Numarator'
   const distribution = { ...dist }
-  const snippet = strToU8(fragment(prefix, prepareEntry(distribution)))
+  const manifest = { version, ...prepareEntry(distribution) }
+  distribution['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2) + '\n')
+  const snippet = strToU8(fragment(prefix))
   const files = {
     'ScriptEditor.html': snippet,
     'Script-Editor.txt': snippet,

@@ -216,7 +216,8 @@ try {
         errors.push('Unexpected URL '+url)
         return route.abort()
       }
-      return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:Buffer.from(files[path])})
+      const contentType = path.endsWith('.json') ? 'application/json' : path.endsWith('.css') ? 'text/css' : 'text/javascript'
+      return route.fulfill({contentType,body:Buffer.from(files[path])})
     })
     await page.goto(classic+'?x=1&awc=off#/system')
     await shown('Erişim yetkiniz bulunmuyor.')
@@ -227,7 +228,7 @@ try {
     await checkShell()
     assert.ok((await button('Tekrar dene').boundingBox()).width<250)
     assert.equal(await page.getByText('Toplam Belge',{exact:true}).count(),0)
-    assert.deepEqual(assets,['SiteAssets/Numarator/numarator.js'])
+    assert.deepEqual(assets,['SiteAssets/Numarator/manifest.json','SiteAssets/Numarator/numarator.js'])
     assert.deepEqual(files['Script-Editor.txt'],files['ScriptEditor.html'])
     assert.ok(remote.length>0)
     assert.ok(remote.every(method=>method==='GET'))
