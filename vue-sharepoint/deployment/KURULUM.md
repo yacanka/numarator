@@ -1,4 +1,4 @@
-# Numaratör 2.3.0 · SharePoint Server 2019
+# Numaratör 2.4.0 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -21,12 +21,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v2.3.0.zip'
+$zip = 'Numarator_SP2019_v2.4.0.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.3.0'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.4.0'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -73,19 +73,21 @@ Kurulum, `NUM_Readers`, `NUM_Operators`, `NUM_Designers`, `NUM_Uploaders`, `NUM_
 
 `NUM_Profiles` listesine erişimi olan kullanıcılar profillerdeki ad, soyad ve e-posta bilgilerini okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. `NUM_SavedLists`, `NUM_SegmentFavorites` ve `NUM_Favorites` listelerinde normal kullanıcıların erişimi kendi öğeleriyle sınırlıdır.
 
-**Site İçeriği → Numaratör** altında 19 Türkçe bağlantı yer alır. Bağlantı listesinde site sahiplerinin tam denetim, `NUM_Admins` grubunun okuma izni vardır. Yetkili bir site sahibi veya site koleksiyonu yöneticisiyle kurulum yapın. Kurulum yarıda kalırsa aynı hesapla **Yeniden denetle** seçeneğini kullanın. Yalnızca eksikler varsa **KUR** ile devam edin.
+**Geri bildirim gizliliği.** `NUM_Feedback` ve `NUM_FeedbackReads` için normal kullanıcılar `NUM_Submit` ile kayıt ekleyebilir ve yalnızca kendi kayıtlarını okuyabilir. Yönetim site sahipleriyle sınırlıdır. Bu listelere ek izin veya sürüm geçmişi tanımlamayın. Kurulumdan sonra iki ayrı kullanıcı ve site sahibiyle erişimi sınayın.
+
+**Site İçeriği → Numaratör** altında 21 Türkçe bağlantı yer alır. Bağlantı listesinde site sahiplerinin tam denetim, `NUM_Admins` grubunun okuma izni vardır. Yetkili bir site sahibi veya site koleksiyonu yöneticisiyle kurulum yapın. Kurulum yarıda kalırsa aynı hesapla **Yeniden denetle** seçeneğini kullanın. Yalnızca eksikler varsa **KUR** ile devam edin.
 
 ## İlk kurulum ve kabul
 
 1. Site yöneticisi hesabıyla **Yeniden denetle** seçeneğini kullanın. Denetim sonuçlarını inceleyin. İlk kurulumda eksik `NUM_` listeleri, grupları ve izin düzeyi görülebilir. İşaretleri veya izinleri uyuşmayan mevcut nesneler varsa çakışmayı yöneticiyle inceleyin.
-2. Kurulum için **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. Bu işlem eksik liste, alan, dizin, grup, izin düzeyi ve başlangıç kayıtlarını oluşturur. Site İçeriği’nde **Numaratör** bağlantı listesini doğrular ve 19 teknik listeyi gizler. Yeni listelerin izin devralması kesilir. Teknik listelerde kurulum hesabı ve site sahipleri tam denetimi korur. Bağlantı listesinde kurulum hesabının geçici izni kaldırılır. `NUM_AddEdit` ekleme ve düzenleme izni verir, silme izni vermez.
+2. Kurulum için **KUR** yazıp **Kurulumu başlat** seçeneğini kullanın. Bu işlem eksik liste, alan, dizin, grup, izin düzeyi ve başlangıç kayıtlarını oluşturur. Site İçeriği’nde **Numaratör** bağlantı listesini doğrular ve 21 teknik listeyi gizler. Yeni listelerin izin devralması kesilir. Teknik listelerde kurulum hesabı ve site sahipleri tam denetimi korur. Bağlantı listesinde kurulum hesabının geçici izni kaldırılır. `NUM_AddEdit` ekleme ve düzenleme izni verir, silme izni vermez.
 3. **Hazır** durumunu doğrulayın. Kurulum kesildiyse aynı hesapla yeniden denetleyin. Gerekirse **Başlangıç kayıtlarını tamamla** seçeneğini kullanın. Beklenmeyen yetkileri veya dolu listelerin yapısını otomatik olarak değiştirmeye çalışmayın.
 4. Kabul sınaması için **TEST** yazıp **Sınamayı başlat** seçeneğini kullanın. Bu işlem `NUM_Settings` ve `NUM_Attachments` listelerine kalıcı deneme kayıtları ve küçük bir metin dosyası ekler. Belge numarası üretmeden ETag çakışmasını, anahtar benzersizliğini ve yüklenen dosyanın içeriğini sınar. JSON raporunu indirip sürüm kaydına ekleyin.
 5. **Uygulamaya dön** seçeneğini kullanın. **Kullanıcılar** ekranında deneme hesaplarına gerekli rolleri atayın. İzleyici ve operatör hesaplarıyla ayrı oturumlarda sayfaya erişimi, belge işlemlerini ve ek izinlerini sınayın. Deneme sitesinde iki eşzamanlı oturumla numara üretimini, ardından Excel indirmeyi kontrol edin.
 
 ## Numaratör listelerinin görevleri
 
-**Site İçeriği → Numaratör** yöneticiler için bağlantı listesidir. Aşağıdaki 19 teknik listenin her birine `NUM_` öneki eklenir. Örneğin belgeler `NUM_Documents` listesinde tutulur.
+**Site İçeriği → Numaratör** yöneticiler için bağlantı listesidir. Aşağıdaki 21 teknik listenin her birine `NUM_` öneki eklenir. Örneğin belgeler `NUM_Documents` listesinde tutulur.
 
 | Liste | Görevi |
 | --- | --- |
@@ -104,6 +106,8 @@ Kurulum, `NUM_Readers`, `NUM_Operators`, `NUM_Designers`, `NUM_Uploaders`, `NUM_
 | Profiles | Kullanıcıların ad, soyad ve e-posta bilgilerini saklar. |
 | DocumentStatuses | Sistem ve kullanıcı tanımlı belge durumlarının adını, rengini ve sırasını tutar. |
 | SavedLists | Format alanlarında yeniden kullanılabilen kişisel seçim listelerini saklar. |
+| Feedback | Gönderene özel mesajları ve site sahibi yanıtlarını tutar. |
+| FeedbackReads | Gösterilen yanıtların kimliklerini kullanıcı bazında saklar. |
 | SegmentFavorites | Format tasarımcısının yıldızladığı segmentleri ekleme sırasıyla saklar. |
 | Favorites | Her kullanıcının yıldızladığı formatların kimliklerini sıralı olarak saklar. |
 | Announcements | Adminlerin duyuru metinlerini, yayın tarihlerini, hedef kitleyi ve gösterim sıklığını saklar. |

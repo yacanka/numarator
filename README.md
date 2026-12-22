@@ -62,3 +62,9 @@ Segment paletindeki yıldız, türü hesabınıza kaydeder. Favoriler seçtiğin
 Yeni dinamik alanlarda en kısa ve en uzun değeri belirleyin. Birden çok karakter türü seçerseniz her birinin karakterlerini kullanabilirsiniz. Küçük harf kullanılamaz. Dinamik alanda ve rastgele segmentte isteğe bağlı desen sabit metin, karakter sınıfı ve sınırlı tekrar kabul eder. Örneğin `[A-Z]{2}[0-9]{4}` altı karakterle `AB1234` gibi bir sonuç verir. Desen ve uzunluk birbiriyle uyumlu olmalıdır. Eski tanımlar yeni kurallara geçirilene kadar eski davranışlarını korur.
 
 Güncellemede Django veritabanı geçişlerini çalıştırın. SharePoint'te site sahibi olarak **KUR** ile eksik listeleri ve izinleri tamamlayın.
+
+## Geri bildirim
+
+**Ayarlar** altındaki **Geri Bildirim** ekranında istek, şikâyet, hata veya öneri gönderebilir, kendi mesajlarınızı ve yanıtları görebilirsiniz. Bir sonraki girişte yeni yanıtlar duyurulardan sonra beşer saniye gösterilir. Bildirimi erken kapatabilirsiniz.
+
+Django'da süper kullanıcılar, SharePoint'te site sahipleri gelen kutusunu yönetir. Diğer uygulama yöneticilerine sekme gösterilmez. Hazır yanıt göndermek mesajı okundu olarak işaretler. Silme onaylandığında içerik ve yanıtlar iki taraftan kaldırılır, bekleyen bildirimler iptal edilir.
