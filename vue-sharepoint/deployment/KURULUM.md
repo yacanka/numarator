@@ -1,4 +1,4 @@
-# Numaratör 2.2.1 · SharePoint Server 2019
+# Numaratör 2.2.2 · SharePoint Server 2019
 
 Bu paket klasik bir SharePoint sayfasındaki **Betik Düzenleyicisi** (Script Editor) web bölümünde çalışır. Uygulama, açık SharePoint oturumunu ve sayfanın ait olduğu web sitesini kullanır. Liste kurulumu ve kabul sınaması ayrı onay ister.
 
@@ -21,12 +21,12 @@ Derleme makinesinde `vue-sharepoint` klasöründe `npm ci` ve `npm run build` ko
 PowerShell'de ZIP ile birlikte verilen `.sha256` dosyasını güvenilir dağıtım kaydındaki özetle karşılaştırın. Aşağıdaki komutları iki dosyanın bulunduğu klasörde çalıştırın.
 
 ```powershell
-$zip = 'Numarator_SP2019_v2.2.1.zip'
+$zip = 'Numarator_SP2019_v2.2.2.zip'
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256") -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
   throw 'Paket özeti uyuşmuyor.'
 }
-Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.2.1'
+Expand-Archive -LiteralPath $zip -DestinationPath '.\Numarator-2.2.2'
 ```
 
 ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adlarının ve içeriklerin korunduğunu açılan klasörde doğrulayabilirsiniz. Özet dosyası kendisini kapsamaz.
@@ -42,6 +42,8 @@ ZIP içindeki `SHA256SUMS.txt` her dosyanın SHA-256 özetini içerir. Dosya adl
 ## Mevcut kurulumu güncelleme
 
 **2.2.0 ve önceki sürümlerden geçerken** mevcut Betik Düzenleyicisi kodunu yeni ZIP'teki `Script-Editor.txt` içeriğiyle bir kez değiştirip sayfayı yayımlayın. İkinci bir web bölümü eklemeyin. Bu işlemi yeni dosyaları yükledikten sonra yapın.
+
+**2.2.1 yükleyicisiyle HTML yanıtı alıyorsanız** mevcut Betik Düzenleyicisi kodunu yeni `Script-Editor.txt` ile bir kez değiştirip sayfayı yayımlayın. Bu düzeltme mevcut 2.2.1 uygulama dosyalarıyla da çalışır. Doğrudan bağlantı HTML döndürürse yükleyici aynı dosyanın içeriğini SharePoint REST üzerinden bir kez ister.
 
 **Sonraki güncellemelerde** aynı yükleyiciyi koruyun. Dosya adları veya bütünlük özetleri değiştiğinde sayfayı yeniden düzenlemeniz gerekmez.
 
@@ -119,7 +121,8 @@ Yerel REST testinde oturum ve liste bilgileri hazırken, daha önce kullanılmı
 | Belirti | Kontrol |
 | --- | --- |
 | Site bilgisi veya HTTPS hatası | Hedef siteye ait klasik sayfayı doğrudan HTTPS ile açın. Sayfa bağlamındaki web adresini kontrol edin. |
-| Uygulama yüklenemedi | Ağ panelinde önce `manifest.json` isteğinin yönlendirme olmadan JSON döndürdüğünü, ardından `numarator.js?v=…` isteğinin doğru siteye gittiğini kontrol edin. MIME türlerini ve okuma izinlerini doğrulayın. Modülün SHA-384 özeti manifestteki `main.integrity` ile eşleşmelidir. |
+| manifest.json yerine HTML geldi | Ağ panelinde `GetFileByServerRelativeUrl(…)/$value` yanıtını kontrol edin. İki istek de HTML döndürüyorsa oturumu, dosyanın yayımlandığını ve okuma izinlerini doğrulayın. Dosyanın kendisi geçerli JSON içermelidir. |
+| Uygulama dosyaları yüklenemedi | Ağ panelinde `numarator.js?v=…` isteğinin doğru siteye gittiğini kontrol edin. MIME türlerini ve okuma izinlerini doğrulayın. Modülün SHA-384 özeti manifestteki `main.integrity` ile eşleşmelidir. |
 | Excel indirilemiyor | `assets/` altındaki Web Worker dosyasının erişimini ve sayfa ilkesinin bu dosyayı yüklemeye izin verdiğini doğrulayın. |
 | İşleminiz bekliyor | Önceki işlem sürerken veya yarıda kaldığında uyarı görünür. İsteği yeniden göndermeyin. Kilit açılınca uygulama otomatik devam eder. Bekleme uzarsa yöneticinize bildirin. Beş dakikalık bekleme süresi dolduğunda kilit korunur. Yeniden denemeden önce işlem sonucunu kontrol edin. |
 | Yazma yanıtı alınamadı | Yeni bir numara istemeden önce yöneticinizden **Sistem durumu → İşlem kurtarma** bölümünü incelemesini isteyin. Başka sekmede süren işlem olmadığını doğrulayın. Site sahibi veya doğrulanmış Numaratör yöneticisi **KURTAR** ile kaydedilmemiş planı iptal edebilir ya da hazırlanmış işlemi tamamlayabilir. |

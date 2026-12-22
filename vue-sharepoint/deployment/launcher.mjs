@@ -70,15 +70,40 @@ export function launchNumarator(prefix) {
     return /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(path) && path.endsWith(extension) &&
       /^sha384-[A-Za-z0-9+/]{64}$/.test(asset.integrity)
   }
-  async function readManifest() {
-    const response = await fetch(base + 'manifest.json', {
-      cache: 'no-store', mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15000),
+  // Only expose our own messages, never server responses or exception details.
+  class LaunchError extends Error {}
+  async function readText(url, signal) {
+    const response = await fetch(url, {
+      cache: 'no-store', mode: 'same-origin', redirect: 'error', signal,
+      headers: { 'X-FORMS_BASED_AUTH_ACCEPTED': 'f' },
     })
-    if (!response.ok) throw new Error()
-    const { version, styles, main } = await response.json()
+    if (!response.ok) throw new LaunchError('manifest.json okunamadı (HTTP ' + response.status + ').')
+    return response.text()
+  }
+
+  async function readManifest() {
+    const signal = AbortSignal.timeout(15000)
+    const url = base + 'manifest.json'
+    let text = await readText(url, signal)
+    // A library can serve an HTML page with status 200. Read the same file's
+    // raw bytes once through SharePoint REST, never a URL from the response.
+    if (/^\s*</.test(text)) {
+      const path = new URL(url).pathname.replace(/%27|'/gi, "''")
+      text = await readText(web + "/_api/web/GetFileByServerRelativeUrl('" + path + "')/$value", signal)
+      if (/^\s*</.test(text)) {
+        throw new LaunchError('manifest.json yerine HTML geldi. SharePoint oturumunu ve dosya erişimini kontrol edin.')
+      }
+    }
+    let manifest
+    try {
+      manifest = JSON.parse(text)
+    } catch {
+      throw new LaunchError('manifest.json geçerli JSON içermiyor.')
+    }
+    const { version, styles, main } = manifest ?? {}
     if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version) ||
         !Array.isArray(styles) || !styles.every(style => validAsset(style, '.css')) ||
-        !validAsset(main, '.js')) throw new Error()
+        !validAsset(main, '.js')) throw new LaunchError('manifest.json içindeki sürüm veya dosya bilgileri geçersiz.')
     return { styles, main }
   }
 
@@ -87,7 +112,7 @@ export function launchNumarator(prefix) {
       const element = document.createElement(isStyle ? 'link' : 'script')
       element.integrity = asset.integrity
       element.onload = resolve
-      element.onerror = reject
+      element.onerror = () => reject(new LaunchError('Uygulama dosyalarını ve paket bütünlüğünü kontrol edin.'))
       if (isStyle) {
         element.rel = 'stylesheet'
         element.href = base + asset.path
@@ -104,5 +129,8 @@ export function launchNumarator(prefix) {
       await Promise.all(styles.map(style => load(style, true)))
       await load(main, false)
     })
-    .catch(() => fail('Numaratör yüklenemedi. Sayfayı yenileyin. Sorun sürerse yöneticinize başvurun.'))
+    .catch(error => {
+      const reason = error instanceof LaunchError ? error.message : 'manifest.json okunamadı. Bağlantınızı kontrol edin.'
+      fail('Numaratör yüklenemedi. ' + reason)
+    })
 }

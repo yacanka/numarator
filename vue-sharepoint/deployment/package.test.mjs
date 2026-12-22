@@ -100,11 +100,14 @@ const archiveFiles = unzipSync(buildArchive(fixture).bytes)
 const fragment = strFromU8(archiveFiles['ScriptEditor.html'])
 const script = fragment.match(/<script>([\s\S]+)<\/script>/)[1]
 
-async function launch(web, { errorTag, editing, manifest, status = 200 } = {}) {
+async function launch(web, { errorTag, editing, manifest, status = 200, htmlFirst = false } = {}) {
   const calls = []
   const requests = []
   async function fetch(url, options) {
     requests.push({ url, ...options })
+    if (htmlFirst && requests.length === 1) {
+      return new Response('  <!DOCTYPE html><html>Preview</html>', { headers: { 'Content-Type': 'text/html' } })
+    }
     if (status === 0) throw new Error('offline')
     const body = typeof manifest === 'string' ? manifest : JSON.stringify(manifest)
     return new Response(body ?? archiveFiles[manifestPath], { status })
@@ -168,6 +171,38 @@ test('subsite loader reads one fresh local manifest before loading verified styl
   }
 })
 
+test('a 200 HTML preview triggers one same-site SharePoint file read with the correct site path', async () => {
+  for (const web of ['https://site.test', 'https://site.test/sites/alt', 'https://site.test/sites/Ar%C5%9Fiv%20O%27Neil']) {
+    const { calls, requests } = await launch(web + '/', { htmlFirst: true })
+    const path = new URL(web + '/' + manifestPath).pathname.replace('%27', "''")
+    assert.deepEqual(requests.map(r => r.url), [
+      web + '/' + manifestPath, web + "/_api/web/GetFileByServerRelativeUrl('" + path + "')/$value",
+    ])
+    assert.equal(requests[1].headers['X-FORMS_BASED_AUTH_ACCEPTED'], 'f')
+    assert.equal(requests[1].mode, 'same-origin')
+    assert.equal(requests[1].cache, 'no-store')
+    assert.equal(requests[1].redirect, 'error')
+    assert.deepEqual(calls.map(c => c.tag), ['link', 'script'])
+    assert.equal(calls[1].integrity, readManifest(archiveFiles).main.integrity)
+  }
+})
+
+test('file read errors or unsafe content stop before loading assets and never expose the response', async () => {
+  const valid = readManifest(archiveFiles)
+  for (const [options, reason] of [
+    [{ manifest: '<html>private</html>' }, /HTML/], [{ status: 403 }, /403/],
+    [{ manifest: '{private' }, /JSON/], [{ status: 0 }, /okunamadı/],
+    [{ manifest: { ...valid, main: { ...valid.main, path: '../private.js' } } }, /geçersiz/],
+  ]) {
+    const { root, calls, requests } = await launch('https://site.test', { htmlFirst: true, ...options })
+    assert.equal(requests.length, 2)
+    assert.deepEqual(calls, [])
+    assert.equal(root.role, 'alert')
+    assert.match(root.textContent, reason)
+    assert.doesNotMatch(root.textContent, /private/)
+  }
+})
+
 test('missing context, cross-origin, HTTP, credentials and query strings stop before loading assets', async () => {
   for (const web of [undefined, '', '/sites/local', 'https://other.test', 'https://site.test:1234',
     'http://site.test', 'https://user@site.test', 'https://site.test?q=1', 'https://site.test#fragment']) {
@@ -190,7 +225,7 @@ test('a failed stylesheet or module shows a visible error and stops loading', as
 
 test('missing, malformed or unsafe manifest stops before any CSS or JS request', async () => {
   const valid = readManifest(archiveFiles)
-  const invalid = ['<html>Sign in</html>', null, {}, { ...valid, version: '' },
+  const invalid = ['{bad json', null, {}, { ...valid, version: '' },
     { ...valid, styles: null }, { ...valid, main: null },
     { ...valid, styles: [...valid.styles, valid.main] },
     { ...valid, styles: [{ ...valid.styles[0], integrity: '' }] }]

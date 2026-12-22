@@ -163,6 +163,9 @@ try {
     const assets = []
     const apiCalls = []
     const classic = site+'/SitePages/Test.aspx'
+    const manifestPath = 'SiteAssets/Numarator/manifest.json'
+    const rawManifest = site + "/_api/web/GetFileByServerRelativeUrl('" + new URL(site).pathname + '/' + manifestPath + "')/$value"
+    let previewManifest = false
     async function checkWindow() {
       const frame = await dialog.boundingBox()
       assert.ok(frame.x >= 200 && frame.y >= 56 && frame.width < page.viewportSize().width)
@@ -199,6 +202,11 @@ try {
           '<div style="margin-left:200px;padding-top:60px;transform:translateZ(0)">' :
           '<div style="transform:translateZ(0);overflow:hidden;height:80px">')+
         strFromU8(files['ScriptEditor.html'])+'</div></form>'})
+      if (previewManifest && url === rawManifest) {
+        assert.equal(route.request().method(), 'GET')
+        assets.push(rawManifest)
+        return route.fulfill({contentType:'application/octet-stream',body:Buffer.from(files[manifestPath])})
+      }
       if (url.startsWith(site+'/_api/')) {
         remote.push(route.request().method())
         apiCalls.push({url,headers:route.request().headers()})
@@ -212,6 +220,9 @@ try {
       }
       const path = url.slice(site.length+1).split('?')[0]
       assets.push(path)
+      if (previewManifest && url === site + '/' + manifestPath) {
+        return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html>Preview</html>'})
+      }
       if (!url.startsWith(site+'/SiteAssets/') || !files[path]) {
         errors.push('Unexpected URL '+url)
         return route.abort()
@@ -234,6 +245,13 @@ try {
     assert.ok(remote.every(method=>method==='GET'))
     assert.ok(apiCalls.some(call=>call.url.startsWith(site+'/_api/web/currentuser?')))
     assert.equal(await page.getByText('Giden Evrak').count(),0)
+    previewManifest = true
+    const beforePreview = assets.length
+    await page.reload()
+    await shown('Erişim yetkiniz bulunmuyor.')
+    assert.deepEqual(assets.slice(beforePreview),[manifestPath,rawManifest,'SiteAssets/Numarator/numarator.js'])
+    previewManifest = false
+    console.log('HTML preview recovered through the SharePoint file API with the packaged module.')
     const sdk = await page.evaluate(async url=>Object.keys(await import(url)),site+'/SiteAssets/Numarator/client/numarator.js')
     assert.deepEqual(sdk,['createNumarator'])
     console.log('Production ZIP loaded on HTTPS subsite. Denied REST requests cause no writes or demo fallback.')
