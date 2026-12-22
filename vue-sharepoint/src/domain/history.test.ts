@@ -25,7 +25,7 @@ async function setup(rest = false) {
     sequence_start: 120, segments_config: [{ type: 'sequence', config: { padding: 3 }, order: 0 }],
   }))!
   const input = (...numbers: string[]) => ({
-    format_id: f.id, rows: numbers.map(number => ({ number, date: '2026-01-03' })),
+    format_id: f.id, rows: numbers.map(number => ({ number })),
   })
   return { s, db, f, input }
 }
@@ -34,13 +34,11 @@ test('historical preview reports every bad row and cancelled conflict without sa
   const { s, db, f, input } = await setup()
   const [existing] = await issue(s, f.id)
   await setStatus(s, [existing], 'cancelled', 'Hata')
-  const draft = input(' 120 ', 'foo', ' foo', ' ', 'bad\tkey', 'x'.repeat(201), 'day', 'past', 'future', 'ok')
-  draft.rows[6].date = '2025-02-29'
-  draft.rows[7].date = '1899-12-31'
-  draft.rows[8].date = '2026-01-04'
+  const draft = input(' 120 ', 'foo', ' foo', ' ', 'bad\tkey', 'x'.repeat(201), 'bad', 'ok')
+  Object.assign(draft.rows[6], { date: '2025-02-28' })
   const before = await gate(db)
   const result = await preview(s, draft)
-  assert.deepEqual(result.errors.map(e => e.row), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert.deepEqual(result.errors.map(e => e.row), [1, 2, 3, 4, 5, 6, 7])
   assert.deepEqual(await gate(db), before)
   assert.deepEqual(await save(s, draft, crypto.randomUUID()), result)
   assert.equal((await validateNumber(s, 'ok')).exists, false)
@@ -52,7 +50,7 @@ test('historical preview reports every bad row and cancelled conflict without sa
   await assert.rejects(preview(s, input(...Array(101).fill('123'))), { status: 400 })
 })
 
-test('historical rows keep original dates and audit details without affecting production statistics or sequence', async () => {
+test('historical rows use the import time and keep audit details without affecting production statistics or sequence', async () => {
   const { s, db, f, input } = await setup(true)
   await issue(s, f.id)
   const before = await statistics(s)
@@ -62,12 +60,11 @@ test('historical rows keep original dates and audit details without affecting pr
   const key = crypto.randomUUID()
   const long = '😀'.repeat(200)
   const draft = input(' 150 ', long)
-  draft.rows[1].date = '1900-01-01'
   assert.deepEqual(await preview(s, draft), { created: 0, errors: [] })
   assert.deepEqual(await save(s, draft, key), { created: 2, errors: [] })
   assert.deepEqual(await save(s, draft, key), { created: 2, errors: [] })
   await assert.rejects(save(s, input('151'), key), { status: 409 })
-  const rows = await history(s, { document_number: long, date_from: '1900-01-01', date_to: '1900-01-01' })
+  const rows = await history(s, { document_number: long, date_from: '2026-01-03', date_to: '2026-01-03' })
   assert.equal(rows.pagination.count, 1)
   const [doc] = rows.data
   assert.equal(doc.is_historical, true)
@@ -77,7 +74,7 @@ test('historical rows keep original dates and audit details without affecting pr
   assert.equal(doc.imported_by, s.user.id)
   assert.equal(doc.imported_by_username, s.user.username)
   assert.equal(doc.imported_at, db.now().toISOString())
-  assert.equal(doc.generated_at.slice(0, 10), '1900-01-01')
+  assert.equal(doc.generated_at, doc.imported_at)
   assert.equal((await detail(s, f.id)).total_generated, 3)
   const after = await statistics(s)
   assert.equal(after.formats.total_documents, before.formats.total_documents + 2)

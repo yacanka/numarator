@@ -220,7 +220,7 @@ durum kodları alabilir. Durum yazma sözleşmesi `used` ve `cancelled` ile sın
 
 Lookup yerel liste öğesini, UUID hedefteki `NumKey` değerini tanımlar. Kurulum tek değerli, indeksli Lookup bağlantılarında [Restrict silme kuralını](https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-wssfo3/a437c710-184d-4b4d-a292-4cec25a2825f) denetler. Bu kural bağlı hedefin fiziksel silinmesini engeller. Kategori alanı isteğe bağlıdır. Roller tekil satırlarda gösterilir. Rol kataloğu ve eski belge kimlikleri uyumluluk için korunur.
 
-Geçmiş belgelerde `NumDate` belgenin tarihidir. Sıra ve üreten hesap sütunları boştur. Aktarımın kaynağı, zamanı ve yöneticisi `NumData` içinde saklanır.
+Geçmiş belgelerde `NumDate` yeni kayıtlar için aktarım zamanını, daha önce tarih girilmiş kayıtlar için belge tarihini tutar. Sıra ve üreten hesap sütunları boştur. Aktarımın kaynağı, zamanı ve yöneticisi `NumData` içinde saklanır.
 
 Belgelerde `NumDocumentNumber`, `NumStatus`, `NumDate`, `NumSequence`, `NumReference`, `NumLogin`, `NumActor` ve SharePoint kişi alanı `GeneratedBy` kullanılabilir. SharePoint görünümüne bu sütunları ekleyebilirsiniz. Rapor ve geçmiş sorguları uygun olduğunda format, durum, kullanıcı, tarih, tam numara ve referans koşullarını sunucuya gönderir. Kısmi numara araması yerel olarak tamamlanır. Yayım sırasında henüz güncellenmemiş sütunlara göre kayıt atlanmaması için daraltma geçici olarak kapatılır.
 

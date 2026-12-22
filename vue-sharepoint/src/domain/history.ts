@@ -1,4 +1,3 @@
-import { dateValues, istanbulNoon } from '../engine/calendar.ts'
 import type { Row, Store } from '../sharepoint/store.ts'
 import type { HistoricalInput, HistoricalResult, HistoricalRow } from '../types/history.ts'
 import type { DocumentFormat, GeneratedDocument } from '../types/index.ts'
@@ -19,8 +18,7 @@ function request(s: Session, input: HistoricalInput): HistoricalInput {
     fail('1–100 belge girin.')
   // Snapshot input before any asynchronous work, including waiting for a concurrent publication.
   return { format_id: input.format_id, rows: Array.from(input.rows, row => ({
-    number: typeof row?.number === 'string' ? row.number : '',
-    date: typeof row?.date === 'string' ? row.date : '',
+    number: typeof row?.number === 'string' && Object.keys(row).length === 1 ? row.number : '',
   })) }
 }
 
@@ -31,11 +29,6 @@ async function format(db: Store, snap: Row, id: string) {
   return { row, value }
 }
 
-function validDay(day: string, today: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= '1900-01-01' && day <= today &&
-    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day
-}
-
 async function occupied(db: Store, digests: string[]) {
   if (db.lookupMany) return db.lookupMany(lists.Documents, 'NumNumber', digests)
   const found = new Set<string>()
@@ -43,25 +36,22 @@ async function occupied(db: Store, digests: string[]) {
   return found
 }
 
-async function validate(db: Store, rows: HistoricalRow[], now: Date) {
-  const { YYYY, MM, DD } = dateValues(now)
-  const today = [YYYY, MM, DD].join('-')
+async function validate(db: Store, rows: HistoricalRow[]) {
   const counts = new Map<string, number>()
   const candidates = await Promise.all(rows.map(async row => {
     const number = row.number.trim()
     const valid = number && [...number].length <= 200 && !/[\p{Cc}\p{Cs}\uFFFE\uFFFF]/u.test(row.number)
     const digest = valid ? await hash(number) : ''
     if (digest) counts.set(digest, (counts.get(digest) ?? 0) + 1)
-    return { number, date: row.date, digest }
+    return { number, digest }
   }))
   const registered = await occupied(db, [...counts.keys()])
   const errors: Errors = []
-  candidates.forEach(({ digest, date }, index) => {
+  candidates.forEach(({ digest }, index) => {
     const messages = []
     if (!digest) messages.push('Numara 1–200 karakter olmalı ve denetim karakteri içermemeli.')
     if ((counts.get(digest) ?? 0) > 1) messages.push('Numara bu listede tekrarlanıyor.')
     if (registered.has(digest)) messages.push('Numara zaten kayıtlı.')
-    if (!validDay(date, today)) messages.push('1900-01-01 ile bugün arasında geçerli bir tarih girin.')
     if (messages.length) errors.push({ row: index + 1, message: messages.join(' ') })
   })
   return { candidates, errors }
@@ -71,7 +61,7 @@ export async function preview(s: Session, input: HistoricalInput): Promise<Histo
   const draft = request(s, input)
   return consistent(s.db, async snap => {
     await format(s.db, snap, draft.format_id)
-    const { errors } = await validate(s.db, draft.rows, s.db.now())
+    const { errors } = await validate(s.db, draft.rows)
     return { errors, created: 0 }
   })
 }
@@ -88,17 +78,18 @@ async function plan(s: Session, draft: HistoricalInput, now: Date): Promise<Plan
   const { db, user } = s
   const snap = await gate(db)
   const { row, value: f } = await format(db, snap, draft.format_id)
-  const { candidates, errors } = await validate(db, draft.rows, now)
+  const { candidates, errors } = await validate(db, draft.rows)
   // A planning failure releases the gate without creating a receipt or consuming a number.
   if (errors.length) throw new InvalidRows(errors)
   const [stats] = await Promise.all([
     counts(db, snap), requireStatus(db, snap, 'active'), relations(db).verify('Formats', row),
   ])
-  const documents = candidates.map(({ number, date, digest }) => {
+  const importedAt = now.toISOString()
+  const documents = candidates.map(({ number, digest }) => {
     const doc: GeneratedDocument = {
       id: '', document_number: number, format: f.id, format_name: f.name, format_code: f.code, status: 'active',
-      generated_at: istanbulNoon(date).toISOString(), generated_by: null, generated_by_username: '', sequence_value: null,
-      is_historical: true, imported_at: now.toISOString(), imported_by: user.id, imported_by_username: user.username,
+      generated_at: importedAt, generated_by: null, generated_by_username: '', sequence_value: null,
+      is_historical: true, imported_at: importedAt, imported_by: user.id, imported_by_username: user.username,
       context_data: {}, metadata: {}, external_reference: '', used_at: null, cancelled_at: null, cancellation_reason: '',
     }
     return change('Documents', crypto.randomUUID(), doc, undefined,

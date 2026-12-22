@@ -6,7 +6,6 @@ import { historyApi } from '@/api/history'
 import { useFormatPages } from '@/composables/useFormatPages'
 import { useAuthStore } from '@/stores/auth'
 import type { HistoricalInput, HistoricalResult, HistoricalRow } from '@/types/history'
-import { displayDate, today } from '../analytics/periods'
 
 const emit = defineEmits<{ close: []; saved: [count: number] }>()
 const auth = useAuthStore()
@@ -19,7 +18,7 @@ const formats = computed(() => items.value.map(item => ({
 const formatId = ref<string | null>(null)
 const limit = 100
 const forbidden = /[\p{Cc}\p{Cs}\uFFFE\uFFFF]/u
-const blank = (): HistoricalRow => ({ number: '', date: '' })
+const blank = (): HistoricalRow => ({ number: '' })
 const rows = ref([blank()])
 const pasting = ref(false)
 const clipboard = ref('')
@@ -70,7 +69,7 @@ function insertRows() {
   if (busy.value || !pasting.value) return
   const existing = rows.value.slice()
   const last = existing[existing.length - 1]
-  if (last && !last.number && !last.date) existing.pop()
+  if (last && !last.number) existing.pop()
   const lines = clipboard.value.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
   if (existing.length + lines.length > limit) {
     pasteError.value = 'Bir seferde en fazla 100 satır ekleyebilirsiniz.'
@@ -78,12 +77,11 @@ function insertRows() {
   }
   const invalid: number[] = []
   const pasted = lines.map((line, index) => {
-    const columns = line.split('\t')
-    if (columns.length !== 2) invalid.push(index + 1)
-    return { number: columns[0], date: columns[1] }
+    if (line.includes('\t')) invalid.push(index + 1)
+    return { number: line }
   })
   if (invalid.length) {
-    pasteError.value = 'Numara ve tarih sütunlarını kontrol edin (satır ' + invalid.join(', ') + ').'
+    pasteError.value = 'Yalnızca belge numarası sütununu yapıştırın (satır ' + invalid.join(', ') + ').'
     return
   }
   rows.value = [...existing, ...pasted]
@@ -100,23 +98,16 @@ function paste(event: ClipboardEvent) {
 }
 
 function normalize(row: HistoricalRow): HistoricalRow {
-  const date = row.date.trim().replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, '$3-$2-$1')
   // Preserve forbidden characters at the edges for both local and server validation.
-  return { number: forbidden.test(row.number) ? row.number : row.number.trim(), date }
+  return { number: forbidden.test(row.number) ? row.number : row.number.trim() }
 }
 
 function localErrors(input: HistoricalInput) {
   const errors: HistoricalResult['errors'] = []
-  const end = today()
-  input.rows.forEach(({ number, date }, index) => {
+  input.rows.forEach(({ number }, index) => {
     const row = index + 1
     if (!number || [...number].length > 200 || forbidden.test(number)) {
       errors.push({ row, message: 'Numara 1–200 karakter olmalı ve kontrol karakteri içermemeli.' })
-    }
-    const time = Date.parse(date)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '1900-01-01' || date > end ||
-        !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) {
-      errors.push({ row, message: '01.01.1900 ile bugün arasında geçerli bir tarih girin.' })
     }
   })
   return errors
@@ -139,7 +130,7 @@ async function preview() {
   const input = { format_id: formatId.value, rows: rows.value.map(normalize) }
   action.value = 'preview'
   failure.value = ''
-  // Check every row remotely so a date mistake doesn't hide conflicts elsewhere.
+  // Check every row remotely so an invalid number doesn't hide conflicts elsewhere.
   const local = localErrors(input)
   problems.value = local
   try {
@@ -184,7 +175,7 @@ async function save() {
 </script>
 
 <template>
-  <n-modal v-if="auth.isAdmin" :show="true" preset="card" title="Geçmiş belge ekle"
+  <n-modal v-if="auth.isAdmin" :show="true" preset="card" title="Belge ekle"
     style="width: min(780px, calc(100vw - 28px))" :content-style="{ maxHeight: '64vh', overflow: 'auto' }"
     :closable="!busy" :close-on-esc="!busy" :mask-closable="false" @update:show="close">
     <n-space vertical size="large">
@@ -209,9 +200,9 @@ async function save() {
         </n-button>
       </div>
       <n-space v-if="pasting" vertical>
-        <n-text>Excel’den önce numara, sonra tarih sütununu başlıklar olmadan kopyalayıp yapıştırın.</n-text>
+        <n-text>Excel’den belge numaralarını başlıksız, tek sütun halinde yapıştırın.</n-text>
         <n-input v-model:value="clipboard" type="textarea" :rows="4" :input-props="{ 'aria-label': 'Excel satırları' }"
-          placeholder="000123    31.12.2024" @update:value="pasteError = ''" />
+          placeholder="Her satıra bir belge numarası" @update:value="pasteError = ''" />
         <n-text v-if="pasteError" type="error" role="alert">{{ pasteError }}</n-text>
         <n-space justify="end">
           <n-button size="small" @click="togglePaste(false)">Vazgeç</n-button>
@@ -219,13 +210,10 @@ async function save() {
         </n-space>
       </n-space>
       <div v-else class="rows">
-        <n-text depth="2">Tarih için GG.AA.YYYY veya YYYY-AA-GG kullanın.</n-text>
         <div v-for="(row, index) in rows" :key="index" class="row">
           <n-text depth="3">{{ index + 1 }}</n-text>
           <n-input v-model:value="row.number" :disabled="busy" placeholder="Belge numarası"
             :input-props="{ 'aria-label': (index + 1) + '. satır numara', onPaste: paste }" />
-          <n-input v-model:value="row.date" :disabled="busy" placeholder="GG.AA.YYYY"
-            :input-props="{ 'aria-label': (index + 1) + '. satır tarih' }" />
           <n-button quaternary circle :aria-label="(index + 1) + '. satırı kaldır'"
             :disabled="busy || rows.length === 1" @click="remove(index)">
             <template #icon><n-icon :component="TrashOutline" /></template>
@@ -234,7 +222,7 @@ async function save() {
             {{ byRow.get(index + 1)?.join(' ') }}
           </n-text>
           <n-text v-else-if="reviewed" class="problem" depth="2">
-            {{ reviewed.rows[index].number }} · {{ displayDate(reviewed.rows[index].date) }}
+            {{ reviewed.rows[index].number }}
           </n-text>
         </div>
         <n-button dashed block :disabled="busy || rows.length >= limit" @click="append">
@@ -264,12 +252,10 @@ async function save() {
 label { display: block; margin-bottom: 6px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .rows { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.row { display: grid; gap: 6px 10px; align-items: center; grid-template-columns: 2em minmax(0, 1fr) 154px auto; }
+.row { display: grid; gap: 6px 10px; align-items: center; grid-template-columns: 2em minmax(0, 1fr) auto; }
 .problem { grid-column: 2 / -1; overflow-wrap: anywhere; font-size: 13px; }
 @media (max-width: 560px) {
-  .row { grid-template-columns: 2em minmax(0, 1fr) auto; gap: 6px; }
-  .row > :nth-child(3) { grid-column: 2; grid-row: 2; }
-  .row > :nth-child(4) { grid-column: 3; grid-row: 1; }
+  .row { gap: 6px; }
   .problem { grid-column: 1 / -1; }
 }
 </style>

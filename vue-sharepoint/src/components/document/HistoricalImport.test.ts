@@ -5,8 +5,8 @@ import { createVueHarness, deferred, flushPromises } from '../../../test-support
 import type { HistoricalInput, HistoricalResult } from '../../types/history.ts'
 
 const valid = { errors: [], created: 0 }
-const first = { number: '00123', date: '2024-02-29' }
-const second = { number: '00124', date: '1900-01-01' }
+const first = { number: '00123' }
+const second = { number: '00124' }
 
 function setup(t: TestContext, overrides = {}, isAdmin = true) {
   const auth = reactive({ isAdmin })
@@ -56,7 +56,7 @@ test('non-admins have no modal, format lookup, preview or save access', async t 
   assert.deepEqual([params, checks, saves], [[], [], []])
 })
 
-test('manual entry trims numbers, converts dates and allows inactive formats', async t => {
+test('manual entry trims numbers without requesting dates and allows inactive formats', async t => {
   const { state, params, checks, saves, events } = setup(t)
   await flushPromises()
   assert.equal(params[0].compact, 1)
@@ -64,7 +64,7 @@ test('manual entry trims numbers, converts dates and allows inactive formats', a
   assert.equal(state.formats[0].value, 'fmt')
   await state.preview()
   assert.equal(checks.length, 0)
-  fill(state, [{ number: ' 00123 ', date: '29.02.2024' }])
+  fill(state, [{ number: ' 00123 ' }])
   state.append()
   Object.assign(state.rows[1], second)
   await state.save()
@@ -83,19 +83,19 @@ test('Excel input accepts CRLF and leading zeroes, retains existing work and rej
   state.formatId = 'fmt'
   let intercepted = false
   state.paste({
-    clipboardData: { getData: () => '00123\t29.02.2024\r\n00124\t1900-01-01\r\n' },
+    clipboardData: { getData: () => '00123\r\n00124\r\n' },
     preventDefault: () => { intercepted = true },
   })
   assert.equal(intercepted, true)
   await state.preview()
   assert.equal(JSON.stringify(checks[0].rows), JSON.stringify([first, second]))
   state.togglePaste(true)
-  state.clipboard = '00125\t01.01.2024\textra\n00126'
+  state.clipboard = '00125\t01.01.2024\textra\n00126\tother'
   state.insertRows()
   assert.match(state.pasteError, /1, 2/)
   assert.equal(state.rows.length, 2)
   assert.equal(state.pasting, true)
-  state.clipboard = '00125\t01.01.2024'
+  state.clipboard = '00125'
   state.insertRows()
   assert.equal(state.rows.length, 3)
   assert.equal(state.rows[2].number, '00125')
@@ -105,11 +105,11 @@ test('Excel input accepts CRLF and leading zeroes, retains existing work and rej
 test('pasting never silently truncates a batch over 100 rows', t => {
   const { state } = setup(t)
   state.togglePaste(true)
-  state.clipboard = '123\t2024-02-29\n'.repeat(101)
+  state.clipboard = '123\n'.repeat(101)
   state.insertRows()
   assert.match(state.pasteError, /100/)
   assert.equal(state.rows.length, 1)
-  state.clipboard = '123\t2024-02-29\n'.repeat(100)
+  state.clipboard = '123\n'.repeat(100)
   state.insertRows()
   state.append()
   assert.equal(state.rows.length, 100)
@@ -122,14 +122,14 @@ test('local validation and multiple server conflicts appear together and block s
     ] }),
   })
   fill(state, [
-    first, { number: '', date: '29.02.1900' }, { number: 'A\tB', date: '1899-12-31' },
-    { number: '🚲'.repeat(201), date: '9999-01-01' }, { number: '🚲'.repeat(200), date: '29.02.2000' },
-    { number: 'A\t', date: first.date },
+    first, { number: '' }, { number: 'A\tB' },
+    { number: '🚲'.repeat(201) }, { number: '🚲'.repeat(200) },
+    { number: 'A\t' },
   ])
   await state.preview()
   assert.equal(state.byRow.size, 5)
-  assert.equal(state.byRow.get(6).length, 1)
-  for (const index of [1, 2, 3, 4]) assert.equal(state.byRow.get(index).length, 2)
+  assert.equal(state.byRow.get(1).length, 2)
+  for (const index of [2, 3, 4, 6]) assert.equal(state.byRow.get(index).length, 1)
   assert.equal(state.byRow.has(5), false)
   await state.save()
   assert.equal(saves.length, 0)
@@ -145,7 +145,7 @@ test('any row or format change invalidates the preview, including a response arr
   await preview
   assert.equal(state.reviewed, undefined)
   for (const edit of [
-    () => { state.formatId = 'new' }, () => { state.rows[0].date = second.date },
+    () => { state.formatId = 'new' }, () => { state.rows[0].number = second.number },
     () => { state.append(); Object.assign(state.rows[1], second) }, () => state.remove(1),
   ]) {
     await state.preview()

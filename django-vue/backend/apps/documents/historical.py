@@ -3,11 +3,9 @@ import hashlib
 import json
 import re
 from collections import Counter, defaultdict
-from datetime import date, datetime, time
 
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from drf_spectacular.utils import extend_schema, extend_schema_field
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
@@ -17,7 +15,6 @@ from rest_framework.views import APIView
 
 from apps.core.maintenance import ApplicationAvailable
 from apps.formats.models import DocumentFormat
-from .export import REPORT_ZONE
 from .models import GeneratedDocument, HistoricalImport
 
 INVALID_NUMBER = re.compile(r'[\x00-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]')
@@ -27,7 +24,6 @@ EDGE_SPACE = ' \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\
 
 class HistoricalRow(serializers.Serializer):
     number = serializers.CharField(max_length=200)
-    date = serializers.DateField()
 
 
 @extend_schema_field(HistoricalRow(many=True))
@@ -71,42 +67,28 @@ class ImportConflict(APIException):
     default_detail = 'Bu istek kimliği farklı bir aktarım için kullanıldı.'
 
 
-def parse_date(value, today):
-    try:
-        day = date.fromisoformat(value)
-    except (TypeError, ValueError):
-        return None
-    if day.isoformat() == value and date(1900, 1, 1) <= day <= today:
-        return day
-    return None
-
-
 def parse_rows(rows):
-    today = timezone.localdate(timezone=REPORT_ZONE)
     parsed, errors = [], defaultdict(list)
     for index, row in enumerate(rows, 1):
-        if not isinstance(row, dict) or set(row) != {'number', 'date'}:
-            errors[index].append('Yalnızca belge numarası ve tarihi girin.')
+        if not isinstance(row, dict) or set(row) != {'number'}:
+            errors[index].append('Yalnızca belge numarası girin.')
             row = row if isinstance(row, dict) else {}
         raw = row.get('number')
         number = raw.strip(EDGE_SPACE) if isinstance(raw, str) and not INVALID_NUMBER.search(raw) else ''
         if not 1 <= len(number) <= 200:
             errors[index].append('Numara 1–200 karakter olmalı ve denetim karakteri içermemeli.')
             number = ''
-        day = parse_date(row.get('date'), today)
-        if day is None:
-            errors[index].append('1900-01-01 ile bugün arasında geçerli bir tarih girin.')
-        parsed.append((number, day))
+        parsed.append(number)
     return parsed, errors
 
 
 def row_errors(rows, errors):
     """Check exact numbers globally, including cancelled and other formats' records."""
-    counts = Counter(number for number, _ in rows if number)
+    counts = Counter(number for number in rows if number)
     occupied = set(GeneratedDocument.objects.filter(document_number__in=counts).order_by().values_list(
         'document_number', flat=True,
     ))
-    for index, (number, _) in enumerate(rows, 1):
+    for index, number in enumerate(rows, 1):
         if number in occupied:
             errors[index].insert(0, 'Numara zaten kayıtlı.')
         if counts[number] > 1:
@@ -116,7 +98,7 @@ def row_errors(rows, errors):
 
 def save_rows(snapshot, rows, user, request_id):
     """Revalidate under the generation lock. The unique index also arbitrates other formats."""
-    payload = [str(snapshot.pk), [(number, day.isoformat()) for number, day in rows]]
+    payload = [str(snapshot.pk), rows]
     digest = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
     with snapshot.get_generator().generation_lock(), transaction.atomic():
         fmt = get_object_or_404(DocumentFormat.objects.select_for_update(), pk=snapshot.pk)
@@ -132,11 +114,11 @@ def save_rows(snapshot, rows, user, request_id):
         if errors:
             transaction.set_rollback(True)
             return errors
-        # The list displays the most recently registered row first, independent of date.
+        # Use one registration timestamp for date filters and the import audit trail.
         documents = [
             GeneratedDocument(format=fmt, historical_import=batch, document_number=number,
-                              generated_at=datetime.combine(day, time(12), REPORT_ZONE))
-            for number, day in rows
+                              generated_at=batch.imported_at)
+            for number in rows
         ]
         try:
             with transaction.atomic():

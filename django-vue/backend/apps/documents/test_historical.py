@@ -16,8 +16,8 @@ from .historical import row_errors
 from .models import GeneratedDocument, HistoricalImport
 
 
-def row(number, day='2020-02-29'):
-    return {'number': number, 'date': day}
+def row(number):
+    return {'number': number}
 
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
@@ -70,8 +70,7 @@ class HistoricalTests(APITestCase):
         self.assertEqual(self.submit(row('OLD'), fmt=self.other)['created'], 1)
         GeneratedDocument.objects.get().cancel()
         rows = [row('OLD'), row(' OLD '), row('A'), row(' A'), row('old'), row(' '), row('X' * 201),
-                row('A\n'), row('\0'), row('\ud800'), row(5), row('B', '1899-12-31'), row('C', '2023-02-29'),
-                row('D', '2999-01-01'), row('E', '20200229'), row('F', '2020-1-1'), None, {'number': 'G'}]
+                row('A\n'), row('\0'), row('\ud800'), row(5), None, {}, {'number': 'B', 'date': '2021-03-05'}]
         result = self.submit(*rows, preview=True)
         self.assertEqual(result['created'], 0)
         self.assertEqual([e['row'] for e in result['errors']], [1, 2, 3, 4, *range(6, len(rows) + 1)])
@@ -118,12 +117,12 @@ class HistoricalTests(APITestCase):
         self.assertEqual(HistoricalImport.objects.count(), 1)
 
     @override_settings(TIME_ZONE='UTC')
-    def test_original_date_and_importer_appear_in_list_detail_and_excel(self):
-        self.fmt.get_generator().generate(user=self.staff)
+    def test_import_time_and_importer_appear_in_list_detail_and_excel(self):
+        with patch('django.utils.timezone.now', return_value=datetime(2026, 5, 1, tzinfo=timezone.utc)):
+            self.fmt.get_generator().generate(user=self.staff)
         instant = datetime(2026, 5, 2, 21, 30, tzinfo=timezone.utc)
         with patch('django.utils.timezone.now', return_value=instant):
-            self.assertEqual(self.submit(row('next', '2026-05-04'))['errors'][0]['row'], 1)
-            self.assertEqual(self.submit(row('today', '2026-05-03'), row('=2+2', '1900-01-01'))['created'], 2)
+            self.assertEqual(self.submit(row('today'), row('=2+2'))['created'], 2)
         listed = self.client.get(self.base).json()['data']
         self.assertEqual([item['document_number'] for item in listed], ['=2+2', 'today', '001'])
         self.assertFalse(listed[2]['is_historical'])
@@ -135,12 +134,13 @@ class HistoricalTests(APITestCase):
             self.assertIsNone(item['sequence_value'])
             self.assertIsNone(item['generated_by'])
             self.assertEqual(item['generated_by_username'], '')
-            self.assertEqual(item['generated_at'][:10], '1900-01-01')
+            self.assertEqual(item['generated_at'], item['imported_at'])
             self.assertEqual(item['imported_by'], self.staff.pk)
             self.assertEqual(item['imported_by_username'], self.staff.username)
             self.assertEqual(item['imported_at'], '2026-05-02T21:30:00Z')
-        filters = {'date_from': '1900-01-01', 'date_to': '1900-01-01'}
-        self.assertEqual(self.client.get(self.base, filters).json()['data'], listed[:1])
+        # API filters use the configured timezone (UTC here), Excel uses Istanbul.
+        filters = {'date_from': '2026-05-02', 'date_to': '2026-05-02'}
+        self.assertEqual(self.client.get(self.base, filters).json()['data'], listed[:2])
         with self.assertNumQueries(1):
             response = self.client.get(self.base + 'export/')
         sheet = load_workbook(BytesIO(b''.join(response.streaming_content))).active
@@ -149,7 +149,7 @@ class HistoricalTests(APITestCase):
         self.assertEqual(sheet['A5'].data_type, 's')
         self.assertIsNone(sheet['F5'].value)
         self.assertIsNone(sheet['G5'].value)
-        self.assertEqual(sheet['H5'].value, datetime(1900, 1, 1))
+        self.assertEqual(sheet['H5'].value, datetime(2026, 5, 3))
         self.assertEqual(sheet['H5'].number_format, 'dd.mm.yyyy')
         self.assertEqual(sheet['L5'].value, 'Geçmiş belge')
         self.assertEqual(sheet['M5'].value, self.staff.username)
@@ -160,7 +160,7 @@ class HistoricalTests(APITestCase):
         instant = datetime(2026, 5, 2, 21, 30, tzinfo=timezone.utc)
         with patch('django.utils.timezone.now', return_value=instant):
             self.fmt.get_generator().generate(user=self.staff)
-            self.submit(row('X', '2026-05-02'), row('Y', '2026-05-03'))
+            self.submit(row('X'), row('Y'))
             stats = self.client.get(self.base + 'stats/').json()['data']
             formats = self.client.get('/api/v1/formats/stats/').json()['data']
         self.assertEqual(stats['total_generated'], 3)

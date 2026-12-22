@@ -371,23 +371,23 @@ async function submitBulk() {
 
 <template>
   <div>
-    <n-space align="center" justify="space-between" style="margin-bottom: 24px">
+    <header class="documents-header">
       <div>
         <n-text tag="h1" style="margin: 0; font-size: 24px; font-weight: 600">
           Belgeler
         </n-text>
         <n-text depth="3">Oluşturulan belge numaralarını buradan takip edebilirsiniz.</n-text>
       </div>
-      <n-space align="center" :size="20">
-        <n-button v-if="auth.isAdmin" :disabled="busy" @click="importOpen = true">
-          Geçmiş belge ekle
-        </n-button>
+      <n-button v-if="auth.isAdmin" class="add-document" :disabled="busy" @click="importOpen = true">
+        Belge ekle
+      </n-button>
+      <n-space class="document-actions" align="center" :size="20">
         <span class="document-total">Toplam <strong>{{ pagination.itemCount.toLocaleString('tr-TR') }}</strong></span>
         <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy || segmentsUnavailable" @click="openExport">
           Excel indir
         </n-button>
       </n-space>
-    </n-space>
+    </header>
 
     <n-card size="small" style="margin-bottom: 16px">
       <div class="filter-row">
@@ -535,6 +535,19 @@ async function submitBulk() {
 </template>
 
 <style scoped>
+.documents-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.add-document { justify-self: center; }
+.document-actions { grid-column: 3; justify-self: end; }
+@media (max-width: 900px) {
+  .documents-header { grid-template-columns: minmax(0, 1fr); }
+  .document-actions { grid-column: 1; justify-self: center; }
+}
 .historical-source { font-size: 12px; color: var(--n-text-color-3, inherit); }
 .actions { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .document-card { overflow-wrap: anywhere; }

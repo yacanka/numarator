@@ -117,11 +117,11 @@ Kurulum, `NUM_Readers`, `NUM_Operators`, `NUM_Designers`, `NUM_Uploaders`, `NUM_
 
 ### Geçmiş belgeler
 
-Yönetici olarak **Belgeler → Geçmiş belge ekle** ekranında bir format seçin. Bir defada en fazla 100 satır girebilir veya Excel'den başlıksız iki sütun yapıştırabilirsiniz. İlk sütuna belge numarasını, ikinciye belge tarihini (`05.03.2021` veya `2021-03-05`) yazın. Baştaki sıfırları korumak için Excel'de numara sütununu metin olarak biçimlendirin. Geçerli tarihler 01.01.1900 ile İstanbul'da bugün arasındadır.
+Yönetici olarak **Belgeler → Belge ekle** ekranında bir format seçin. Her satıra bir belge numarası girin veya Excel'den numaraları başlıksız tek sütun halinde yapıştırın. Bir defada en fazla 100 belge ekleyebilirsiniz. Baştaki sıfırları korumak için Excel'de numara sütununu metin olarak biçimlendirin.
 
 **Önizle** ile aynı gruptaki tekrarları ve iptal edilmiş belgeler dahil kayıtlı numaraları kontrol edin. Hatalı satırları düzeltip tekrar önizleyin. Kaydederken numaralar yeniden denetlenir ve grup birlikte kaydedilir. Yanlış bir kaydı iptal edin. Geçmiş belge için doğru numarayı elle ekleyin, yanlış üretilen bir belge için yeni numara üretin. İptal edilen numara ayrılmış kalır.
 
-Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Tarih filtresi belgenin kendi tarihine göre çalışır. Geçmiş belgeler toplam belge sayısına girer. Son üretimlerde, üretim takviminde ve Kullanım Analizi'nde sayılmaz.
+Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Yeni kayıtlarda eklenme tarihi kullanılır. Önceden girilmiş belge tarihleri korunur. Geçmiş belgeler toplam belge sayısına girer. Son üretimlerde, üretim takviminde ve Kullanım Analizi'nde sayılmaz.
 
 Şema 11 için site sahibiyle **KUR** işlemini tamamlayın. Geçmiş belge kaydından önce tüm uygulama ve entegrasyon istemcilerini güncelleyin. Önceki sürümler boş sıra ve üretici alanlarını desteklemez.
 
