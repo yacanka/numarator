@@ -78,6 +78,6 @@ class DocumentNoteTests(APITestCase):
         for data in [PrivateGeneratedDocumentSerializer(self.doc).data, listing]:
             self.assertFalse(any(key.startswith('note') for key in data))
         response = self.client.get('/api/v1/documents/export/')
-        self.addCleanup(response.close)
         sheet = load_workbook(BytesIO(b''.join(response.streaming_content))).active
+        self.assertTrue(response.closed)
         self.assertNotIn('internal-note', str(list(sheet.values)))

@@ -43,8 +43,11 @@ class DocumentExportTests(TestCase):
         self.assertIn('attachment', response['Content-Disposition'])
         self.assertIn('.xlsx', response['Content-Disposition'])
         self.assertIn('no-store', response['Cache-Control'])
-        self.addCleanup(response.close)
-        return load_workbook(BytesIO(b''.join(response.streaming_content)))
+        book = load_workbook(BytesIO(b''.join(response.streaming_content)))
+        # The test client closes streamed responses with DB cleanup disconnected.
+        # Closing twice sends request_finished inside the test transaction.
+        self.assertTrue(response.closed)
+        return book
 
     def test_filtered_export_is_unpaginated_and_uses_safe_excel_types(self):
         sheet = self.workbook(format_id=self.first.id, page=2, page_size=1).active

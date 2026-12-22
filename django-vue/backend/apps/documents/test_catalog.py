@@ -75,8 +75,8 @@ class StatusCatalogTests(TestCase):
         with self.assertNumQueries(1):
             result = self.client.get(self.documents + 'export/', {'status': code})
             self.assertEqual(result.status_code, 200)
-        self.addCleanup(result.close)
         sheet = load_workbook(BytesIO(b''.join(result.streaming_content))).active
+        self.assertTrue(result.closed)
         self.assertIn('=D1', sheet['A3'].value)
         self.assertEqual(sheet['E5'].value, '=D1')
         self.assertEqual(sheet['E5'].data_type, 's')

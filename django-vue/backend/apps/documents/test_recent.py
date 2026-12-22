@@ -72,8 +72,8 @@ class RecentDocumentTests(APITestCase):
         entries = self.client.get(self.url, params).data['data']
         self.assertEqual([row['document_number'] for row in entries], ['DOC-3', 'DOC-1'])
         response = self.client.get(self.url + 'export/', params)
-        self.addCleanup(response.close)
         sheet = load_workbook(BytesIO(b''.join(response.streaming_content))).active
+        self.assertTrue(response.closed)
         self.assertEqual([row[0] for row in sheet.iter_rows(min_row=5, values_only=True)], ['DOC-3', 'DOC-1'])
 
     def test_both_grants_required_for_recent_but_only_documents_for_creators(self):
