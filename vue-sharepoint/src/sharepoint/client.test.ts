@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SharePointClient } from './client.ts'
+import { everyone } from './principals.ts'
 import { marker } from './catalog.ts'
 import { SpError, odataString } from './store.ts'
 
@@ -44,6 +45,66 @@ function fixture(...replies: (Response | Error)[]) {
   })
   return { client, calls }
 }
+
+test('People Picker searches the site directory without ensuring users and preserves distinct Windows domains', async () => {
+  const person = { EntityType: 'User', IsResolved: true, Key: 'i:0#.w|TEAM\\sample',
+    DisplayText: 'Örnek Hesap', EntityData: { Email: 'sample@example.invalid' } }
+  const { client, calls } = fixture(response({ ClientPeoplePickerSearchUser: JSON.stringify([
+    person, { ...person, Key: 'team\\SAMPLE' }, { ...person, Key: 'OTHER\\sample', EntityData: {} },
+    { ...person, EntityType: 'SecGroup', Key: 'TEAM\\group' }, { ...person, IsResolved: false, Key: 'TEAM\\unknown' },
+    { ...person, Key: 'i:0#.w|sample' }, { ...person, Key: 'TEAM\\bad\nlogin' }, null,
+  ]) }))
+  assert.deepEqual(await client.searchPeople('  Örn  '), [
+    { login: 'TEAM\\sample', name: 'Örnek Hesap', email: 'sample@example.invalid' },
+    { login: 'OTHER\\sample', name: 'Örnek Hesap', email: '' },
+  ])
+  assert.equal(calls.length, 2)
+  const request = calls[1]
+  assert.equal(request.url, web + '/_api/SP.UI.ApplicationPages.ClientPeoplePickerWebServiceInterface.ClientPeoplePickerSearchUser')
+  assert.equal(request.method, 'POST')
+  assert.equal(request.headers.get('X-RequestDigest'), 'test')
+  const { queryParams } = await request.json()
+  assert.equal(queryParams.__metadata.type, 'SP.UI.ApplicationPages.ClientPeoplePickerQueryParameters')
+  assert.equal(queryParams.QueryString, 'Örn')
+  assert.equal(queryParams.PrincipalType, 1)
+  assert.equal(queryParams.PrincipalSource, 15)
+  assert.equal(queryParams.MaximumEntitySuggestions, 10)
+})
+
+test('People Picker distinguishes an empty directory result from invalid responses and read failures', async () => {
+  const { client, calls } = fixture(response({ ClientPeoplePickerSearchUser: '[]' }),
+    response({ ClientPeoplePickerSearchUser: '{broken' }), response({}), new Response(null, { status: 503 }))
+  assert.deepEqual(await client.searchPeople('  ab '), [])
+  assert.equal(calls.length, 0)
+  assert.deepEqual(await client.searchPeople('abc'), [])
+  await assert.rejects(client.searchPeople('abc'), SpError)
+  await assert.rejects(client.searchPeople('abc'), SpError)
+  await assert.rejects(client.searchPeople('abc'), { status: 503, uncertain: false })
+})
+
+test('a group claim cannot become a personal account or resolve to a different principal', async () => {
+  const identity = response({ Id: 1, LoginName: 'TEAM\\owner', PrincipalType: 1 })
+  const memberships = response({ results: [] })
+  const owner = response({ EffectiveBasePermissions: { Low: '33554432' } })
+  const { client, calls } = fixture(
+    response({ Id: 3, LoginName: everyone.login, PrincipalType: 1 }),
+    identity, memberships, owner, response({ Id: 3, LoginName: 'c:0!.s|windows', PrincipalType: 4 }),
+  )
+  await assert.rejects(client.ensureUser(everyone.login), SpError)
+  assert.equal(calls.length, 0)
+  await assert.rejects(client.ensureUser('ordinary'), /Kullanıcı hesabı/)
+  await assert.rejects(client.resolveGroupPrincipal(everyone), { status: 409 })
+  assert.ok(!calls.some(call => call.url.includes('sitegroups')))
+})
+
+test('Everyone membership requires the managed Readers group, exact ID, claim and security group type', async () => {
+  const group = { Id: 7, Title: 'NUM_Readers', Description: marker, AllowMembersEditMembership: false, AutoAcceptRequestToJoinLeave: false }
+  const person = { Id: 3, LoginName: everyone.login, PrincipalType: 4 }
+  const { client, calls } = fixture(response(group), response({ results: [{ ...person, PrincipalType: 1 }] }),
+    response(group), response({ results: [{ ...person, Id: 4 }] }), response({ ...group, Description: '' }))
+  for (let i = 0; i < 3; i++) await assert.rejects(client.hasReaderPrincipal({ ...everyone, id: 3 }), SpError)
+  assert.ok(calls.every(call => call.method === 'GET'))
+})
 
 test('production rejects HTTP sites and cannot issue with an unverified clock', async () => {
   assert.throws(() => new SharePointClient('http://team.invalid'), SpError)

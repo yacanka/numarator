@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { MemoryStore } from '../demo/memory.ts'
 import { SpError } from '../sharepoint/store.ts'
 import { accounts, assignAccount, readDomain, saveDomain, checkRoles, removeRole, resolveUser, roleCatalog, saveRole, seedAccess,
-  syncRoles, updateAccount, updateProfile } from './access.ts'
+  saveGroupAccess, searchPeople, syncRoles, updateAccount, updateProfile } from './access.ts'
 import { byKey, create, decode, encode, groups, lists } from './schema.ts'
 import { activeMaintenance, readMaintenance, saveMaintenance } from './maintenance.ts'
 
@@ -39,6 +39,98 @@ async function setup() {
   const member = async () => resolveUser(db, await db.identity())
   return { db, session, version, account, member }
 }
+
+const everyone = { kind: 'everyone', login: 'c:0(.s|true', role: 'viewer', is_active: true, version: '', confirmed: true } as const
+
+test('Everyone is a verified fallback only for unassigned users and keeps their own identity', async () => {
+  const { session, version, db, member, account } = await setup()
+  const identity = await db.identity()
+  await assert.rejects(member(), { status: 403 })
+  await saveGroupAccess(session, everyone, version)
+  assert.equal((await db.rows(lists.Users)).length, 0)
+  const view = await member()
+  assert.equal(view.id, identity.Id)
+  assert.equal(view.username, login)
+  assert.equal(view.role, 'viewer')
+  assert.equal(view.is_staff, false)
+  assert.ok(!view.permissions?.includes('numbers.generate'))
+  await assert.rejects(resolveUser(db, { ...identity, Groups: [groups.writer] }), { status: 403 })
+  await assignAccount(session, login, 'operator', version)
+  assert.equal((await member()).role, 'operator')
+  await assert.rejects(resolveUser(db, { ...identity, Groups: [] }), { status: 403 })
+  await updateAccount(session, { ...await account(), role: 'admin' }, version)
+  assert.equal((await resolveUser(db, { ...identity, Groups: [groups.admin, groups.reader] })).role, 'admin')
+  await updateAccount(session, { ...await account(), is_active: false }, version)
+  await assert.rejects(member(), { status: 403 })
+  assert.equal((await resolveUser(db, owner)).is_superuser, true)
+})
+
+test('Everyone requires explicit confirmation, a site owner, an exact claim and the limited viewer role', async () => {
+  const { session, db, version } = await setup()
+  const admin = { ...session, user: { ...session.user, is_superuser: false } }
+  await assert.rejects(saveGroupAccess(admin, everyone, version), { status: 403 })
+  for (const change of [{ confirmed: false }, { role: 'admin' }, { kind: 'ad' }, { login: 'c:0+.w|unknown' }]) {
+    await assert.rejects(saveGroupAccess(session, { ...everyone, ...change }, version), { status: 400 })
+  }
+  for (const name of [everyone.login, 'Everyone', 'Herkes', 'c:0!.s|windows', 'c:0+.w|unknown'])
+    await assert.rejects(assignAccount(session, name, 'admin', version), { status: 400 })
+  assert.equal((await db.rows(lists.Settings)).length, 0)
+  await saveGroupAccess(session, everyone, version)
+  const group = (await accounts(session, 1, '')).groupAccess!
+  assert.equal(group.pending, false)
+  await assert.rejects(saveGroupAccess(session, everyone, version), { status: 409 })
+  await assert.rejects(removeRole(session, 'viewer', 'operator', version), { status: 409 })
+  const elevated = { name: 'İzleyici', permissions: ['documents.view', 'documents.export'] }
+  await assert.rejects(saveRole(session, elevated, version, 'viewer'), { status: 409 })
+  await saveGroupAccess(session, { ...everyone, version: group.version, is_active: false }, version)
+  await assert.rejects(resolveUser(db, await db.identity()), { status: 403 })
+  await saveRole(session, elevated, version, 'viewer')
+  const disabled = (await accounts(session, 1, '')).groupAccess!
+  await assert.rejects(saveGroupAccess(session, { ...everyone, version: disabled.version },
+    (await roleCatalog(session)).version), { status: 409 })
+})
+
+test('an interrupted group change stays pending, supports reconciliation and detects removed membership', async t => {
+  const { db, session, version, member } = await setup()
+  const set = db.setReaderPrincipal.bind(db)
+  const fault = t.mock.method(db, 'setReaderPrincipal', async (...args) => {
+    await set(...args)
+    throw new SpError('Kesinti', 503)
+  })
+  await assert.rejects(saveGroupAccess(session, everyone, version), { uncertain: true })
+  const pending = (await accounts(session, 1, '')).groupAccess!
+  assert.equal(pending.pending, true)
+  await assert.rejects(member(), { status: 403 })
+  fault.mock.restore()
+  await saveGroupAccess(session, { ...everyone, version: pending.version }, version)
+  assert.equal((await member()).role, 'viewer')
+  t.mock.method(db, 'hasReaderPrincipal', async () => false)
+  await assert.rejects(member(), { status: 403 })
+  assert.equal((await accounts(session, 1, '')).groupAccess?.pending, true)
+})
+
+test('Everyone cannot override pending personal changes or a failed membership read', async t => {
+  const { db, session, version, member } = await setup()
+  await saveGroupAccess(session, everyone, version)
+  const read = t.mock.method(db, 'hasReaderPrincipal', async () => { throw new SpError('Kesinti', 503) })
+  await assert.rejects(member(), { status: 503 })
+  read.mock.restore()
+  db.failure = groups.admin
+  await assert.rejects(assignAccount(session, login, 'viewer', version), { uncertain: true })
+  await assert.rejects(member(), { status: 403 })
+})
+
+test('only site owners can request directory suggestions, independently of group changes', async t => {
+  const { db, session } = await setup()
+  const search = t.mock.method(db, 'searchPeople', async () => [])
+  const admin = { ...session, user: { ...session.user, is_superuser: false } }
+  await assert.rejects(searchPeople(admin, 'sam'), { status: 403 })
+  assert.equal(search.mock.callCount(), 0)
+  const signal = new AbortController().signal
+  await searchPeople(session, 'sam', signal)
+  assert.deepEqual(search.mock.calls[0].arguments, ['sam', signal])
+  assert.deepEqual(db.changes, [])
+})
 
 test('setup seeds the three application roles once and current user data comes from SharePoint', async () => {
   const { db, session, version } = await setup()

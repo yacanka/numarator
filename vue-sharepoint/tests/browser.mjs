@@ -225,6 +225,8 @@ try {
     ])
     const {db,web:site,fetcher} = server(login,()=>siteOverrides.get('web/currentuser')?.Id ?? 1)
     const remote = []
+    const everyone = { Id: 52, LoginName: 'c:0(.s|true', PrincipalType: 4 }
+    let everyoneReads = false
     const assets = []
     const apiCalls = []
     const classic = site+'/SitePages/Test.aspx'
@@ -279,6 +281,32 @@ try {
         if (denied) return route.fulfill({status:403,contentType:'application/json',body:'{}'})
         const req = route.request()
         const path = new URL(url).pathname.split('/_api/')[1]
+        if (path === 'web/ensureuser') {
+          assert.equal(req.postDataJSON().logonName,everyone.LoginName)
+          return route.fulfill({json:{d:everyone}})
+        }
+        if (path === "web/sitegroups/getbyname('NUM_Readers')") {
+          return route.fulfill({json:{d:{Id:51,Title:groups.reader,Description:marker,
+            AllowMembersEditMembership:false,AutoAcceptRequestToJoinLeave:false}}})
+        }
+        if (path === 'web/sitegroups(51)/users' && req.method()==='GET') {
+          assert.equal(new URL(url).searchParams.get('$filter'),'Id eq 52')
+          return route.fulfill({json:{d:{results:everyoneReads ? [everyone] : []}}})
+        }
+        if (path === 'web/sitegroups(51)/users' || path === 'web/sitegroups(51)/users/removeById(52)') {
+          assert.equal(req.method(),'POST')
+          everyoneReads = path.endsWith('/users')
+          if (everyoneReads) assert.equal(req.postDataJSON().LoginName,everyone.LoginName)
+          return route.fulfill({status:204})
+        }
+        if (path === 'SP.UI.ApplicationPages.ClientPeoplePickerWebServiceInterface.ClientPeoplePickerSearchUser') {
+          const { queryParams } = req.postDataJSON()
+          const people = queryParams.QueryString === 'Örn' ? [
+            { EntityType:'User', IsResolved:true, Key:'i:0#.w|OTHER\\sample', DisplayText:'Örnek Hesap',
+              EntityData:{Email:'sample@example.invalid'} },
+          ] : []
+          return route.fulfill({json:{d:{ClientPeoplePickerSearchUser:JSON.stringify(people)}}})
+        }
         if (req.method()==='GET' && siteOverrides.has(path)) return route.fulfill({json:{d:siteOverrides.get(path)}})
         const res = await fetcher(url,{method:req.method(),headers:req.headers(),body:req.postData()})
         return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()})
@@ -525,6 +553,57 @@ try {
     await page.clock.setFixedTime(db.now())
     assert.equal(await button('Yönetici').getAttribute('aria-expanded'),'false')
     await button('Yönetici').press('Enter')
+    await nav('Kullanıcılar')
+    await button('Kullanıcı ekle').click()
+    const accountInput = page.getByLabel('Kurumsal hesap',{exact:true})
+    await accountInput.fill('Örn')
+    await shown('OTHER\\sample · sample@example.invalid')
+    await choose('Örnek Hesap')
+    assert.equal(await accountInput.inputValue(),'OTHER\\sample')
+    await accountInput.fill('DOMAIN\\manual')
+    await shown('Eşleşme bulunamadı. Kullanıcı adını elle girebilirsiniz.')
+    assert.equal(await accountInput.inputValue(),'DOMAIN\\manual')
+    assert.ok(await button('Kaydet ve eşitle').isEnabled())
+    await button('Vazgeç').click()
+    assert.ok(!apiCalls.some(call=>call.url.endsWith('/web/ensureuser')))
+    const beforeGroup = await db.rows(lists.Users)
+    await button('Kullanıcı ekle').click()
+    await accountInput.fill('herk')
+    await choose('Everyone')
+    assert.equal(await accountInput.inputValue(),everyone.LoginName)
+    const saveAccess = button('Kaydet ve eşitle')
+    assert.ok(await saveAccess.isDisabled())
+    await page.getByText('Herkese İzleyici erişimi vermeyi onaylıyorum.').click()
+    await saveAccess.click()
+    const groupRow = page.locator('.entry').filter({hasText:'Everyone'})
+    await groupRow.getByText('Aktif',{exact:true}).waitFor()
+    assert.ok(everyoneReads)
+    const unassigned = {Id:12,LoginName:'DOMAIN\\unassigned',Title:'Test',PrincipalType:1}
+    siteOverrides.set('web/currentuser',unassigned)
+    siteOverrides.set('web',{EffectiveBasePermissions:{Low:'138612833',High:'176'}})
+    await page.goto(classic+'?everyone=1#/')
+    await shown('Toplam Format')
+    assert.equal(await button('Yönetici').count(),0)
+    assert.deepEqual(await db.rows(lists.Users),beforeGroup)
+    siteOverrides.delete('web/currentuser')
+    siteOverrides.delete('web')
+    await page.goto(classic+'?everyone=2#/settings/users')
+    await groupRow.getByRole('button',{name:'Düzenle'}).click()
+    await page.locator('.n-modal .n-select').click()
+    await choose('Pasif')
+    await page.getByText('Everyone erişimini kapatmayı onaylıyorum.').click()
+    await saveAccess.click()
+    await groupRow.getByText('Pasif',{exact:true}).waitFor()
+    assert.ok(!everyoneReads)
+    siteOverrides.set('web/currentuser',unassigned)
+    siteOverrides.set('web',{EffectiveBasePermissions:{Low:'138612833',High:'176'}})
+    await page.goto(classic+'?everyone=3#/')
+    await shown('Erişim yetkiniz bulunmuyor.')
+    siteOverrides.delete('web/currentuser')
+    siteOverrides.delete('web')
+    await page.goto(classic+'?everyone=4#/settings/users')
+    await groupRow.waitFor()
+    console.log('Everyone enabled and revoked for an authenticated user without an individual assignment.')
     await nav('Kullanım Analizi')
     const totalIssued = page.locator('.analysis .metrics strong').first()
     await page.locator('.analysis .matrix').waitFor()
@@ -977,7 +1056,23 @@ try {
     await button('Menüyü daralt').click()
     await button('Yönetici').click()
     await nav('Kullanıcılar')
-    await button('Kullanıcı ekle').waitFor()
+    await button('Kullanıcı ekle').click()
+    const accountInput = page.getByLabel('Kurumsal hesap',{exact:true})
+    await accountInput.fill('den')
+    await choose('Deneme Hesabı 1')
+    assert.equal(await accountInput.inputValue(),'DEMO\\deneme1')
+    await button('Kaydet ve eşitle').click()
+    await shown('deneme1')
+    await button('Kullanıcı ekle').click()
+    await accountInput.fill('den')
+    await shown('Deneme Hesabı 2')
+    await accountInput.press('ArrowDown')
+    await accountInput.press('Enter')
+    assert.equal(await accountInput.inputValue(),'DEMO\\deneme2')
+    await accountInput.fill('DEMO\\manual')
+    await button('Kaydet ve eşitle').click()
+    await shown('manual')
+    assert.equal(await page.getByText('deneme2',{exact:true}).count(),0)
     await button('Menüyü genişlet').click()
     await nav('Entegrasyonlar')
     await page.getByPlaceholder('Ör. AW Center').fill('Örnek')

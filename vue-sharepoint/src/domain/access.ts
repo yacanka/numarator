@@ -1,4 +1,6 @@
 import { creatorName } from '../files/creator.ts'
+import { isEveryone } from '../sharepoint/principals.ts'
+import { everyoneApplies, groupAccess, syncGroupAccess, viewerPermissions, type GroupChange } from './groupAccess.ts'
 import type { CurrentUser, SharePointClient, SiteUser } from '../sharepoint/client.ts'
 import { SpError, type Row, type Store } from '../sharepoint/store.ts'
 import type { User, UserProfileUpdate } from '../types/index.ts'
@@ -61,7 +63,7 @@ const admin: Role = { code: 'admin', name: 'Yönetici', permissions: Object.keys
 /** Bootstrap only an empty catalog. Re-running setup never restores retired roles. */
 export async function seedAccess(db: Store): Promise<void> {
   if (await byKey(db, 'Roles', 'catalog')) return syncRoles(db)
-  const viewer = ['dashboard.view', 'documents.view', 'formats.view', 'categories.view']
+  const viewer = [...viewerPermissions]
   const operator = [...viewer, 'numbers.generate', 'numbers.status', 'numbers.cancel', 'documents.export',
     'files.view', 'files.download', 'files.upload']
   await create(db, 'Roles', 'catalog', [
@@ -296,10 +298,29 @@ function sameAccount(a: string, b: string) {
   return /^[^\\|]+\\[^\\|]+$/.test(left) && left.toLowerCase() === right.toLowerCase()
 }
 
+function safeViewer(role: Role | undefined): role is Role {
+  return role?.code === 'viewer' && role.permissions.every(permission => viewerPermissions.includes(permission))
+}
+
+async function groupViewer(db: Store, version?: string) {
+  const { roles, row } = await catalog(db)
+  if (version !== undefined) checkVersion(row, version)
+  const role = roles.find(item => item.code === 'viewer')
+  if (!safeViewer(role)) fail('Everyone için standart İzleyici rolü ve yalnızca görüntüleme izinleri gerekli.', version ? 409 : 403)
+  await linkedRole(db, role)
+  return role
+}
+
 async function assignedRole(db: Store, identity: CurrentUser): Promise<Role> {
   if (identity.isOwner === true) return admin
   const denied = 'Etkin bir kullanıcı ataması ve eşleşen erişim grupları gerekli.'
-  const row = await byKey(db, 'Users', String(identity.Id)) ?? fail(denied, 403)
+  const actual = Object.values(groups).filter(name => identity.Groups.includes(name)).sort()
+  const row = await byKey(db, 'Users', String(identity.Id))
+  // Never fall back from a disabled, pending or inconsistent personal record.
+  if (!row) {
+    if (actual.some(name => name !== groups.reader) || !await everyoneApplies(db)) fail(denied, 403)
+    return groupViewer(db)
+  }
   const data = assignment(row)
   if (data.id !== identity.Id || !sameAccount(data.username, identity.LoginName) || !data.is_active || data.pending) {
     fail(denied, 403)
@@ -308,7 +329,9 @@ async function assignedRole(db: Store, identity: CurrentUser): Promise<Role> {
   const linked = await linkedRole(db, role)
   if (!matches(row, userFields(data, linked))) fail(denied, 403)
   const expected = memberships(role, true)
-  const actual = Object.values(groups).filter(name => identity.Groups.includes(name)).sort()
+  // Admins normally belong only to NUM_Admins. Some sites include indirect reads too.
+  if (role.code === 'admin' && actual.includes(groups.reader) && await everyoneApplies(db))
+    actual.splice(actual.indexOf(groups.reader), 1)
   if (!sameGroups(data.memberships, expected) || !sameGroups(actual, expected)) {
     fail(denied, 403)
   }
@@ -317,7 +340,7 @@ async function assignedRole(db: Store, identity: CurrentUser): Promise<Role> {
 
 /** Only the authenticated SharePoint identity supplies login, membership and site ownership. */
 export async function resolveUser(db: Store, identity: CurrentUser): Promise<User> {
-  if (!Number.isSafeInteger(identity.Id) || identity.Id < 1 || !identity.LoginName?.trim()
+  if (!Number.isSafeInteger(identity.Id) || identity.Id < 1 || !identity.LoginName?.trim() || /^c:/i.test(identity.LoginName.trim())
     || !Array.isArray(identity.Groups)) fail('Kullanıcı oturumu doğrulanamadı.', 403)
   const role = await assignedRole(db, identity)
   const row = await profileRow(db, identity.Id)
@@ -336,9 +359,26 @@ function requireAdmin(session: Session) {
   if (!session.user.is_staff) fail('Yönetici yetkisi gerekli.', 403)
 }
 
-function directory(session: Session): Directory {
+function requireOwner(session: Session) {
   requireAdmin(session)
   if (!session.user.is_superuser) fail('Grup yönetimi için site sahibi yetkisi gerekli.', 403)
+}
+
+export async function searchPeople(session: Session, query: string, signal?: AbortSignal) {
+  requireOwner(session)
+  const db = session.db as Store & Partial<Pick<SharePointClient, 'searchPeople'>>
+  if (!db.searchPeople) fail('Kişi araması kullanılamıyor.', 503)
+  return db.searchPeople(query, signal)
+}
+
+export async function saveGroupAccess(session: Session, change: GroupChange, version: string) {
+  requireOwner(session)
+  if (change?.is_active && !version) fail('Rol sürümü gerekli.', 409)
+  await syncGroupAccess(session.db, change, async () => { await groupViewer(session.db, version) })
+}
+
+function directory(session: Session): Directory {
+  requireOwner(session)
   const db = session.db as Store & Partial<Directory>
   if (typeof db.ensureUser !== 'function' || typeof db.changeGroup !== 'function') {
     fail('Grup işlemleri kullanılamıyor.', 503)
@@ -380,7 +420,8 @@ export async function accounts(session: Session, current: number, query: string)
   for (const item of pageData.data) {
     if ((counts.get(label(item)) ?? 0) > 1) item.duplicate = true
   }
-  return { ...pageData, defaultDomain: (await readDomain(session)).domain }
+  return { ...pageData, defaultDomain: (await readDomain(session)).domain,
+    groupAccess: await groupAccess(session.db, session.user.is_superuser) }
 }
 
 function checkVersion(row: Row, version: string) {
@@ -463,6 +504,7 @@ export async function saveDomain(session: Session, value: string, version: strin
 }
 
 async function accountLogin(session: Session, login: string, expectedDomain?: string) {
+  if (isEveryone(login) || /^c:/i.test(login)) fail('Grup kimliği bireysel hesap olarak kullanılamaz.')
   if (/[\x00-\x1f]/.test(login)) fail('Hesap adı geçersiz.')
   let prefix = ''
   if (login.includes('|')) {
@@ -569,6 +611,8 @@ export async function saveRole(session: Session, values: RoleValues, version: st
     code: before?.code ?? crypto.randomUUID().replaceAll('-', ''), is_default: before?.is_default ?? false,
   }
   const updated = before ? roles.map(role => role === before ? next : role) : [...roles, next]
+  if (code === 'viewer' && !safeViewer(next) && (await groupAccess(session.db))?.is_active)
+    fail('İzleyici yetkilerini genişletmeden önce Everyone erişimini kapatın.', 409)
   const saved = await commitCatalog(session.db, row, updated)
   // A mismatch between the role and the last applied groups denies access
   // until reconciliation finishes, including after an interrupted update.
@@ -583,6 +627,8 @@ export async function removeRole(session: Session, code: string, replacement: st
   checkVersion(row, version)
   const removed = roles.find(role => role.code === code) ?? fail('Bu rol kaldırılamaz.')
   const remaining = roles.filter(role => role !== removed)
+  if (code === 'viewer' && (await groupAccess(session.db))?.is_active)
+    fail('İzleyici rolünü kaldırmadan önce Everyone erişimini kapatın.', 409)
   const target = remaining.find(role => role.code === replacement)
   if (replacement && !target) fail('Geçerli bir hedef rol seçin.')
   if (removed.is_default && !target) fail('Yeni varsayılan rolü seçin.')

@@ -1,12 +1,44 @@
 import { checkName, groupInfo, loadTable, marker, type Table } from './catalog.ts'
-import { checkId, checkTag, SharePointRest, uncertain, type Entity } from './rest.ts'
+import { checkId, checkTag, peopleSearchPath, SharePointRest, uncertain, type Entity } from './rest.ts'
 import { odataString, readBatchSize, SpError, type Query, type Row, type Store } from './store.ts'
+import { groups } from './names.ts'
+import { everyone, isEveryonePrincipal, type GroupPrincipal } from './principals.ts'
 
 export type SiteUser = { Id: number; LoginName: string; Title: string; Email?: string }
 export type CurrentUser = SiteUser & { Groups: string[]; isOwner: boolean }
+export type DirectoryPerson = { login: string; name: string; email: string }
+
+const suggestionLimit = 10
+
+function directoryPeople(raw: unknown): DirectoryPerson[] {
+  const invalid = new SpError('Kişi arama yanıtı geçersiz.')
+  if (typeof raw !== 'string') throw invalid
+  let results: unknown
+  try {
+    results = JSON.parse(raw)
+  } catch {
+    throw invalid
+  }
+  if (!Array.isArray(results)) throw invalid
+  const people = new Map<string, DirectoryPerson>()
+  for (const person of results) {
+    if (person?.EntityType !== 'User' || person.IsResolved !== true || typeof person.Key !== 'string') continue
+    // A short name could be reassigned to the site's default domain when saved.
+    const login = person.Key.replace(/^i:0#\.w\|/i, '')
+    if (login.length > 255 || /[\x00-\x1f]/.test(login) || !/^[^\\/@|\s]+\\[^\\/@|\s]+$/.test(login)) continue
+    const key = login.toLowerCase()
+    if (people.has(key)) continue
+    const name = typeof person.DisplayText === 'string' ? person.DisplayText.trim() : ''
+    const email = typeof person.EntityData?.Email === 'string' ? person.EntityData.Email.trim() : ''
+    people.set(key, { login, name: name || login, email })
+    if (people.size === suggestionLimit) break
+  }
+  return [...people.values()]
+}
 
 function user(raw: Entity): SiteUser {
-  if (typeof raw.LoginName !== 'string' || !raw.LoginName || (raw.PrincipalType && raw.PrincipalType !== 1))
+  if (typeof raw.LoginName !== 'string' || !raw.LoginName || /^c:/i.test(raw.LoginName.trim())
+    || (raw.PrincipalType !== undefined && raw.PrincipalType !== 1))
     throw new SpError('Kullanıcı hesabı doğrulanamadı.')
   return { Id: checkId(raw.Id), LoginName: raw.LoginName, Title: raw.Title || raw.LoginName, Email: raw.Email }
 }
@@ -60,10 +92,59 @@ export class SharePointClient implements Store {
     return { ...user(identity), isOwner, Groups }
   }
 
+  /** Search without adding anyone to the site's user information list. */
+  async searchPeople(query: string, signal?: AbortSignal): Promise<DirectoryPerson[]> {
+    const term = query.trim()
+    if (term.length < 3) return []
+    if (term.length > 255 || /[\x00-\x1f]/.test(term)) throw new SpError('Geçersiz kişi araması.')
+    const result = await this.rest.post(peopleSearchPath, {
+      queryParams: {
+        __metadata: { type: 'SP.UI.ApplicationPages.ClientPeoplePickerQueryParameters' },
+        QueryString: term, MaximumEntitySuggestions: suggestionLimit,
+        PrincipalSource: 15, PrincipalType: 1, // Users only, across the site's configured sources.
+        AllowEmailAddresses: false, AllowMultipleEntities: false, AllUrlZones: false,
+      },
+    }, undefined, signal)
+    return directoryPeople(result.ClientPeoplePickerSearchUser)
+  }
+
   /** SharePoint may add the resolved account to the site's user information list. */
   async ensureUser(login: string): Promise<SiteUser> {
-    if (!login?.trim() || /[\x00-\x1f]/.test(login)) throw new SpError('Geçersiz kullanıcı hesabı.')
+    if (!login?.trim() || /^c:/i.test(login.trim()) || /[\x00-\x1f]/.test(login)) throw new SpError('Geçersiz kullanıcı hesabı.')
     return user(await this.rest.post('web/ensureuser', { logonName: login.trim() }))
+  }
+
+  async resolveGroupPrincipal(principal: typeof everyone): Promise<GroupPrincipal> {
+    if (principal.kind !== everyone.kind || principal.login !== everyone.login || !(await this.currentUser()).isOwner)
+      throw new SpError('Bu grup için site sahibi yetkisi gerekli.', 403)
+    const raw = await this.rest.post('web/ensureuser', { logonName: everyone.login })
+    if (raw.LoginName !== everyone.login || raw.PrincipalType !== 4)
+      throw new SpError('SharePoint Everyone kimliğini doğrulamadı.', 409)
+    return { ...everyone, id: checkId(raw.Id) }
+  }
+
+  private async readerMembership(principal: GroupPrincipal) {
+    if (!isEveryonePrincipal(principal)) throw new SpError('Grup kimliği doğrulanamadı.', 403)
+    const path = 'web/sitegroups(' + await groupInfo(this.rest, groups.reader) + ')/users'
+    const rows = await this.rest.all(path + '?$select=Id,LoginName,PrincipalType&$filter=Id%20eq%20' + principal.id, 2)
+    if (rows.length && (rows.length !== 1 || rows[0].Id !== principal.id ||
+        rows[0].LoginName !== principal.login || rows[0].PrincipalType !== 4))
+      throw new SpError('SharePoint grup üyeliği doğrulanamadı.', 403)
+    return { path, member: rows.length === 1 }
+  }
+
+  async hasReaderPrincipal(principal: GroupPrincipal) {
+    return (await this.readerMembership(principal)).member
+  }
+
+  // Broad claims must never pass through the general-purpose group writer.
+  async setReaderPrincipal(principal: GroupPrincipal, active: boolean) {
+    if (typeof active !== 'boolean' || !(await this.currentUser()).isOwner)
+      throw new SpError('Grup yönetimi için site izni gerekli.', 403)
+    const { path, member } = await this.readerMembership(principal)
+    if (member === active) return
+    if (active) await this.rest.post(path, { __metadata: { type: 'SP.User' }, LoginName: principal.login })
+    else await this.rest.post(path + '/removeById(' + principal.id + ')')
   }
 
   async changeGroup(group: string, login: string, add: boolean): Promise<void> {

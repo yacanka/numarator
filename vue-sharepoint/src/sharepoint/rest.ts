@@ -4,6 +4,7 @@ import { readBatchSize, SpError } from './store.ts'
 // Only parsed verbose OData responses are exposed to the SharePoint adapters.
 export type Entity = Record<string, any>
 const verbose = 'application/json;odata=verbose'
+export const peopleSearchPath = 'SP.UI.ApplicationPages.ClientPeoplePickerWebServiceInterface.ClientPeoplePickerSearchUser'
 const hints: Record<number, string> = {
   400: 'Alanları, benzersiz değerleri ve sorguyu kontrol edin.',
   401: 'Kullanıcı oturumu doğrulanamadı.',
@@ -93,7 +94,7 @@ export class SharePointRest {
 
   private async request<T>(path: string, options: Options, decode: (response: Response) => Promise<T>): Promise<T> {
     const { signal, method = 'GET', body } = options
-    const writing = method === 'POST' && path !== 'contextinfo' && path !== '$batch'
+    const writing = method === 'POST' && path !== 'contextinfo' && path !== '$batch' && path !== peopleSearchPath
     const url = new URL(this.root + path)
     if (!url.href.startsWith(this.root)) throw new SpError('Geçersiz sunucu yolu.')
     signal?.throwIfAborted()

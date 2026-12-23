@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createVueHarness, flushPromises } from '../../test-support/vue.ts'
+import { createVueHarness, deferred, flushPromises } from '../../test-support/vue.ts'
 
 const viewer = { code: 'reader', name: 'Okur', is_default: true, permissions: ['documents.view'], user_count: 1 }
 const creator = { code: 'author', name: 'Yazar', permissions: ['documents.view', 'files.view'], user_count: 2 }
@@ -40,6 +40,90 @@ test('the owner assigns Windows users and can reconcile an account using its dis
   assert.deepEqual({ ...calls[1][0] }, { id: 8, version: '"9"', role: 'author', is_active: false })
   assert.equal(calls[1][1], catalog.version)
   assert.equal(state.editor, false)
+})
+
+test('account input cancels stale suggestions, keeps manual text after errors and stops on close', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  const pending = deferred<unknown>()
+  const person = { login: 'OTHER\\sample', name: 'Örnek Hesap', email: '' }
+  const searchPeople = context.mock.fn(async (query: string, signal: AbortSignal) => {
+    if (query === 'sam') return pending.promise
+    if (query === 'manual') throw new Error('offline')
+    return { data: [person] }
+  })
+  const harness = createVueHarness({ '@/api/accounts': { accountsApi: { searchPeople } } })
+  const view = harness.mount('@/components/AccountPicker.vue', { value: '', domain: 'SITE' })
+  assert.match(view.state.instructions, /SITE/)
+  const enter = async (value: string, delay = 300) => {
+    view.props.value = value
+    await flushPromises()
+    context.mock.timers.tick(delay)
+    await flushPromises()
+  }
+  await enter(' sa ')
+  await enter('saa', 100)
+  await enter('sam', 100)
+  assert.equal(searchPeople.mock.callCount(), 0)
+  await enter('sam')
+  assert.equal(searchPeople.mock.callCount(), 1)
+  await enter('sample')
+  assert.ok(searchPeople.mock.calls[0].arguments[1].aborted)
+  pending.resolve({ data: [] })
+  await flushPromises()
+  const input = () => view.find('NAutoComplete')!.props
+  assert.equal(input().options[0].label, person.login)
+  input().onSelect(person.login)
+  await enter(person.login)
+  assert.equal(searchPeople.mock.callCount(), 2)
+  assert.equal(input().options.length, 0)
+  await enter('manual')
+  assert.equal(input().value, 'manual')
+  assert.equal(input().options.length, 0)
+  assert.match(view.state.hint, /alınamadı/)
+  await enter('Everyone', 100)
+  assert.equal(input().options.length, 0)
+  await enter('Everyone')
+  assert.equal(input().options[0].value, 'c:0(.s|true')
+  await enter('c:0(.s|true')
+  assert.equal(input().options.length, 0)
+  assert.match(view.state.hint, /Everyone/)
+  assert.equal(searchPeople.mock.callCount(), 3)
+  await enter('sam')
+  view.unmount()
+  assert.ok(searchPeople.mock.calls.at(-1)!.arguments[1].aborted)
+})
+
+test('Everyone aliases and pasted claim require fresh consent and cannot inherit a previously selected admin role', async context => {
+  const saveGroup = context.mock.fn(async () => {})
+  const assign = context.mock.fn(async () => {})
+  const harness = createVueHarness({
+    '@/api/accounts': { accountsApi: {
+      roles: async () => ({ data: { data: catalog } }),
+      users: async () => ({ data: { data: [], defaultDomain: 'SITE', pagination: { total_pages: 1 } } }),
+      assign, saveGroup,
+    } },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 3, is_superuser: true } }) },
+  })
+  const view = harness.mount('@/views/UsersView.vue')
+  context.after(view.unmount)
+  await flushPromises()
+  const state = view.state
+  state.open()
+  state.role = 'admin'
+  for (const text of ['EVERYONE', 'Herkes', ' c:0(.s|true ']) {
+    state.login = text
+    await flushPromises()
+    assert.equal(state.groupMode, true)
+    assert.equal(state.canSave, false)
+    await state.save()
+    state.confirmed = true
+  }
+  assert.equal(saveGroup.mock.callCount(), 0)
+  await state.save()
+  assert.equal(assign.mock.callCount(), 0)
+  assert.deepEqual({ ...saveGroup.mock.calls[0].arguments[0] }, {
+    kind: 'everyone', login: 'c:0(.s|true', role: 'viewer', is_active: true, confirmed: true, version: '',
+  })
 })
 
 test('the settings page keeps group controls locked without site owner rights', async context => {

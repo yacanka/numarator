@@ -46,6 +46,38 @@ Yalnızca yöneticiler sol menüdeki **Yönetici** grubunu görür. Bu gruptan *
 
 Tarih hesapları İstanbul saatini ve REST yanıtındaki sunucu saatini kullanır. Haftalar ISO takvimine göre hesaplanır. Sayaçlar kayıpsız ondalık metinle saklanır. Dönem değişikliklerinde ilgili dönemin en yüksek değerinden devam edilir. Belge numarası 200 karakterle sınırlıdır. Kullanıcı kodu yeni numaralarda ve önizlemelerde kısa kullanıcı adıdır. Önceden üretilen belge numaraları değişmez. Tarayıcı, doğrulama desenlerinde bazı karmaşık tekrarları, ileri/geri bakışları ve geri başvuruları reddeder. Mevcut özel desenleri yeniden kullanmadan önce sınayın.
 
+**Kullanıcılar → Kullanıcı ekle** ekranında site sahibi, **Kurumsal hesap** alanına
+ad soyad veya kullanıcı adının en az üç karakterini yazarak SharePoint kişi
+önerilerini görebilir. Arama kapsamını sitenin People Picker ayarları belirler.
+Bir öneri seçtiğinizde tam Windows hesap adı aynı alana yazılır. Öneri seçmeden
+de kullanıcı adını elle girebilir veya seçtiğiniz hesabı değiştirebilirsiniz.
+**Kaydet ve eşitle** alanın son değerini doğrular ve seçilen rolü atar.
+
+### Everyone ile toplu İzleyici erişimi
+
+Site sahibi aynı alana **Everyone**, **Herkes** veya `c:0(.s|true` yazabilir.
+İzleyici rolü sabittir. Kapsamı onaylayıp **Kaydet ve eşitle** seçeneğine
+basınca SharePoint'te kimliği doğrulanmış ve uygulama sayfasına erişebilen
+kullanıcılar tek tek eklenmeden giriş yapabilir. Sayfanın ve SiteAssets
+dosyalarının izinleri değişmez. Everyone başlangıçta kapalıdır.
+
+- Bireysel atamalar önceliklidir. Pasif, bekleyen veya tutarsız bireysel
+  atamalar Everyone üzerinden uygulamaya giriş sağlamaz. Site sahipleri
+  mevcut yetkilerini korur. Her kullanıcı kendi SharePoint kimliğiyle çalışır.
+- Everyone etkinleştirildiğinde `NUM_Readers` grubuna eklenir. **Pasif hesaplar
+  dahil herkes bu gruba açık listelere doğrudan erişebilir.** Buna belge,
+  kullanıcı ve profil bilgileri dahildir. Bu kapsam uygun değilse Everyone'ı
+  etkinleştirmeyin.
+- Uygulama `NUM_Settings` içindeki grup atamasını ve `NUM_Readers` üyeliğini
+  doğrular. İzleyici (`viewer`) rolünde standart görüntüleme izinleri dışında
+  izin varsa Everyone kullanılamaz. AD güvenlik grupları henüz desteklenmez.
+- Kapatmak için **Kullanıcılar → Everyone → Düzenle** altında **Pasif** seçin
+  ve onaylayın. Kesinti olursa **Eşitle** ile tekrar deneyin. İşlem doğrulanana
+  kadar uygulama grup üzerinden erişim vermez. SharePoint liste izinleri için
+  `NUM_Readers` üyeliğini ayrıca kontrol edin.
+
+### Üretim ve belgeler
+
 **Üretim** menüsünde aktif bir format seçin. Liste seçenekleri ve düzenlenebilir
 alanlar sırayla açılır. Önceki adımın başlığına tıklayarak girişinizi değiştirebilirsiniz.
 Önizlemede sayaç ve kontrol basamağı için `#`, rastgele karakterler için `X` görünür.
@@ -186,7 +218,7 @@ Bakım modu uygulama arayüzü içindir. Liste izinleri ve bağımsız entegrasy
 
 - İlk site sahibi **Sistem ve kurtarma** sayfasında önce salt okunur denetimi görür. `KUR` ile yalnızca uygulamanın işaretli ad alanında listeler, alanlar, dizinler, izin düzeyi, gruplar, başlangıç rolleri ve yayımlama kaydı hazırlanır. Aynı adlı yabancı nesne devralınmaz. Kurulum mevcut kayıtları temizlemez.
 - **Site İçeriği → Numaratör** bağlantı listesi site sahiplerine ve `NUM_Admins` grubuna açılır. Kurulum 21 teknik listeyi bağlantılarını doğruladıktan sonra gizler. Liste adresleri, kimlikleri ve izinleri korunur. Gizlemek erişim iznini değiştirmez.
-- Etkin kullanıcı ataması ve eşleşen grup üyelikleri olmayan kullanıcılar ana sayfada erişim uyarısı görür. Bağlantı kesilirse **Tekrar dene** ile yeniden giriş yapılır. İstatistikler yalnızca panel yetkisiyle yüklenir.
+- Site sahipliği, doğrulanmış bireysel atama veya geçerli Everyone erişimi bulunmayan kullanıcılar ana sayfada erişim uyarısı görür. Bağlantı kesilirse **Tekrar dene** ile yeniden giriş yapılır. İstatistikler yalnızca panel yetkisiyle yüklenir.
 - 21 teknik liste kullanılır. `Categories`, `Formats`, `FormatVersions`, `Sequences`, `Documents`, `Operations`, `Attachments`, `Users`, `Roles`, `Integrations`, `AuditLogs`, `Settings`, `Profiles`, `SavedLists`, `Favorites`, `SegmentFavorites`, `Feedback`, `FeedbackReads`, `Announcements`, `AnnouncementReads` ve `DocumentStatuses` adlarının tamamı `NUM_` öneki alır. Profil listesine erişimi olan kullanıcılar tüm profilleri okuyabilir. Normal kullanıcılar yalnızca kendi profilini düzenleyebilir. Kişisel listelerde okuma ve düzenleme kayıt sahibiyle sınırlıdır.
 - Rol tanımları 17 uygulama izni içerir. SharePoint grupları Readers, Operators, Designers, Uploaders, Downloaders ve Admins liste düzeyinde yetki verir. Üyelik değişikliklerini site sahibi yapar. Kesintide atama beklemede kalır. Kullanıcılar ekranındaki **Eşitle** eylemini kullanın. Site sahipleri ve izin mirasını kesen kurulum hesabı tam denetimi korur.
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
