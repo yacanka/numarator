@@ -14,6 +14,8 @@ import { useDocumentFilters } from '@/composables/useDocumentFilters'
 import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
 import { useNarrowScreen } from '@/composables/useNarrowScreen'
 import { useFormatsStore } from '@/stores/formats'
+import { documentLabel, hasRevisions } from '@/components/document/revision'
+import RevisionBadge from '@/components/document/RevisionBadge.vue'
 import HistoricalImport from '@/components/document/HistoricalImport.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { GeneratedDocument } from '@/types'
@@ -255,12 +257,15 @@ function handlePageSizeChange(pageSize: number) {
 }
 
 function renderDocumentNumber(row: GeneratedDocument) {
-  const link = h(RouterLink, { to: `/documents/${row.id}`, class: 'number' }, {
+  const link = h(RouterLink, { to: `/documents/${row.id}`, class: 'number', 'aria-label': documentLabel(row) }, {
     default: () => row.document_number,
   })
-  return row.is_historical
-    ? h('div', [link, h('div', { class: 'historical-source' }, 'Geçmiş belge')])
-    : link
+  if (!row.is_historical && !row.document_name && !hasRevisions(row)) return link
+  return h('div', [
+    link, h(RevisionBadge, { document: row }),
+    row.document_name && h('div', { class: 'document-title' }, row.document_name),
+    row.is_historical && h('div', { class: 'historical-source' }, 'Geçmiş belge'),
+  ])
 }
 
 function renderFormat(row: GeneratedDocument) {
@@ -277,7 +282,7 @@ function renderStatus(row: GeneratedDocument) {
     value: row.status,
     options: rowStatusOptions(row),
     renderLabel: renderStatusOption,
-    'aria-label': row.document_number + ' durumu',
+    'aria-label': documentLabel(row) + ' durumu',
     size: 'small',
     disabled: saving.value || loading.value || isStatusUpdating(row.id),
     loading: isStatusUpdating(row.id),
@@ -391,7 +396,7 @@ async function submitBulk() {
 
     <n-card size="small" style="margin-bottom: 16px">
       <div class="filter-row">
-        <n-input v-model:value="searchQuery" clearable placeholder="Numara ara..." style="width: 240px" />
+        <n-input v-model:value="searchQuery" clearable placeholder="Numara veya belge adı ara" style="width: 240px" />
         <n-date-picker v-model:formatted-value="dateFrom" type="date" clearable value-format="yyyy-MM-dd"
           format="dd.MM.yyyy" placeholder="Başlangıç" style="width:160px" />
         <n-date-picker v-model:formatted-value="dateTo" type="date" clearable value-format="yyyy-MM-dd"
@@ -453,17 +458,21 @@ async function submitBulk() {
         </n-checkbox>
         <n-card v-for="row in documents" :key="row.id" size="small" class="document-card">
           <n-space align="center" :wrap="false">
-            <n-checkbox :aria-label="row.document_number + ' seç'" :checked="selectedIds.includes(row.id)"
+            <n-checkbox :aria-label="documentLabel(row) + ' seç'" :checked="selectedIds.includes(row.id)"
               :disabled="busy" @update:checked="toggleRow(row.id, $event)" />
-            <router-link class="number" :to="`/documents/${row.id}`">{{ row.document_number }}</router-link>
+            <div>
+              <router-link class="number" :aria-label="documentLabel(row)" :to="`/documents/${row.id}`">{{ row.document_number }}</router-link>
+              <revision-badge :document="row" />
+              <div v-if="row.document_name" class="document-title">{{ row.document_name }}</div>
+            </div>
           </n-space>
           <div>{{ row.format_code }} · {{ row.format_name }}</div>
           <div v-if="row.is_historical" class="historical-source">Geçmiş belge</div>
-          <div v-else>Sıra {{ row.sequence_value }} · {{ creatorName(row.generated_by_username) || '—' }}</div>
+          <div v-else>Sıra {{ row.sequence_value ?? '—' }} · {{ creatorName(row.generated_by_username) || '—' }}</div>
           <div>{{ renderDate(row) }}</div>
           <n-select
             v-if="allowedStatuses.length"
-            :aria-label="row.document_number + ' durumu'" :value="row.status"
+            :aria-label="documentLabel(row) + ' durumu'" :value="row.status"
             :options="rowStatusOptions(row)" :render-label="renderStatusOption" :disabled="saving || loading || isStatusUpdating(row.id)"
             :loading="isStatusUpdating(row.id)" style="margin-top: 12px"
             @update:value="handleStatusChange(row, $event)"
@@ -548,6 +557,7 @@ async function submitBulk() {
   .documents-header { grid-template-columns: minmax(0, 1fr); }
   .document-actions { grid-column: 1; justify-self: center; }
 }
+:deep(.document-title) { overflow-wrap: anywhere; font-size: 13px; margin-top: 2px; }
 .historical-source { font-size: 12px; color: var(--n-text-color-3, inherit); }
 .actions { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .document-card { overflow-wrap: anywhere; }

@@ -3,9 +3,9 @@
 GRANTS = {
     'dashboard.view': 'Paneli görüntüle',
     'documents.view': 'Belgeleri görüntüle',
-    'numbers.generate': 'Numara üret',
+    'numbers.generate': 'Numara üret ve revizyon atlat',
     'numbers.bulk_generate': 'Toplu numara üret',
-    'numbers.status': 'Durum değiştir ve belge notunu düzenle',
+    'numbers.status': 'Durum değiştir, belge adını ve notunu düzenle',
     'numbers.cancel': 'Numara iptal et',
     'documents.export': 'Excel indir',
     'files.view': 'Ekleri listele',

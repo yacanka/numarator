@@ -2,6 +2,7 @@
 import json
 
 import django_filters
+from django.db.models import Q
 from django.db.models.fields.json import KeyTransform
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -20,7 +21,7 @@ class GeneratedDocumentFilter(django_filters.FilterSet):
     )
     category = django_filters.NumberFilter(field_name='format__category_id')
     status = django_filters.CharFilter(lookup_expr='exact')
-    search = django_filters.CharFilter(field_name='document_number', lookup_expr='icontains')
+    search = django_filters.CharFilter(method='filter_search')
     date_from = django_filters.DateFilter(field_name='generated_at', lookup_expr='date__gte')
     date_to = django_filters.DateFilter(field_name='generated_at', lookup_expr='date__lte')
     generated_by = django_filters.NumberFilter(field_name='generated_by__id')
@@ -28,6 +29,9 @@ class GeneratedDocumentFilter(django_filters.FilterSet):
     class Meta:
         model = GeneratedDocument
         fields = ['format_id', 'category', 'status', 'generated_by']
+
+    def filter_search(self, queryset, name, value):
+        return queryset.filter(Q(document_number__icontains=value) | Q(document_name__icontains=value))
 
     def filter_segments(self, queryset, name, value):
         if not has_permission(self.request.user, 'formats.view'):

@@ -62,7 +62,7 @@ export function relations(db:Store) {
             !data.imported_by_username || !Number.isFinite(Date.parse(data.imported_at))))
           return fail('Geçmiş belge aktarım bilgileri eksik.',409)
         return {Title:label(data.document_number),NumDocumentNumber:label(data.document_number),
-          NumFormat:f.NumKey,FormatLookupId:f.Id,NumStatus:data.status,NumSequence:imported?null:String(data.sequence_value),
+          NumFormat:f.NumKey,FormatLookupId:f.Id,NumStatus:data.status,NumSequence:data.sequence_value==null?null:String(data.sequence_value),
           NumActor:imported?null:String(data.generated_by),GeneratedById:data.generated_by,NumLogin:imported?null:label(data.generated_by_username),
           NumReference:data.external_reference||null}
       }

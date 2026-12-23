@@ -52,9 +52,9 @@ class DocumentExportTests(TestCase):
     def test_filtered_export_is_unpaginated_and_uses_safe_excel_types(self):
         sheet = self.workbook(format_id=self.first.id, page=2, page_size=1).active
         self.assertEqual(sheet.freeze_panes, 'B5')
-        self.assertEqual(sheet.auto_filter.ref, 'A4:N6')
-        self.assertEqual(sheet.max_column, 14)
-        self.assertIn('A1:N1', sheet.merged_cells)
+        self.assertEqual(sheet.auto_filter.ref, 'A4:P6')
+        self.assertEqual(sheet.max_column, 16)
+        self.assertIn('A1:P1', sheet.merged_cells)
         self.assertIn('ORDER', sheet['A3'].value)
         self.assertEqual(sheet['A5'].value, '=2+2')
         self.assertEqual(sheet['A5'].data_type, 's')
@@ -138,11 +138,21 @@ class DocumentExportTests(TestCase):
         GeneratedDocument.objects.get(document_number='TKL-01').cancel(reason='Eski gerekçe')
         sheet = self.workbook(status='cancelled').active
         self.assertEqual([cell.value for cell in sheet[4][9:]], [
-            'İptal', 'Dış referans', 'Kaynak', 'Aktaran', 'Aktarım tarihi',
+            'İptal', 'Dış referans', 'Kaynak', 'Aktaran', 'Aktarım tarihi', 'Belge adı', 'Revizyon',
         ])
-        self.assertEqual([cell.value for cell in sheet[5][11:]], ['Üretim', None, None])
+        self.assertEqual([cell.value for cell in sheet[5][11:]], ['Üretim', None, None, None, 1])
         self.assertIsInstance(sheet['J5'].value, datetime)
         self.assertNotIn('Eski gerekçe', [cell.value for cell in sheet[5]])
+
+    def test_name_search_and_literal_text_for_all_revisions(self):
+        doc = GeneratedDocument.objects.get(document_number='000123')
+        doc.document_name = '=SUM(1)'
+        doc.save(update_fields=['document_name'])
+        doc.create_revision(self.admin)
+        sheet = self.workbook(search='sum').active
+        self.assertEqual([cell.value for cell in sheet['P'][4:]], [2, 1])
+        self.assertEqual(sheet['O5'].value, '=SUM(1)')
+        self.assertEqual(sheet['O5'].data_type, 's')
 
     def test_sheet_rollover_preserves_all_numbers(self):
         with patch('apps.documents.export.MAX_DATA_ROWS', 2):

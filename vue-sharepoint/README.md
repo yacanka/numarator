@@ -113,10 +113,22 @@ Notlar Excel raporuna ve harici entegrasyon yanıtlarına eklenmez.
 Köşeli parantezli yer tutucularda segment anahtarı görünür. Örneğin `dept` anahtarını ve
 `Birim` etiketini kullanırsanız önizlemede `[DEPT]`, üretim adımının başlığında **Birim** görünür.
 
+**Belge adı** isteğe bağlıdır. Belgeyi görüntüleme ve durum değiştirme izinleriyle üretim sonucunda
+veya belge detayında en fazla 200 karakterlik bir ad kaydedebilir ya da mevcut adı temizleyebilirsiniz.
+**Belgeler** ekranında numara veya adla arama yapabilirsiniz. Excel raporu adı ve revizyon numarasını içerir.
+
+**Belgeler → Belge detayı → Revizyon atlat** aynı numara için yeni bir kayıt oluşturur.
+Belge görüntüleme ve numara üretme izinleri gerekir. Geçmişten aktarılan belgeler dahil,
+yalnızca son revizyon üzerinden ilerleyebilirsiniz. İptal edilmiş belgelerde işlem kapalıdır.
+Ad, durum ve numara bilgileri devralınır. Notlar ve ekler önceki kayıtta kalır.
+İkinci revizyondan itibaren her satırda numaranın yanında revizyon görünür.
+**Revizyon geçmişi** üzerinden önceki kayıtları açabilirsiniz. Kopyalama yalnızca numarayı alır.
+Yeni revizyon sıra sayacını ilerletmez. Belge toplamına ve işlemi yapan kişinin o günkü üretimine eklenir.
+
 **Belgeler → Oluşturan** alanında **Ben** seçeneği, hesabınıza bağlı
 entegrasyonların ürettiklerini de getirir. Bir kullanıcı arayabilir veya
 **Tüm kullanıcılar** seçeneğine dönebilirsiniz. Filtre seçimleri aynı hesap
-ve tarayıcıda korunur. Numara araması sekme kapatılınca silinir.
+ve tarayıcıda korunur. Numara ve belge adı araması sekme kapatılınca silinir.
 **Filtreleri temizle** kayıtlı filtreleri sıfırlar. Format bağlantıları
 kayıtlı filtrelerinizi değiştirmez.
 
@@ -128,7 +140,7 @@ Admin **Duyurular** ekranında başlık, metin, tür, hedef kitle, gösterim sı
 
 Girişte duyurular tek pencerede sırayla görünür. Son sayfadaki **Tümünü Okudum** düğmesi gösterilen duyuruları hesabınızda onaylar. Onay vermeden kapatırsanız uygun duyurular bir sonraki girişte tekrar gösterilir. Onaydan sonra **Bir kez**, **Günde bir kez** veya **Her girişte** kuralı uygulanır. Düzenlenen duyurunun yeni sürümü tekrar gösterilir. Bakım ve devre dışı sayfası duyurulardan bağımsızdır.
 
-**Kullanım Analizi** yalnızca adminlere açıktır. Dönem, format, kategori, kullanıcı ve kaynak filtrelerini seçip **Uygula** düğmesine basın. İlk açılışta son 30 gün önceki 30 günle karşılaştırılır. Karşılaştırma için özel tarihler de girebilirsiniz. Seçilen dönemde üretilen her numara, iptal edilenler dahil, bir kez sayılır. Durum oranları güncel duruma göredir. Kullanıcı tablosu sadece arayüz üretimlerini içerir. Kullanıcı seçilince bu kural bütün rapora uygulanır.
+**Kullanım Analizi** yalnızca adminlere açıktır. Dönem, format, kategori, kullanıcı ve kaynak filtrelerini seçip **Uygula** düğmesine basın. İlk açılışta son 30 gün önceki 30 günle karşılaştırılır. Karşılaştırma için özel tarihler de girebilirsiniz. Seçilen dönemde oluşturulan her revizyon, iptal edilenler dahil, bir kez sayılır. Durum oranları güncel duruma göredir. Kullanıcı tablosu sadece arayüz üretimlerini içerir. Kullanıcı seçilince bu kural bütün rapora uygulanır.
 
 `NUM_Announcements` listesini doğrudan okuyabilen kişiler hedef dışında olsalar bile metinleri görebilir. Hedefleme uygulama içinde çalışır. Duyurularda gizli bilgi paylaşmayın. Normal kullanıcılar `NUM_AnnouncementReads` listesinde kendi onay kayıtlarına erişir.
 
@@ -228,7 +240,11 @@ Bakım modu uygulama arayüzü içindir. Liste izinleri ve bağımsız entegrasy
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
 
-## Lookup ve kalıcı kimlikler · şema 11
+## Lookup ve kalıcı kimlikler · şema 12
+
+Şema 12 mevcut belgeleri ilk revizyon olarak okur. İlk kaydın `NumNumber` değeri
+numarayı tüm formatlar için ayırır. Yeni revizyonlar bu anahtara revizyon numarasını ekler.
+Numara doğrulaması son revizyonun durumunu, kimlikle sorgulama ilgili kaydı döndürür.
 
 Canlı kurulumu [kurulum rehberine](deployment/KURULUM.md) göre sıfırdan yapın.
 Test kurulumundaki listeler ve sayaçlar kullanılmaz. Aynı sitede başka bir

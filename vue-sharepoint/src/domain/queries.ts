@@ -26,7 +26,10 @@ function matches(doc:Document,format:DocumentFormat,f:Filters,segments:[string,s
   if (f.generated_by && doc.generated_by!==f.generated_by) return false
   if (f.external_reference!==undefined && doc.external_reference!==f.external_reference) return false
   if (f.document_number && doc.document_number!==f.document_number) return false
-  if (f.search && !doc.document_number.toLowerCase().includes(f.search.toLowerCase())) return false
+  if (f.search) {
+    const term = f.search.toLowerCase()
+    if (!doc.document_number.toLowerCase().includes(term) && !doc.document_name?.toLowerCase().includes(term)) return false
+  }
   if (!f.date_from && !f.date_to) return true
   const day = dayKey(new Date(doc.generated_at))
   return (!f.date_from || day>=f.date_from) && (!f.date_to || day<=f.date_to)

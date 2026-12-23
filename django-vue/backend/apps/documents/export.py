@@ -27,6 +27,7 @@ COLUMNS = (
     ('Durum', 19), ('Sıra', 14), ('Oluşturan', 22), ('Oluşturulma', 23),
     ('Kullanım', 23), ('İptal', 23), ('Dış referans', 27),
     ('Kaynak', 20), ('Aktaran', 22), ('Aktarım tarihi', 23),
+    ('Belge adı', 32), ('Revizyon', 12),
 )
 LAST_COLUMN = get_column_letter(len(COLUMNS))
 INVALID_XML = re.compile(r'[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]')
@@ -142,6 +143,7 @@ def _document_row(sheet, record, style):
         created.date() if batch else created, _local_time(record.used_at), _local_time(record.cancelled_at),
         record.external_reference, 'Geçmiş belge' if batch else 'Üretim',
         batch.imported_by_username if batch else None, _local_time(batch.imported_at) if batch else None,
+        record.document_name, record.revision_number,
     )
     return [_cell(sheet, value, record.status if index == 4 else style) for index, value in enumerate(values)]
 
@@ -177,7 +179,7 @@ class DocumentExportMixin:
         queryset = self.filter_queryset(self.get_queryset()).select_related('format__category', 'status_definition').only(
             'document_number', 'format__category__name', 'format__code', 'format__name',
             'status_definition__name', 'status_definition__color', 'sequence_value', 'generated_by__username', 'generated_at',
-            'used_at', 'cancelled_at', 'external_reference',
+            'used_at', 'cancelled_at', 'external_reference', 'document_name', 'revision_number',
             'historical_import__imported_by_username', 'historical_import__imported_at',
         )
         timestamp = timezone.localtime(timezone=REPORT_ZONE)

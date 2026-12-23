@@ -2,6 +2,8 @@
 import { ref, watch } from 'vue'
 import { NButton, NCard, NEmpty, NIcon, NSkeleton, useMessage } from 'naive-ui'
 import { CopyOutline, PersonOutline, TimeOutline } from '@vicons/ionicons5'
+import { documentLabel } from './revision'
+import RevisionBadge from '@/components/document/RevisionBadge.vue'
 import { documentsApi } from '@/api/documents'
 import { creatorName } from '@/files/creator'
 import type { GeneratedDocument } from '@/types'
@@ -74,12 +76,13 @@ async function copy(number: string) {
       <ul v-else>
         <li v-for="row in rows" :key="row.id">
           <div class="identity">
-            <strong>{{ row.document_number }}</strong>
+            <div><strong>{{ row.document_number }}</strong><revision-badge :document="row" /></div>
+            <div v-if="row.document_name">{{ row.document_name }}</div>
             <span>{{ row.format_name }}</span>
           </div>
           <span v-if="scope === 'all'" class="creator">{{ creatorName(row.generated_by_username) || '—' }}</span>
           <time :datetime="row.generated_at">{{ date.format(new Date(row.generated_at)) }}</time>
-          <n-button class="copy" quaternary circle :aria-label="row.document_number + ' numarasını kopyala'"
+          <n-button class="copy" quaternary circle :aria-label="documentLabel(row) + ' numarasını kopyala'"
             title="Numarayı kopyala" @click="copy(row.document_number)">
             <template #icon><n-icon :component="CopyOutline" /></template>
           </n-button>
@@ -112,7 +115,7 @@ li {
 }
 li + li { border-top: 1px solid var(--divider); }
 .identity { flex: 1; min-width: 0; }
-strong { display: block; color: var(--app-text-color); font: 600 15px/1.5 ui-monospace, monospace; user-select: all; }
+strong { color: var(--app-text-color); font: 600 15px/1.5 ui-monospace, monospace; user-select: all; }
 .creator { flex: 0 1 25%; }
 time { font-variant-numeric: tabular-nums; }
 @media (max-width: 680px) {

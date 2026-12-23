@@ -386,6 +386,26 @@ class PrivateApiTests(TestCase):
         self.assertFalse(response.data['data']['valid'])
         self.assertEqual(response.data['data']['status'], 'cancelled')
 
+    def test_validation_selects_the_latest_revision_while_replay_keeps_the_original_id(self):
+        first = self.generate().data['data']
+        document = GeneratedDocument.objects.get(pk=first['id'])
+        latest = document.create_revision(self.user)
+        latest.cancel()
+        # Chronological order can differ from revision order, especially after an import.
+        GeneratedDocument.objects.filter(pk=document.pk).update(generated_at=timezone.now() + timedelta(days=1))
+        validated = self.client.post(
+            '/api/private/v1/numbers/validate/', {'document_number': document.document_number},
+            format='json', **self.auth_headers,
+        ).data['data']
+        self.assertEqual(validated['document']['id'], latest.pk)
+        self.assertEqual(validated['document']['revision_number'], 2)
+        self.assertFalse(validated['valid'])
+        replay = self.generate()
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.data['data']['id'], document.pk)
+        self.assertFalse(replay.data['data']['is_latest'])
+        self.assertEqual(GeneratedDocument.objects.count(), 2)
+
     def test_validation_and_filter_preserve_document_number_whitespace(self):
         self.document_format.segments_config = [
             {'type': 'context', 'config': {'key': 'branch'}},

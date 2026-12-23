@@ -262,7 +262,7 @@ class PrivateNumberViewSet(
         serializer = PrivateNumberValidationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         document = self.get_queryset().filter(
-            document_number=serializer.validated_data['document_number']
+            document_number=serializer.validated_data['document_number'], is_latest=True,
         ).first()
         if document is None:
             return Response({'success': True, 'data': {'exists': False, 'valid': False}})

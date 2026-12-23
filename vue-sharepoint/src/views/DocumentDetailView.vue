@@ -6,6 +6,10 @@ import { ArrowBackOutline, CopyOutline } from '@vicons/ionicons5'
 import { creatorName } from '@/files/creator'
 import { documentsApi, type DocumentDetail } from '@/api/documents'
 import DocumentAttachments from '@/components/document/DocumentAttachments.vue'
+import DocumentName from '@/components/document/DocumentName.vue'
+import DocumentRevisions from '@/components/document/DocumentRevisions.vue'
+import RevisionBadge from '@/components/document/RevisionBadge.vue'
+import ProductionResult from '@/components/production/ProductionResult.vue'
 import DocumentNotes from '@/components/document/DocumentNotes.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDocumentStatuses } from '@/composables/useDocumentStatuses'
@@ -16,10 +20,14 @@ const auth = useAuthStore()
 const message = useMessage()
 const doc = ref<DocumentDetail | null>(null)
 const error = ref('')
+const namePending = ref(false)
+const revising = ref(false)
 const { statusLabel, statusColor } = useDocumentStatuses()
 
-watch(() => route.params.id, async (id, _, onCleanup) => {
+watch([() => route.params.id, () => route.query?.result], async ([id], _, onCleanup) => {
   doc.value = null
+  namePending.value = false
+  revising.value = false
   error.value = ''
   if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) {
     error.value = 'Geçersiz belge kimliği.'
@@ -53,15 +61,17 @@ async function copyNumber() {
 
 <template>
   <main class="detail">
-    <n-button text @click="router.push({ name: 'Documents' })">
+    <n-button v-if="route.query?.result !== 'revision' || error" text @click="router.push({ name: 'Documents' })">
       <template #icon><n-icon><ArrowBackOutline /></n-icon></template>
       Belgeler
     </n-button>
     <n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
     <n-spin v-else-if="!doc" description="Belge yükleniyor" />
+    <production-result v-else-if="route.query?.result === 'revision' && (doc.revision_number ?? 1) > 1"
+      :key="doc.id" :document="doc" revision-result @close="router.push({ name: 'Documents' })" />
     <template v-else>
       <header>
-        <h1>{{ doc.document_number }}</h1>
+        <h1>{{ doc.document_number }}<revision-badge :document="doc" /></h1>
         <n-button quaternary circle aria-label="Belge numarasını kopyala" @click="copyNumber">
           <template #icon><n-icon><CopyOutline /></n-icon></template>
         </n-button>
@@ -69,6 +79,10 @@ async function copyNumber() {
           <span class="status-label" :style="{ '--status-color': statusColor(doc.status) }">{{ statusLabel(doc.status) }}</span>
         </n-tag>
       </header>
+      <document-name :key="'name-' + doc.id" :document="doc" :disabled="revising" @pending="namePending = $event"
+        @saved="doc = { ...doc, ...$event }" />
+      <document-revisions :key="'revisions-' + doc.id" :document="doc" :name-pending="namePending"
+        @busy="revising = $event" @refreshed="doc = { ...doc, ...$event, format_name: doc.format_name, format_code: doc.format_code }" />
       <div class="info">
         <n-card title="Belge bilgileri">
           <dl>
@@ -81,7 +95,7 @@ async function copyNumber() {
               <dt>Aktarım tarihi</dt><dd>{{ doc.imported_at ? date(doc.imported_at) : '—' }}</dd>
             </template>
             <template v-else>
-              <dt>Sıra numarası</dt><dd>{{ doc.sequence_value }}</dd>
+              <dt>Sıra numarası</dt><dd>{{ doc.sequence_value ?? '—' }}</dd>
               <dt>Oluşturan</dt><dd>{{ creatorName(doc.generated_by_username) || '—' }}</dd>
               <dt>Oluşturulma</dt><dd>{{ date(doc.generated_at) }}</dd>
             </template>

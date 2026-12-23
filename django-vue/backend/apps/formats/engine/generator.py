@@ -2,7 +2,7 @@ import hashlib
 import json
 import logging
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import timedelta
 from functools import cached_property
 from itertools import count, islice
@@ -126,23 +126,27 @@ class DocumentNumberGenerator:
     def _segment_order(segment_config: Dict[str, Any]) -> int:
         return int(segment_config.get('order', 0))
 
-    @contextmanager
     def generation_lock(self):
         """Serialize a format's generation before starting a transaction."""
-        lock_key = f'{self.LOCK_PREFIX}{self.format.id}'
-        # SQLite has a single writer even when two formats have separate counters.
-        if connection.vendor == 'sqlite':
-            lock_key = f'{self.LOCK_PREFIX}sqlite'
-        lock = getattr(cache, 'lock', lambda *args, **kwargs: None)(lock_key, self.LOCK_TIMEOUT)
-        if lock:
-            with self._redis_lock(lock):
-                yield
-            return
-        with self._thread_lock(lock_key):
-            yield
+        return self.document_write_lock(self.format.id)
 
+    @classmethod
+    def document_write_lock(cls, format_id=None):
+        """SQLite needs one writer even before reading a revision's source document.
+
+        Row-locking databases only need an extra lock for operations that allocate numbers.
+        """
+        if connection.vendor == 'sqlite':
+            format_id = 'sqlite'
+        elif format_id is None:
+            return nullcontext()
+        lock_key = f'{cls.LOCK_PREFIX}{format_id}'
+        lock = getattr(cache, 'lock', lambda *args, **kwargs: None)(lock_key, cls.LOCK_TIMEOUT)
+        return cls._redis_lock(lock, format_id) if lock else cls._thread_lock(lock_key)
+
+    @staticmethod
     @contextmanager
-    def _redis_lock(self, lock):
+    def _redis_lock(lock, format_id):
         acquired = lock.acquire(blocking=True, blocking_timeout=10)
         if not acquired:
             raise GenerationBusy()
@@ -154,11 +158,12 @@ class DocumentNumberGenerator:
             except RedisError:
                 # Release happens after commit. A lost connection or expired lease
                 # must not turn a committed result into an apparent failure.
-                logger.warning('Could not release generation lock for format=%s', self.format.id,
+                logger.warning('Could not release generation lock for format=%s', format_id,
                                exc_info=True)
 
+    @staticmethod
     @contextmanager
-    def _thread_lock(self, lock_key: str):
+    def _thread_lock(lock_key: str):
         with _local_locks_guard:
             lock = _local_locks.setdefault(lock_key, threading.Lock())
         with lock:
@@ -253,18 +258,21 @@ class DocumentNumberGenerator:
 
     @staticmethod
     def _is_number_collision(error, document_model) -> bool:
-        """Retry only the document-number unique constraint, not other failures."""
+        """Either the first revision or its newer head can block number allocation."""
         table = document_model._meta.db_table
         cause = error.__cause__
         if connection.vendor == 'sqlite':
-            return str(cause) == f'UNIQUE constraint failed: {table}.document_number'
+            conflict = f'UNIQUE constraint failed: {table}.document_number'
+            return str(cause) in (conflict, f'{conflict}, {table}.revision_number')
         constraint_name = getattr(getattr(cause, 'diag', None), 'constraint_name', None)
         if not constraint_name:
             return False
         with connection.cursor() as cursor:
             constraints = connection.introspection.get_constraints(cursor, table)
         constraint = constraints.get(constraint_name, {})
-        return constraint.get('unique', False) and constraint.get('columns') == ['document_number']
+        return constraint.get('unique', False) and constraint.get('columns') in (
+            ['document_number'], ['document_number', 'revision_number'],
+        )
 
     def _build_context(self, now, sequence_value, context_data=None, user=None) -> Dict[str, Any]:
         return {
@@ -308,7 +316,7 @@ class DocumentNumberGenerator:
 
         now = timezone.now()
         period = self.format.sequence_reset_period
-        documents = self.format.generated_documents.filter(historical_import__isnull=True)
+        documents = self.format.generated_documents.filter(historical_import__isnull=True, revision_number=1)
         if period != 'never':
             today = timezone.localdate(now)
             start = {

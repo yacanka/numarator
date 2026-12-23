@@ -54,6 +54,7 @@ class GeneratedDocumentSerializer(serializers.ModelSerializer):
         model = GeneratedDocument
         fields = [
             'id', 'document_number', 'format', 'format_code', 'format_name',
+            'document_name', 'name_revision', 'revision_number', 'is_latest',
             'status', 'sequence_value',
             'context_data', 'metadata',
             'external_reference',
@@ -61,7 +62,35 @@ class GeneratedDocumentSerializer(serializers.ModelSerializer):
             'is_historical', 'imported_by', 'imported_by_username', 'imported_at',
             'generated_at', 'used_at', 'cancelled_at', 'cancellation_reason',
         ]
-        read_only_fields = ['id', 'document_number', 'sequence_value', 'generated_at']
+        read_only_fields = ['id', 'document_number', 'sequence_value', 'generated_at',
+                            'document_name', 'name_revision', 'revision_number', 'is_latest']
+
+
+class RevisionResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = GeneratedDocumentSerializer()
+
+
+class DocumentNameSerializer(serializers.Serializer):
+    document_name = serializers.CharField(max_length=200, allow_blank=True)
+    name_revision = serializers.IntegerField()
+
+
+class DocumentNameResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    data = DocumentNameSerializer()
+
+
+class DocumentNameUpdateSerializer(serializers.Serializer):
+    document_name = serializers.CharField(max_length=200, allow_blank=True)
+    expected_revision = serializers.IntegerField(min_value=0, max_value=2**31 - 2)
+
+    def to_internal_value(self, data):
+        if (not isinstance(data, dict) or set(data) != set(self.fields)
+                or not isinstance(data.get('document_name'), str) or type(data.get('expected_revision')) is not int
+                or any(c in data['document_name'] for c in '\r\n\0')):
+            raise serializers.ValidationError({'detail': 'Belge adını ve sürüm bilgilerini kontrol edin.'})
+        return super().to_internal_value(data)
 
 
 class RecentDocumentsResponseSerializer(serializers.Serializer):

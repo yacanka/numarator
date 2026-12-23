@@ -114,6 +114,10 @@ export interface DocumentFormat {
 export interface GeneratedDocument {
   id: string
   document_number: string
+  document_name?: string
+  name_revision?: number
+  revision_number?: number
+  is_latest?: boolean
   format: string
   format_code: string
   format_name: string

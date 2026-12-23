@@ -170,6 +170,7 @@ class PrivateGeneratedDocumentSerializer(serializers.ModelSerializer):
         model = GeneratedDocument
         fields = [
             'id', 'document_number', 'format_code', 'status', 'valid',
+            'document_name', 'name_revision', 'revision_number', 'is_latest',
             'external_reference', 'context_data', 'metadata', 'generated_at',
             'used_at', 'cancelled_at', 'cancellation_reason',
         ]

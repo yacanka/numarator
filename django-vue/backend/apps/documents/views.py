@@ -5,6 +5,7 @@ from apps.core.catalog import CatalogConflict, CatalogViewSet
 from apps.core.maintenance import ApplicationAvailable
 from apps.core.permissions import DocumentStatusAccess, NumberAccess, has_permission
 from apps.core.exceptions import StatusConflict
+from apps.formats.engine.generator import DocumentNumberGenerator
 from django.db import IntegrityError, transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
@@ -27,11 +28,14 @@ from .serializers import (
     DocumentCreatorsResponseSerializer,
     DocumentDetailResponseSerializer,
     DocumentDetailSerializer,
+    DocumentNameResponseSerializer,
+    DocumentNameUpdateSerializer,
     DocumentNoteResponseSerializer,
     DocumentNoteSerializer,
     DocumentNoteUpdateSerializer,
     GeneratedDocumentSerializer,
     RecentDocumentsResponseSerializer,
+    RevisionResponseSerializer,
     CancelDocumentSerializer,
     BulkStatusSerializer,
     DocumentStatusSerializer,
@@ -90,6 +94,11 @@ class NoteConflict(APIException):
     default_detail = 'Not değişti. Güncel notu kontrol edin.'
 
 
+class NameConflict(APIException):
+    status_code = 409
+    default_detail = 'Belge adı değişti. Güncel adı kontrol edin.'
+
+
 class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSet):
     permission_classes = [ApplicationAvailable, NumberAccess]
     serializer_class = GeneratedDocumentSerializer
@@ -144,6 +153,39 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
         instance = self.get_object()
         serializer = DocumentDetailSerializer(instance)
         return Response({'success': True, 'data': serializer.data}, headers={'Cache-Control': 'private, no-store'})
+
+    @extend_schema(request=DocumentNameUpdateSerializer, responses=DocumentNameResponseSerializer)
+    @action(detail=True, methods=['patch'], url_path='name', filter_backends=[])
+    def update_name(self, request, pk=None):
+        """Rename this revision without overwriting a concurrent edit."""
+        doc = self.get_object()
+        serializer = DocumentNameUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        expected = serializer.validated_data['expected_revision']
+        changes = {'document_name': serializer.validated_data['document_name'], 'name_revision': expected + 1}
+        if not GeneratedDocument.objects.filter(pk=doc.pk, name_revision=expected).update(**changes):
+            raise NameConflict()
+        return Response({'success': True, 'data': changes}, headers={'Cache-Control': 'private, no-store'})
+
+    @extend_schema(request=None, responses={201: RevisionResponseSerializer})
+    @action(detail=True, methods=['post'], filter_backends=[])
+    def revise(self, request, pk=None):
+        """Create one successor using the supplied document ID as the expected current revision."""
+        if not isinstance(request.data, dict) or request.data:
+            raise ValidationError('Revizyon için ek alan gönderilemez.')
+        with DocumentNumberGenerator.document_write_lock():
+            document = self.get_object().create_revision(request.user)
+        return Response({'success': True, 'data': self.get_serializer(document).data},
+                        status=status.HTTP_201_CREATED, headers={'Cache-Control': 'private, no-store'})
+
+    @extend_schema(responses=RecentDocumentsResponseSerializer)
+    @action(detail=True, methods=['get'], filter_backends=[], pagination_class=None)
+    def revisions(self, request, pk=None):
+        """Show all revisions of the selected number, newest first."""
+        doc = self.get_object()
+        revisions = self.get_queryset().filter(document_number=doc.document_number).order_by('-revision_number')
+        return Response({'success': True, 'data': self.get_serializer(revisions, many=True).data},
+                        headers={'Cache-Control': 'private, no-store'})
 
     @extend_schema(request=DocumentNoteUpdateSerializer, responses=DocumentNoteResponseSerializer)
     @action(detail=True, methods=['patch'], url_path='note', filter_backends=[])
@@ -292,7 +334,7 @@ class GeneratedDocumentViewSet(DocumentExportMixin, viewsets.ReadOnlyModelViewSe
 
     def _number_validation_response(self, number):
         try:
-            doc = GeneratedDocument.objects.get(document_number=number)
+            doc = GeneratedDocument.objects.get(document_number=number, is_latest=True)
             return Response({
                 'success': True,
                 'data': {

@@ -59,6 +59,14 @@ Tercih yalnızca seçimi yapan yöneticinin hesabı ve ilgili site için bu tara
 
 Esc yalnızca iç menü ve pencereleri kapatır. Tarayıcının adres çubuğu ve yetki denetimleri korunur. Sayfayı güncellemek için site yöneticisi sayfa kitaplığından düzenleme moduna girer. Betik, klasik düzenleme alanları etkin olduğunda uygulamayı başlatmaz. İlk dağıtımdan önce ayrı bir deneme sayfasında düzenleme ve sürüm geri yükleme yolunu doğrulayın.
 
+### 2.8.0 sürümüne yükseltme
+
+Listeleri yedekleyin. Önceki sürümde bekleyen işlemleri tamamlayın ve açık sekmeleri kapatın.
+Yeni paketi yükledikten sonra site sahibiyle **Sistem ve kurtarma** ekranında liste yükseltmesini
+çalıştırıp ilişkileri doğrulayın. Şema 12 eski numaraları Rev. 1 olarak korur.
+Tarayıcı entegrasyonlarını da yeni paketteki istemciyle güncelleyin.
+Yeni revizyonlar oluşturulduktan sonra eski istemciyle listeye yazmayın.
+
 ### Varsayılan domain
 
 **Ayarlar → Yönetici ayarları → Varsayılan domain** alanına Windows etki alanını yazıp **Domaini kaydet** seçeneğini kullanın. Değer site genelinde geçerlidir. Boş kaydetmek otomatik eklemeyi kapatır. Kurulum veya şema değişikliği gerekmez.
@@ -123,7 +131,7 @@ Yönetici olarak **Belgeler → Belge ekle** ekranında bir format seçin. Her s
 
 Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Yeni kayıtlarda eklenme tarihi kullanılır. Önceden girilmiş belge tarihleri korunur. Geçmiş belgeler toplam belge sayısına girer. Son üretimlerde, üretim takviminde ve Kullanım Analizi'nde sayılmaz.
 
-Şema 11 için site sahibiyle **KUR** işlemini tamamlayın. Geçmiş belge kaydından önce tüm uygulama ve entegrasyon istemcilerini güncelleyin. Önceki sürümler boş sıra ve üretici alanlarını desteklemez.
+Şema 12 için site sahibiyle **KUR** işlemini tamamlayın. Geçmiş belge kaydından önce tüm uygulama ve entegrasyon istemcilerini güncelleyin. Eski sürümler boş sıra ve üretici alanlarını veya aynı numaranın birden fazla revizyonunu desteklemeyebilir.
 
 ### Tek belge üretiminde istekler
 

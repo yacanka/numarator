@@ -66,8 +66,10 @@ class NumberAccess(BasePermission):
         action = view.action
         if action == 'recent':
             return has_permission(request.user, 'dashboard.view') and has_permission(request.user, 'documents.view')
-        if action == 'update_note':
+        if action in ('update_note', 'update_name'):
             return has_permission(request.user, 'documents.view') and has_permission(request.user, 'numbers.status')
+        if action == 'revise':
+            return has_permission(request.user, 'documents.view') and has_permission(request.user, 'numbers.generate')
         if action == 'attachments':
             grant = 'files.view' if request.method in SAFE_METHODS else 'files.upload'
         elif action in ('bulk_status', 'update_status'):

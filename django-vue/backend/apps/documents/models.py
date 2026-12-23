@@ -69,7 +69,7 @@ class HistoricalImport(models.Model):
 
 
 class GeneratedDocument(models.Model):
-    """All reserved document numbers, including cancelled and historical documents."""
+    """Revision 1 reserves a number. Only its current revision can have a successor."""
 
     # Kept for callers enumerating built-in codes. Labels come from the catalog.
     STATUS_CHOICES = [(code, name) for code, name, _ in SYSTEM_STATUSES]
@@ -79,7 +79,11 @@ class GeneratedDocument(models.Model):
         on_delete=models.PROTECT,
         related_name='generated_documents'
     )
-    document_number = models.CharField(max_length=200, unique=True, db_index=True)
+    document_number = models.CharField(max_length=200)
+    revision_number = models.PositiveIntegerField(default=1)
+    is_latest = models.BooleanField(default=True)
+    document_name = models.CharField(max_length=200, blank=True)
+    name_revision = models.PositiveIntegerField(default=0)
     sequence_value = models.BigIntegerField(null=True)
     historical_import = models.ForeignKey(HistoricalImport, null=True, on_delete=models.PROTECT)
     status_definition = StatusReference(
@@ -123,11 +127,16 @@ class GeneratedDocument(models.Model):
         verbose_name = 'Generated Document'
         verbose_name_plural = 'Generated Documents'
         constraints = [
+            models.UniqueConstraint(fields=['document_number', 'revision_number'], name='unique_document_revision'),
+            models.UniqueConstraint(fields=['document_number'], condition=models.Q(is_latest=True),
+                                    name='unique_latest_document'),
             models.CheckConstraint(
                 condition=(
-                    models.Q(historical_import__isnull=True, sequence_value__isnull=False)
-                    | models.Q(historical_import__isnull=False, sequence_value__isnull=True,
+                    models.Q(revision_number=1, historical_import__isnull=True, sequence_value__isnull=False)
+                    | models.Q(revision_number=1, historical_import__isnull=False, sequence_value__isnull=True,
                                generated_by__isnull=True, source_credential__isnull=True)
+                    # A new revision of an import is manual activity with no allocated sequence.
+                    | models.Q(revision_number__gt=1, historical_import__isnull=True, source_credential__isnull=True)
                 ),
                 name='document_origin_matches_sequence',
             )
@@ -156,6 +165,32 @@ class GeneratedDocument(models.Model):
 
     def get_status_display(self):
         return self.status_definition.name
+
+    @transaction.atomic
+    def create_revision(self, user):
+        """Claim this head atomically and snapshot its number, name and lifecycle."""
+        from apps.core.exceptions import RevisionConflict
+        from django.utils import timezone
+
+        if not self.is_latest or self.status == 'cancelled':
+            raise RevisionConflict()
+        # Match the custom-status transfer lock order before writing the document.
+        if self.status not in SYSTEM_CODES:
+            try:
+                DocumentStatus.lock_custom_status(self.status)
+            except UnknownDocumentStatus as error:
+                raise RevisionConflict() from error
+        claimed = GeneratedDocument.objects.filter(pk=self.pk, is_latest=True, status=self.status)
+        if not claimed.update(is_latest=False):
+            raise RevisionConflict()
+        # The update holds the row lock. Include any rename that committed before it.
+        current = GeneratedDocument.objects.defer('note').get(pk=self.pk)
+        return GeneratedDocument.objects.create(
+            document_number=current.document_number, revision_number=current.revision_number + 1,
+            document_name=current.document_name, format=self.format, sequence_value=current.sequence_value,
+            context_data=current.context_data, metadata=current.metadata, external_reference=current.external_reference,
+            status=current.status, used_at=current.used_at, generated_by=user, generated_at=timezone.now(),
+        )
 
     def cancel(self, reason='', user=None):
         """Cancel this document number and store an optional reason."""

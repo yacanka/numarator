@@ -5,6 +5,10 @@ import { readFileSync } from 'node:fs'
 const shared = [
   'components/document/DocumentAttachments.vue',
   'components/document/DocumentNotes.vue',
+  'components/document/DocumentName.vue',
+  'components/document/DocumentRevisions.vue',
+  'components/document/RevisionBadge.vue',
+  'components/document/revision.ts',
   'components/document/GenerateModal.vue',
   'components/document/HistoricalImport.vue',
   'types/history.ts',

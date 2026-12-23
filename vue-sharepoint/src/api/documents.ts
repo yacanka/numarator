@@ -65,6 +65,18 @@ export const documentsApi = {
   getDocument: (id: string, signal?: AbortSignal) =>
     apiClient.get<ApiResponse<DocumentDetail>>(`/documents/${id}/`, { signal }),
 
+  getRevisions: (id: string, signal?: AbortSignal) =>
+    apiClient.get<ApiResponse<GeneratedDocument[]>>(`/documents/${id}/revisions/`, { signal }),
+
+  revise: (id: string) =>
+    apiClient.post<ApiResponse<GeneratedDocument>>(`/documents/${id}/revise/`, {}),
+
+  updateName: (id: string, name: string, expectedRevision: number) =>
+    apiClient.patch<ApiResponse<{ document_name: string; name_revision: number }>>(`/documents/${id}/name/`, {
+      document_name: name,
+      expected_revision: expectedRevision,
+    }),
+
   updateNote: (id: string, note: string, expectedRevision: number) =>
     apiClient.patch<ApiResponse<DocumentNote>>(`/documents/${id}/note/`, {
       note,

@@ -3,6 +3,7 @@ import type { HistoricalInput, HistoricalResult, HistoricalRow } from '../types/
 import type { DocumentFormat, GeneratedDocument } from '../types/index.ts'
 import { addDocuments, counts } from './counters.ts'
 import { numbered } from './documents.ts'
+import { initialFields } from './documentFields.ts'
 import { change, consistent, gate, transact, visible, type Change, type Plan } from './publication.ts'
 import { relations } from './relations.ts'
 import { byKey, encode, fail, hash, lists, type Session } from './schema.ts'
@@ -87,6 +88,7 @@ async function plan(s: Session, draft: HistoricalInput, now: Date): Promise<Plan
   const importedAt = now.toISOString()
   const documents = candidates.map(({ number, digest }) => {
     const doc: GeneratedDocument = {
+      ...initialFields,
       id: '', document_number: number, format: f.id, format_name: f.name, format_code: f.code, status: 'active',
       generated_at: importedAt, generated_by: null, generated_by_username: '', sequence_value: null,
       is_historical: true, imported_at: importedAt, imported_by: user.id, imported_by_username: user.username,

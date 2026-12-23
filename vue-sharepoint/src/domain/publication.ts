@@ -1,5 +1,7 @@
 import { readBatchSize, SpError, type Store, type Row } from '../sharepoint/store.ts'
 import { assertColumns, relations, type Relations } from './relations.ts'
+import { validName, validRevision } from './documentFields.ts'
+import { isStatusCode } from './statusDefinitions.ts'
 import { byKey, canonical, create, decode, encode, fail, gateKey, hash, lists, type Session } from './schema.ts'
 
 type Writable = 'Documents'|'Sequences'|'Formats'|'FormatVersions'|'Categories'|'DocumentStatuses'
@@ -170,6 +172,29 @@ function exactFields(value:unknown,keys:string[]):value is Record<string,unknown
   return !!value && typeof value==='object' && Object.keys(value).length===keys.length
     && keys.every(k=>Object.hasOwn(value,k))
 }
+// A revision transaction may only retire its source, advance the original
+// reservation, insert one document and update inventory (never a sequence).
+function validRevisionPlan(changes:Change[],intent:Intent) {
+  if (changes.length!==3 && changes.length!==4) return false
+  const [root,...rest] = changes
+  const stats = rest.pop()!
+  const next = rest.pop()!
+  const doc = next.value as import('../types/index.ts').GeneratedDocument
+  if (stats.table!=='Sequences' || stats.key!=='counts' || stats.fields ||
+      next.table!=='Documents' || next.previous || !doc || !validRevision(doc.revision_number) ||
+      doc.revision_number<2 || !doc.is_latest || doc.is_historical!==false ||
+      doc.generated_by!==intent.actor || doc.generated_by_username!==intent.username ||
+      !validName(doc.document_name) || doc.name_revision!==0 || !isStatusCode(doc.status) || doc.status==='cancelled' ||
+      'shared_note' in doc || 'channel' in doc || 'latest_revision' in doc ||
+      next.fields?.NumFormat!==doc.format || next.fields?.NumDate!==doc.generated_at ||
+      typeof next.fields?.NumNumber!=='string' || !next.fields.NumNumber.endsWith(':'+doc.revision_number)) return false
+  if (root.table!=='Documents' || !root.previous || root.fields || !exactFields(root.value,['is_latest','latest_revision'])
+      || root.value.is_latest!==false || root.value.latest_revision!==doc.revision_number) return false
+  if (doc.revision_number===2) return rest.length===0
+  const [prior] = rest
+  return prior?.table==='Documents' && !!prior.previous && prior.key!==root.key && !prior.fields &&
+    exactFields(prior.value,['is_latest']) && prior.value.is_latest===false
+}
 // Validate again when replaying a persisted plan. A note cannot create a document
 // or modify its lifecycle, and a lifecycle change cannot replace its note.
 function validDocumentChange(c:Change,intent:Intent) {
@@ -182,6 +207,9 @@ function validDocumentChange(c:Change,intent:Intent) {
       c.fields?.NumFormat===doc.format && c.fields?.NumDate===doc.generated_at && typeof c.fields?.NumNumber==='string'
   }
   if (!c.previous || c.fields) return false
+  if (intent.kind==='name')
+    return exactFields(c.value,['document_name','name_revision']) && validName(c.value.document_name) &&
+      validRevision(c.value.name_revision)
   if (intent.kind!=='note') return exactFields(c.value,['status','used_at','cancelled_at','cancellation_reason'])
   if (!exactFields(c.value,['shared_note'])) return false
   const value = c.value.shared_note
@@ -200,14 +228,16 @@ function validOrderChange(c:Change) {
 function checkPlan(changes:Change[],intent:Intent,transfer=false) {
   const allowed:Record<string,string[]> = {
     issue:['Documents','Sequences'],history:['Documents','Sequences'],status:['Documents','Sequences'],
-    note:['Documents'],
+    note:['Documents'],name:['Documents'],revise:['Documents','Sequences'],
     format:['Formats','FormatVersions','Sequences'],category:['Categories'],reorder:['Formats'],
     definition:['DocumentStatuses','Sequences'],
   }
   const transfers:Record<string,string[]> = {category:['Formats','FormatVersions'],definition:['Documents'],reorder:['Formats'],history:['Documents']}
   const tables = (transfer?transfers:allowed)[intent.kind]
-  if(!changes.length || (intent.kind==='note' && changes.length!==1) || changes.some(c=>!tables?.includes(c.table)
-     || (c.table==='Documents' && !validDocumentChange(c,intent))
+  if(!changes.length || (['note','name'].includes(intent.kind) && changes.length!==1)
+     || (intent.kind==='revise' && !validRevisionPlan(changes,intent))
+     || changes.some(c=>!tables?.includes(c.table)
+     || (c.table==='Documents' && intent.kind!=='revise' && !validDocumentChange(c,intent))
      || (intent.kind==='history' && c.table==='Sequences' && c.key!=='counts')
      || (intent.kind==='reorder' && !validOrderChange(c))
      || c.key===gateKey || Object.keys(c.fields??{}).some(k=>!['NumFormat','NumDate','NumNumber'].includes(k)))) {

@@ -9,6 +9,7 @@ import { lifecycle } from './statusDefinitions.ts'
 import { requireStatus } from './statuses.ts'
 import { catalog, requireFormat } from './catalog.ts'
 import { relations } from './relations.ts'
+import { initialFields, revisionKey, validName, validRevision } from './documentFields.ts'
 
 export type Issue = {
   count?:number
@@ -31,10 +32,10 @@ type Note = {
   note:string; note_revision:number; note_updated_at:string|null; note_updated_by_username:string|null
 }
 function documentRecord(row:Row | undefined,snap:Row) {
-  const data = visible<Document & {shared_note?:Note}>(row,snap)
+  const data = visible<Document & {shared_note?:Note;latest_revision?:number}>(row,snap)
   if (!row || !data) return
-  const {shared_note,...document} = data
-  return {document:{...document,id:String(row.Id)},shared_note}
+  const {shared_note,latest_revision,...document} = data
+  return {document:{...initialFields,...document,id:String(row.Id)},shared_note,latest_revision:latest_revision??1}
 }
 // History, validation, export, and replayed generation receipts share this projection.
 export function readDocument(row:Row | undefined,snap:Row) {
@@ -143,6 +144,7 @@ export async function issue(s:Session,formatId:string,input:Issue={},requestId?:
     for (const {sequence,number,digest} of accepted) {
       const key = crypto.randomUUID()
       const doc:Document = {
+        ...initialFields,
         id:'',document_number:number,format:f.id,format_name:f.name,format_code:f.code,status:'active',
         sequence_value:sequence.toString(),context_data,metadata,external_reference,
         generated_by:user.id,generated_by_username:user.username,generated_at:now.toISOString(),
@@ -181,13 +183,121 @@ export async function setStatus(s:Session,targets:Target[],status:Status,reason=
   })
   return materialize(s.db,keys)
 }
+type SavedDocument = NonNullable<ReturnType<typeof readDocument>>
+
+function checkedRevision(row:Row|undefined,snap:Row,first:SavedDocument,n:number,latest:number) {
+  const doc = readDocument(row,snap)
+  if (!doc || doc.document_number!==first.document_number || doc.format!==first.format ||
+      doc.revision_number!==n || doc.is_latest!==(n===latest)) fail('Belge revizyonu doğrulanamadı.',409)
+  return doc
+}
+
+// Resolve a whole family through its indexed reservation even when the
+// original document is outside the current page or hidden by list filters.
+async function reservation(db:Store,snap:Row,number:string) {
+  const digest = await hash(number)
+  const row = await numbered(db,digest)
+  const record = documentRecord(row,snap)
+  if (!row || !record) return
+  const {document:first,latest_revision:latest} = record
+  if (first.document_number!==number || !validRevision(latest) || first.revision_number!==1 ||
+      first.is_latest!==(latest===1)) fail('Belge revizyonları tutarsız.',409)
+  return {digest,row,first,latest}
+}
+
+export async function revisions(s:Session,id:string,signal?:AbortSignal) {
+  requireGrant(s.user,'documents.view')
+  return consistent(s.db,async snap=>{
+    signal?.throwIfAborted()
+    const selected = readDocument(await s.db.get(lists.Documents,documentId(id)),snap)
+    if (!selected) return fail('Belge bulunamadı.',404)
+    const {digest,first,latest} = await reservation(s.db,snap,selected.document_number) ??
+      fail('Belge revizyonları doğrulanamadı.',409)
+    const results:SavedDocument[] = []
+    const size = s.db.lookupMany ? readBatchSize : 6
+    for (let end=latest;end>1;end-=size) {
+      signal?.throwIfAborted()
+      const keys = Array.from({length:Math.min(size,end-1)},(_,index)=>revisionKey(digest,end-index))
+      const rows = s.db.lookupMany ? await s.db.lookupMany(lists.Documents,'NumNumber',keys) :
+        new Map(await Promise.all(keys.map(async key=>[key,await numbered(s.db,key)] as const)))
+      keys.forEach((key,index)=>results.push(checkedRevision(rows.get(key),snap,first,end-index,latest)))
+    }
+    signal?.throwIfAborted()
+    results.push(first)
+    if (!results.some(doc=>doc.id===id)) fail('Belge revizyonları tutarsız.',409)
+    return results
+  })
+}
+
+export async function revise(s:Session,id:string) {
+  requireGrant(s.user,'documents.view')
+  requireGrant(s.user,'numbers.generate')
+  const pk = documentId(id)
+  const {db,user} = s
+  const keys = await transact(s,'revise',{id},async now=>{
+    const snap = await gate(db)
+    const row = await db.get(lists.Documents,pk)
+    const current = readDocument(row,snap)
+    if (!current) return fail('Belge bulunamadı.',404)
+    if (!current.is_latest || current.status==='cancelled')
+      fail('Yalnızca iptal edilmemiş son revizyon ilerletilebilir.',409)
+    const {digest,row:root,first,latest} = await reservation(db,snap,current.document_number) ??
+      fail('Belge revizyonları doğrulanamadı.',409)
+    checkedRevision(row,snap,first,latest,latest)
+    if (row.NumNumber!==revisionKey(digest,latest) || !validRevision(latest+1)) fail('Geçersiz revizyon.',409)
+    const [stats] = await Promise.all([counts(db,snap),requireStatus(db,snap,current.status)])
+    const key = crypto.randomUUID()
+    // Copy only the document's business data. Notes, files, import metadata,
+    // and integration credentials stay attached to the originating record.
+    const doc:Document = {
+      ...initialFields,id:'',document_number:current.document_number,document_name:current.document_name,
+      revision_number:latest+1,format:current.format,format_code:current.format_code,format_name:current.format_name,
+      sequence_value:current.sequence_value,context_data:current.context_data,metadata:current.metadata,
+      external_reference:current.external_reference,generated_at:now.toISOString(),
+      generated_by:user.id,generated_by_username:user.username,is_historical:false,
+      status:current.status,used_at:current.used_at,cancelled_at:null,cancellation_reason:'',
+    }
+    const changes = [change('Documents',root.NumKey,{is_latest:false,latest_revision:latest+1},root)]
+    if (latest>1) changes.push(change('Documents',row.NumKey,{is_latest:false},row))
+    changes.push(change('Documents',key,doc,undefined,{
+      NumFormat:doc.format,NumDate:doc.generated_at,NumNumber:revisionKey(digest,latest+1),
+    }))
+    addCount(stats.value,doc.format,now,1)
+    transferCount(stats.value,'active',doc.status,1)
+    changes.push(stats.save())
+    return {changes,keys:[key]}
+  })
+  return (await materialize(db,keys))[0]
+}
+
+export async function setName(s:Session,id:string,input:{document_name:string;expected_revision:number}) {
+  requireGrant(s.user,'documents.view')
+  requireGrant(s.user,'numbers.status')
+  const pk = documentId(id)
+  if (!input || Object.keys(input).length!==2 || !validName(input.document_name) ||
+      !Number.isInteger(input.expected_revision) || !validRevision(input.expected_revision+1))
+    fail('Belge adı ve sürüm bilgilerini kontrol edin.')
+  const saved = {document_name:input.document_name.trim(),name_revision:input.expected_revision+1}
+  await transact(s,'name',{id,...saved},async()=>{
+    const snap = await gate(s.db)
+    const row = await s.db.get(lists.Documents,pk)
+    const doc = readDocument(row,snap)
+    if (!doc) return fail('Belge bulunamadı.',404)
+    if (doc.name_revision!==input.expected_revision) fail('Belge adı değişti. Güncel adı kontrol edin.',409)
+    return {changes:[change('Documents',row.NumKey,saved,row)],keys:[row.NumKey]}
+  })
+  return saved
+}
+
 export function validateNumber(s:Session,number:string,allowed?:string[]) {
   requireGrant(s.user,'documents.view')
   if (typeof number!=='string' || !number.trim() || [...number].length>200) fail('Geçerli bir belge numarası girin.')
   return consistent(s.db,async snap=>{
-    const doc = readDocument(await numbered(s.db,await hash(number)),snap)
-    if (!doc || doc.document_number!==number || (allowed && !allowed.includes(doc.format)))
+    const family = await reservation(s.db,snap,number)
+    if (!family || (allowed && !allowed.includes(family.first.format)))
       return {valid:false,exists:false}
+    const {first,latest,digest} = family
+    const doc = latest===1 ? first : checkedRevision(await numbered(s.db,revisionKey(digest,latest)),snap,first,latest,latest)
     return {valid:doc.status==='active',exists:true,status:doc.status,document:doc}
   })
 }

@@ -5,6 +5,32 @@ import { gate } from './publication.ts'
 import { assertColumns, attachmentColumns, relations } from './relations.ts'
 import { decode, fail, hash, lists, schemaVersion, seedStatuses, type Table } from './schema.ts'
 import { statusCatalog } from './statuses.ts'
+import { numbered } from './documents.ts'
+import { revisionKey, validName, validRevision } from './documentFields.ts'
+
+// NumNumber is unique. Every later row must occupy a distinct slot from 2
+// through the original's latest revision. The final balance detects gaps
+// without retaining a map of every document on a large site.
+async function revisionBalance(db:Store,row:Row,data:Record<string,any>) {
+  const revision = data.revision_number??1
+  const nameRevision = data.name_revision??0
+  const digest = await hash(data.document_number)
+  if (!validRevision(revision) || row.NumNumber!==revisionKey(digest,revision) ||
+      !validName(data.document_name??'') || (nameRevision!==0 && !validRevision(nameRevision)))
+    fail('Numara özeti veya belge alanları geçersiz.',409)
+  if (revision===1) {
+    const latest = data.latest_revision??1
+    if (!validRevision(latest) || (data.is_latest??true)!==(latest===1)) fail('Geçersiz revizyon bağlantısı.',409)
+    return latest-1
+  }
+  const root = await numbered(db,digest)
+  const first = root?.NumData && decode(root.NumData)
+  if (!first || first.format!==data.format || first.document_number!==data.document_number ||
+      !validRevision(first.latest_revision) || revision>first.latest_revision || data.is_historical ||
+      data.is_latest!==(revision===first.latest_revision) || data.sequence_value!==first.sequence_value)
+    fail('Belge revizyonu ilk kayıtla eşleşmiyor.',409)
+  return -1
+}
 
 const tables: Table[] = ['Categories','DocumentStatuses','Formats','FormatVersions','Sequences','Documents','Attachments']
 
@@ -22,7 +48,7 @@ async function inspect(db:Store,install:boolean) {
   if (start.NumPending) fail('Önce bekleyen işlemi mevcut uygulama sürümünde tamamlayın.',409)
   const backfill = install && !start.NumSchema
   if (start.NumSchema!==schemaVersion) {
-    if (!install || (start.NumSchema && !['2','3','4','5','6','7','8','9','10'].includes(start.NumSchema))) fail('Desteklenmeyen şema sürümü.',409)
+    if (!install || (start.NumSchema && !['2','3','4','5','6','7','8','9','10','11'].includes(start.NumSchema))) fail('Desteklenmeyen şema sürümü.',409)
     if (!start.NumSchema || start.NumSchema==='2') await seedStatuses(db)
     // A manager's grant may have been deliberately revoked after the v6 upgrade.
     if (!start.NumSchema || ['2','3','4','5'].includes(start.NumSchema)) await upgradeBulkGeneration(db)
@@ -36,6 +62,7 @@ async function inspect(db:Store,install:boolean) {
   if (Object.keys(statuses).some(code=>!definitions.has(code))) fail('Durum tanımı eksik.',409)
   let checked = 0
   let updated = 0
+  let missingRevisions = 0
 
   async function inspectRow(table:Table,row:Row) {
     if (row.NumPending || !row.NumData) fail('Tamamlanmamış kayıt.',409)
@@ -43,8 +70,9 @@ async function inspect(db:Store,install:boolean) {
     if (table==='Attachments' && row.NumDocument==='probe' && data.probe===true) return
     const expected = await links.columns(table,row.NumKey,data)
     if (table==='Documents') {
-      if (row.NumNumber!==await hash(data.document_number)
-          || Math.floor(Date.parse(row.NumDate)/1000)!==Math.floor(Date.parse(data.generated_at)/1000))
+      const balance = await revisionBalance(db,row,data)
+      missingRevisions += balance
+      if (Math.floor(Date.parse(row.NumDate)/1000)!==Math.floor(Date.parse(data.generated_at)/1000))
         fail('Numara özeti veya tarih eşleşmiyor.',409)
       if (!Object.hasOwn(statuses,data.status) || !Object.hasOwn(outstanding,data.format))
         fail('Durum veya format sayacı bulunamadı.',409)
@@ -86,6 +114,7 @@ async function inspect(db:Store,install:boolean) {
       }
     }
   }
+  if (missingRevisions!==0) fail('Eksik belge revizyonu bulundu.',409)
   if ([...Object.values(statuses),...Object.values(outstanding)].some(value=>value!==0))
     fail('Belge toplamları format veya durum sayaçlarıyla eşleşmiyor.',409)
   if ((await gate(db)).etag!==start.etag) fail('Denetim sırasında veri değişti. Yeniden deneyin.',409)

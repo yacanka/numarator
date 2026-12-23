@@ -25,6 +25,11 @@ class StatusConflict(APIException):
     default_detail = 'Belgenin durumu değişti. Güncel durumunu kontrol edin.'
 
 
+class RevisionConflict(APIException):
+    status_code = 409
+    default_detail = 'Yalnızca iptal edilmemiş son revizyon ilerletilebilir. Belgenin güncel durumunu kontrol edin.'
+
+
 class DocumentNumberError(Exception):
     """Base exception for document number errors"""
     pass

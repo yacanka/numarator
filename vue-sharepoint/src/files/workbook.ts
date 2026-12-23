@@ -11,6 +11,7 @@ const columns = [
   ['Durum', 19], ['Sıra', 14], ['Oluşturan', 22], ['Oluşturulma', 23],
   ['Kullanım', 23], ['İptal', 23], ['Dış referans', 27],
   ['Kaynak', 19], ['Aktaran', 22], ['Aktarım tarihi', 23],
+  ['Belge adı', 32], ['Revizyon', 14],
 ] as const
 const lastColumn = String.fromCharCode(65 + columns.length - 1)
 
@@ -137,7 +138,9 @@ function documentRow(doc: ExportRow, row: number, statuses: StatusStyles) {
     cell('K' + row, style, doc.external_reference) +
     cell('L' + row, style, doc.is_historical ? 'Geçmiş belge' : 'Üretim') +
     cell('M' + row, style, doc.imported_by_username ?? null) +
-    cell('N' + row, dateStyle, serialDate(doc.imported_at ?? null)) + '</row>'
+    cell('N' + row, dateStyle, serialDate(doc.imported_at ?? null)) +
+    cell('O' + row, style, doc.document_name ?? '') +
+    cell('P' + row, style, doc.revision_number ?? 1) + '</row>'
 }
 
 function header(now: Date, summary: string) {

@@ -26,6 +26,22 @@ Django 5.2 LTS geçişi, mevcut kurulumlar ve offline paketlerin yenilenmesi iç
 Köşeli parantezli yer tutucularda segment anahtarı görünür. Örneğin `dept` anahtarını ve
 `Birim` etiketini kullanırsanız önizlemede `[DEPT]`, üretim adımının başlığında **Birim** görünür.
 
+**Belge adı** isteğe bağlıdır. Belgeyi görüntüleme ve durum değiştirme izinleriyle üretim sonucunda
+veya belge detayında en fazla 200 karakterlik bir ad kaydedebilir ya da mevcut adı temizleyebilirsiniz.
+**Belgeler** ekranında numara veya adla arama yapabilirsiniz. Excel raporu adı ve revizyon numarasını içerir.
+
+**Belgeler → Belge detayı → Revizyon atlat** aynı numara için yeni bir kayıt oluşturur.
+Belge görüntüleme ve numara üretme izinleri gerekir. Geçmişten aktarılan belgeler dahil,
+yalnızca son revizyon üzerinden ilerleyebilirsiniz. İptal edilmiş belgelerde işlem kapalıdır.
+Ad, durum ve numara bilgileri devralınır. Notlar ve ekler önceki kayıtta kalır.
+İkinci revizyondan itibaren her satırda numaranın yanında revizyon görünür.
+**Revizyon geçmişi** üzerinden önceki kayıtları açabilirsiniz. Kopyalama yalnızca numarayı alır.
+Yeni revizyon sıra sayacını ilerletmez. Belge toplamına ve işlemi yapan kişinin o günkü üretimine eklenir.
+
+2.8.0 yükseltmesinde `documents.0007_document_names_and_revisions` mevcut kayıtları
+boş adla Rev. 1 olarak korur. İlk yeni revizyondan sonra eski şemaya doğrudan dönmek
+aynı numaralı satırlar yüzünden mümkün olmayabilir. Yükseltmeden önce veritabanını yedekleyin.
+
 Yalnızca yöneticiler sol menüdeki **Yönetici** grubunu görür. Bu gruptan
 **Kullanım Analizi**, **Entegrasyonlar**, **Duyurular** ve **Kullanıcılar**
 ekranlarına ulaşabilirsiniz. **Entegrasyonlar** bağlantısı **API Anahtarları** ekranını açar.
@@ -101,7 +117,7 @@ Notlar Excel raporuna ve harici entegrasyon yanıtlarına eklenmez.
 **Belgeler → Oluşturan** alanında **Ben** seçeneği, hesabınıza bağlı
 entegrasyonların ürettiklerini de getirir. Bir kullanıcı arayabilir veya
 **Tüm kullanıcılar** seçeneğine dönebilirsiniz. Filtre seçimleri aynı hesap
-ve tarayıcıda korunur. Numara araması sekme kapatılınca silinir.
+ve tarayıcıda korunur. Numara ve belge adı araması sekme kapatılınca silinir.
 **Filtreleri temizle** kayıtlı filtreleri sıfırlar. Format bağlantıları
 kayıtlı filtrelerinizi değiştirmez.
 
@@ -113,7 +129,7 @@ Admin **Duyurular** ekranında başlık, metin, tür, hedef kitle, gösterim sı
 
 Girişte duyurular tek pencerede sırayla görünür. Son sayfadaki **Tümünü Okudum** düğmesi gösterilen duyuruları hesabınızda onaylar. Onay vermeden kapatırsanız uygun duyurular bir sonraki girişte tekrar gösterilir. Onaydan sonra **Bir kez**, **Günde bir kez** veya **Her girişte** kuralı uygulanır. Düzenlenen duyurunun yeni sürümü tekrar gösterilir. Bakım ve devre dışı sayfası duyurulardan bağımsızdır.
 
-**Kullanım Analizi** yalnızca adminlere açıktır. Dönem, format, kategori, kullanıcı ve kaynak filtrelerini seçip **Uygula** düğmesine basın. İlk açılışta son 30 gün önceki 30 günle karşılaştırılır. Karşılaştırma için özel tarihler de girebilirsiniz. Seçilen dönemde üretilen her numara, iptal edilenler dahil, bir kez sayılır. Durum oranları güncel duruma göredir. Kullanıcı tablosu sadece arayüz üretimlerini içerir. Kullanıcı seçilince bu kural bütün rapora uygulanır.
+**Kullanım Analizi** yalnızca adminlere açıktır. Dönem, format, kategori, kullanıcı ve kaynak filtrelerini seçip **Uygula** düğmesine basın. İlk açılışta son 30 gün önceki 30 günle karşılaştırılır. Karşılaştırma için özel tarihler de girebilirsiniz. Seçilen dönemde oluşturulan her revizyon, iptal edilenler dahil, bir kez sayılır. Durum oranları güncel duruma göredir. Kullanıcı tablosu sadece arayüz üretimlerini içerir. Kullanıcı seçilince bu kural bütün rapora uygulanır.
 
 Formatı düzenlerken **Segment Kısa Açıklaması** alanına en fazla 200 karakterlik
 bir yönerge yazabilirsiniz. Bu metin ilgili adımda görünür.

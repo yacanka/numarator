@@ -302,8 +302,11 @@ Hatalar ortak bir zarfla döner:
 | `500` | Beklenmeyen sunucu hatası | Aynı idempotency anahtarıyla kontrollü retry yapın. |
 | `503` | Üretim kilidi zamanında alınamadı veya depolama servisine erişilemedi | Kısa bir beklemeden sonra aynı API anahtarı, istek gövdesi ve `Idempotency-Key` ile tekrar deneyin. |
 
-Belge numarasının tamamı veritabanında benzersizdir. Farklı formatlar ve dönemler
-aynı metni üretse bile yalnızca biri kaydedilebilir. İptal edilen numara da kayıtlı
+Numara ilk üretim veya içe aktarma sırasında tüm formatlar ve dönemler için ayrılır.
+Aynı numarayı yalnızca o belgenin revizyonları paylaşır. Her revizyonun ayrı bir `id` değeri vardır.
+Belge yanıtlarında `document_name`, `name_revision`, `revision_number` ve `is_latest` bulunur.
+Numara doğrulama en güncel revizyonu döndürür. Kimlikle okuma ve durum güncelleme ilgili
+revizyonu hedefler. Aynı üretim isteğinin tekrarı ilk kayda bağlı kalır. İptal edilen numara da kayıtlı
 kalır. Bir aday numara doluysa üretici sonraki adayı dener. Beş aday da doluysa
 istek başarısız olur. Bir toplu üretim tamamlanamazsa o isteğin tüm belgeleri ve
 sayaç değişiklikleri geri alınır. Bu nedenle aynı numarayı sık üreten iki formatı

@@ -3,7 +3,7 @@ import { session } from '../runtime.ts'
 import { asApiError } from '../domain/errors.ts'
 import { canonical, fail, hash, requireGrant, type Session } from '../domain/schema.ts'
 import { categoryList, detail, formatList, reorderFormats, saveCategory, saveFormat, versions } from '../domain/catalog.ts'
-import { documentDetail, issue, setNote, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
+import { documentDetail, issue, revisions, revise, setName, setNote, setStatus, validateNumber, type Issue } from '../domain/documents.ts'
 import { creators, history, recent, report, statistics } from '../domain/queries.ts'
 import { segmentFavorites, setFavorite, setSegmentFavorite } from '../domain/favorites.ts'
 import { savedLists, saveList } from '../domain/savedLists.ts'
@@ -53,6 +53,20 @@ async function documents(s:Session,method:string,id:string,action:string,input:a
     case 'bulk-status': return success(await setStatus(s,input.documents,input.status,input.reason))
   }
   if (!action) return success(await documentDetail(s,id,signal))
+  if (action==='revisions') {
+    if (method!=='get') return fail('Geçersiz istek yöntemi.',405)
+    return success(await revisions(s,id,signal))
+  }
+  if (action==='revise') {
+    if (method!=='post') return fail('Geçersiz istek yöntemi.',405)
+    if (!input || typeof input!=='object' || Array.isArray(input) || Object.keys(input).length)
+      return fail('Revizyon için ek alan gönderilemez.')
+    return success(await revise(s,id))
+  }
+  if (action==='name') {
+    if (method!=='patch') return fail('Geçersiz istek yöntemi.',405)
+    return success(await setName(s,id,input))
+  }
   if (action==='note') {
     if (method!=='patch') return fail('Geçersiz istek yöntemi.',405)
     return success(await setNote(s,id,input))

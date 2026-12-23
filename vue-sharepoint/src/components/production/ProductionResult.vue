@@ -6,20 +6,23 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { documentsApi } from '@/api/documents'
 import { renderStatusOption, useDocumentStatuses } from '@/composables/useDocumentStatuses'
+import DocumentName from '@/components/document/DocumentName.vue'
+import RevisionBadge from '@/components/document/RevisionBadge.vue'
 import DocumentAttachments from '@/components/document/DocumentAttachments.vue'
 import type { GeneratedDocument } from '@/types'
 
-const props = defineProps<{ document: GeneratedDocument }>()
+const props = defineProps<{ document: GeneratedDocument; revisionResult?: boolean }>()
 defineEmits<{ repeat: []; close: [] }>()
 const router = useRouter()
 const auth = useAuthStore()
 const message = useMessage()
 const { allowedStatuses, maySetStatus, statusLabel, statusColor, refreshStatuses } = useDocumentStatuses()
-const doc = ref(props.document)
+const doc = ref({ ...props.document })
 const id = String(doc.value.id)
 const options = computed(() => allowedStatuses.value.filter(item => item.value !== doc.value.status))
 const target = ref<GeneratedDocument['status'] | null>(null)
 const saving = ref(false)
+const namePending = ref(false)
 const error = ref('')
 const heading = ref<HTMLElement>()
 onMounted(() => heading.value?.focus?.())
@@ -64,23 +67,28 @@ async function saveStatus() {
 
 <template>
   <section class="result">
-    <h1 ref="heading" tabindex="-1"><n-icon :component="CheckmarkCircleOutline" /> Numara üretildi</h1>
-    <strong class="number">{{ doc.document_number }}</strong>
+    <h1 ref="heading" tabindex="-1"><n-icon :component="CheckmarkCircleOutline" /> {{ revisionResult ? 'Revizyon oluşturuldu' : 'Numara üretildi' }}</h1>
+    <div><strong class="number">{{ doc.document_number }}</strong><revision-badge :document="doc" /></div>
     <div class="actions">
       <n-button type="primary" @click="copyNumber">
         <template #icon><n-icon :component="CopyOutline" /></template>
         Numarayı kopyala
       </n-button>
-      <n-button v-if="auth.can('documents.view')" :disabled="saving"
+      <n-button v-if="auth.can('documents.view')" :disabled="saving || namePending"
         @click="router.push({ name: 'DocumentDetail', params: { id } })">Belgeyi aç</n-button>
     </div>
     <div class="actions">
-      <n-button :disabled="saving" @click="$emit('repeat')">
+      <n-button v-if="!revisionResult" :disabled="saving || namePending" @click="$emit('repeat')">
         <template #icon><n-icon :component="RefreshOutline" /></template>
         Aynı formatla tekrar
       </n-button>
-      <n-button text :disabled="saving" @click="$emit('close')">Başka format seç</n-button>
+      <n-button text :disabled="saving || namePending" @click="$emit('close')">
+        {{ revisionResult ? 'Belgelere dön' : 'Başka format seç' }}
+      </n-button>
     </div>
+  </section>
+  <section v-if="auth.can('documents.view') && (auth.can('numbers.status') || doc.document_name)">
+    <document-name :document="doc" :disabled="saving" @pending="namePending = $event" @saved="doc = { ...doc, ...$event }" />
   </section>
   <section class="status">
     <strong>Belge durumu · <span class="status-label" :style="{ '--status-color': statusColor(doc.status) }">{{ statusLabel(doc.status) }}</span></strong>
@@ -110,6 +118,6 @@ h1 { margin: 0; font-size: 20px; outline: none; }
 h1 .n-icon { color: var(--n-success-color, #18a058); font-size: 28px; }
 .result { text-align: center; }
 .result > * { justify-content: center; }
-.number { white-space: pre-wrap; user-select: all; font: 650 clamp(22px, 3.6vw, 38px)/1.45 ui-monospace, Consolas, monospace; }
+.number { overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; font: 650 clamp(22px, 3.6vw, 38px)/1.45 ui-monospace, Consolas, monospace; }
 .n-select { flex: 1 1 190px; min-width: 0; }
 </style>
