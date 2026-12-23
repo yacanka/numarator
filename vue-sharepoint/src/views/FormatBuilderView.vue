@@ -569,7 +569,7 @@ function handleBack() {
                   <n-tag size="small" :type="getSegmentTagType(segment.type)" style="font-family: monospace">
                     {{ segment.type }}
                   </n-tag>
-                  <n-text>{{ segment.label || segment.type }}</n-text>
+                  <n-text>{{ segment.label?.trim() || segment.config?.key || segment.type }}</n-text>
                   <n-tag v-if="grouped(segment)" size="small" type="info">Ayrı sayaç</n-tag>
                   <n-text depth="3" style="font-size: 12px">{{ getSegmentDescription(segment) }}</n-text>
                 </div>
@@ -643,14 +643,14 @@ function getSegmentDescription(segment: SegmentConfig) {
     case 'static': return `"${config.value || ''}"`
     case 'date': return config.format || 'YYYY'
     case 'sequence': return `${config.padding || 4} basamak`
-    case 'select': return `${config.key} · ${config.options?.length ?? 0} seçenek`
+    case 'select': return `[${(config.key || 'LIST').toUpperCase()}] · ${config.options?.length ?? 0} seçenek`
     case 'user_code': return 'Hesabın kullanıcı adı'
     case 'random': {
       const { min, max } = lengthBounds(config, true)
       return min === max ? `${min} karakter` : `${min}–${max} karakter`
     }
     case 'checksum': return config.algorithm || 'mod10'
-    case 'context': return `key: ${config.key || ''}`
+    case 'context': return `[${(config.key || 'CTX').toUpperCase()}]`
     case 'separator': return `"${config.value || '-'}"`
     default: return ''
   }

@@ -23,6 +23,9 @@ Django 5.2 LTS geçişi, mevcut kurulumlar ve offline paketlerin yenilenmesi iç
 ## Kullanıcılar ve belge işlemleri
 
 **Yönetim → Formatlar** ekranında kartlar kategoriyi gösterir. Bir formatı kaydettiğinizde bu ekrana dönersiniz.
+Köşeli parantezli yer tutucularda segment anahtarı görünür. Örneğin `dept` anahtarını ve
+`Birim` etiketini kullanırsanız önizlemede `[DEPT]`, üretim adımının başlığında **Birim** görünür.
+
 Yalnızca yöneticiler sol menüdeki **Yönetici** grubunu görür. Bu gruptan
 **Kullanım Analizi**, **Entegrasyonlar**, **Duyurular** ve **Kullanıcılar**
 ekranlarına ulaşabilirsiniz. **Entegrasyonlar** bağlantısı **API Anahtarları** ekranını açar.

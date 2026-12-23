@@ -159,7 +159,7 @@ try {
     await page.keyboard.press('Escape')
     await button('Uygulamadan kapat').click()
     await button('2. segmenti yukarı taşı').click()
-    assert.match(await page.locator('.segment-info').first().innerText(),/birim2/)
+    assert.match(await page.locator('.segment-info').first().innerText(),/\[BIRIM2\]/)
     await palette.getByText('Rastgele',{exact:true}).click()
     await page.getByRole('button',{name:/segmenti düzenle$/}).last().click()
     const types = page.locator('.n-select[aria-label="Karakter Tipleri"]')

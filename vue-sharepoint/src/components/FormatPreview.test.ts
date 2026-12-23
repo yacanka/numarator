@@ -112,11 +112,11 @@ test('the format editor supplies its start value to the preview', async context 
   assert.equal(view.find('PreviewProbe')!.props.sequenceStart, 100)
 })
 
-test('draft placeholders use segment labels instead of keys or initial values', t => {
+test('draft placeholders show keys even with labels and default values', t => {
   const view = setup(t, { draft: true, segments: [
     { type: 'context', label: 'Birim', config: { key: 'dept', default: 'GEN' } },
     { type: 'select', label: 'Proje', config: { key: 'project' } },
     { type: 'context', label: '  ', config: { key: 'unit' } },
   ] })
-  assert.equal(view.state.preview, '[Birim][Proje][UNIT]')
+  assert.equal(view.state.preview, '[DEPT][PROJECT][UNIT]')
 })

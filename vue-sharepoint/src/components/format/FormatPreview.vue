@@ -56,14 +56,14 @@ function buildLocalPreview(seg: SegmentConfig): string {
   switch (seg.type) {
     case 'static': return config.value || 'TEXT'
     case 'date': return getDatePreview(config.format || 'YYYY')
-    case 'select': return `[${seg.label?.trim() || (config.key || 'LIST').toUpperCase()}]`
+    case 'select': return `[${(config.key || 'LIST').toUpperCase()}]`
     case 'user_code': return props.username || '[KULLANICI]'
     case 'sequence': return String(props.sequenceStart ?? 1).padStart(config.padding ?? 4, '0')
     case 'random':
       if (hasRules(config) && !ruleError('random', config)) return sampleRandom(config)
       return 'X'.repeat(config.length || 6)
     case 'checksum': return 'C'
-    case 'context': return `[${seg.label?.trim() || (config.key || 'CTX').toUpperCase()}]`
+    case 'context': return `[${(config.key || 'CTX').toUpperCase()}]`
     case 'separator': return config.value || '-'
     default: return '?'
   }
@@ -119,7 +119,7 @@ onBeforeUnmount(() => {
               class="preview-segment-label"
               :style="{ background: segmentColors[seg.type] }"
             >
-              {{ seg.label || seg.type }}
+              {{ seg.label?.trim() || seg.config?.key || seg.type }}
             </div>
             <div class="preview-segment-value">
               {{ buildLocalPreview(seg) }}

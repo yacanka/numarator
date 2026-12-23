@@ -110,6 +110,9 @@ Durum değiştirme yetkisine sahip kişiler ortak notu düzenleyebilir (en fazla
 Notlar Excel raporuna ve harici entegrasyon yanıtlarına eklenmez.
 
 **Yönetim → Formatlar** ekranında kartlar kategoriyi gösterir. Bir formatı kaydettiğinizde bu ekrana dönersiniz.
+Köşeli parantezli yer tutucularda segment anahtarı görünür. Örneğin `dept` anahtarını ve
+`Birim` etiketini kullanırsanız önizlemede `[DEPT]`, üretim adımının başlığında **Birim** görünür.
+
 **Belgeler → Oluşturan** alanında **Ben** seçeneği, hesabınıza bağlı
 entegrasyonların ürettiklerini de getirir. Bir kullanıcı arayabilir veya
 **Tüm kullanıcılar** seçeneğine dönebilirsiniz. Filtre seçimleri aynı hesap

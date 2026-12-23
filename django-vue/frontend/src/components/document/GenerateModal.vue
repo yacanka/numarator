@@ -170,7 +170,7 @@ function handleVisibilityChange(show: boolean) {
           <n-input v-else
             v-model:value="contextData[ctx.key]"
             :allow-input="(value: string) => acceptsAnswer(ctx, value)"
-            :placeholder="ctx.initial || ctx.key"
+            :placeholder="ctx.initial || ctx.label"
           />
         </n-form-item>
         <n-divider />

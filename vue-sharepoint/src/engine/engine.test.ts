@@ -112,14 +112,14 @@ test('all nine segment types are described and rendered in stable order without 
   assert.deepEqual({ fmt, context }, snapshot)
 })
 
-test('preview uses the format start, field labels instead of defaults and the actual username', () => {
-  const fmt = definition(select, segment('separator'), segment('user_code'),
+test('preview uses the format start, field keys for missing inputs and the actual username', () => {
+  const fmt = definition({ ...select, label: 'Birim' }, segment('separator'), segment('user_code'),
     segment('context', { key: 'dept' }), { ...segment('context', { key: 'city', default: 'ist' }), label: 'Şehir' },
     segment('sequence', { start: 5 }))
-  assert.equal(renderNumber(fmt, {}, '', 999n, now, true), '[UNIT]-[KULLANICI][DEPT][Şehir]0007')
+  assert.equal(renderNumber(fmt, {}, '', 999n, now, true), '[UNIT]-[KULLANICI][DEPT][CITY]0007')
   assert.equal(renderNumber(fmt, { unit: 'IK', dept: 'a' }, 'i:0#.w|DOMAIN\\Ada.S', 999n, now), 'IK-Ada.SAIST0999')
   const context = { unit: 'IK', user_code: 'forged', dept: 'a' }
-  assert.equal(renderNumber(fmt, context, 'Ada.S', 999n, now, true), 'IK-Ada.SA[Şehir]0007')
+  assert.equal(renderNumber(fmt, context, 'Ada.S', 999n, now, true), 'IK-Ada.SA[CITY]0007')
   assert.equal(renderNumber(fmt, context, 'Ada.S', 999n, now), 'IK-Ada.SAIST0999')
   assert.throws(() => renderNumber(fmt, context, '', 1n, now), /Kullanıcı adı/)
   for (const unit of [1, 'Muhasebe', 'mh', '']) {

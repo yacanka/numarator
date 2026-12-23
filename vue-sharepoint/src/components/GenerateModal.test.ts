@@ -20,8 +20,9 @@ function setup(context: any, generateNumber = async () => document(), globals = 
 
 test('required context must be entered before issuing a document', async context => {
   const view = setup(context)
-  view.props.format = { ...format(), segments_config: [{ type: 'context', config: { key: 'branch' } }] }
+  view.props.format = { ...format(), segments_config: [{ type: 'context', label: 'Şube', config: { key: 'branch' } }] }
   await flushPromises()
+  assert.equal(view.find('NInput')?.props.placeholder, 'Şube')
   await view.state.generate()
   assert.equal(view.emitted.length, 0)
   view.state.contextData = { branch: 'TR' }

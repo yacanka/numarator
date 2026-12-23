@@ -282,7 +282,7 @@ class DocumentNumberGenerator:
                 context['partial_number'] = ''.join(parts)
             if (preview and isinstance(segment, (SelectSegment, ContextSegment))
                     and segment.config.get('key') not in context['context_data']):
-                parts.append(f'[{segment.label}]' if segment.label else segment.preview())
+                parts.append(segment.preview())
             elif preview and isinstance(segment, UserCodeSegment) and not context['user']:
                 parts.append(segment.preview())
             else:

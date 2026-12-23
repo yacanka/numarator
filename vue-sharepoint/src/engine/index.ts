@@ -56,7 +56,7 @@ function fieldValue(segment: SegmentConfig, context: Record<string, any>, previe
   const { key, options, max_length = 10 } = segment.config
   const provided = Object.hasOwn(context, key)
   const hasDefault = segment.type === 'context' && Object.hasOwn(segment.config, 'default')
-  if (preview && !provided) return '[' + (segment.label?.trim() || key.toUpperCase()) + ']'
+  if (preview && !provided) return '[' + key.toUpperCase() + ']'
   const value = provided ? context[key] : segment.config.default
   if (segment.type === 'select') {
     if (!provided || !options.some((option: { code: string }) => option.code === value)) {
