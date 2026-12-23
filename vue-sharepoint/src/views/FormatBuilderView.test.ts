@@ -178,7 +178,7 @@ test('unsaved modal edits are guarded, applying edits marks the format dirty', a
   assert.equal(state.dirty, true)
 })
 
-test('failed save stays dirty and successful update or creation clears the guard', async context => {
+test('a failed save stays dirty and successful edits and creations return to management', async context => {
   let fail = true
   const { state, first, route, replacements, guards } = setup(context, {
     updateFormat: async (_: any, data: any) => {
@@ -193,17 +193,20 @@ test('failed save stays dirty and successful update or creation clears the guard
   state.form.sequence_start = 99
   await state.handleSave()
   assert.equal(state.dirty, true)
+  assert.deepEqual(replacements, [])
   fail = false
   state.formRef = { validate: async () => {} }
   await state.handleSave()
   assert.equal(state.dirty, false)
+  assert.deepEqual(replacements, ['/formats'])
+  assert.equal(await guards.leave(), true)
   route.params.id = undefined
   await flushPromises()
   state.formRef = { validate: async () => {} }
   state.addSegment('sequence')
   assert.equal(state.dirty, true)
   await state.handleSave()
-  assert.deepEqual(replacements, ['/formats/new-id/edit'])
+  assert.deepEqual(replacements, ['/formats', '/formats'])
   assert.equal(await guards.leave(), true)
 })
 
@@ -222,6 +225,7 @@ test('a late save cannot open a generation modal for the previous format', async
   pending.resolve(format())
   await save
   assert.equal(view.state.savedFormat.id, 'format-b')
+  assert.deepEqual(view.replacements, [])
   assert.equal(view.state.form.id, 'format-b')
   assert.equal(view.state.saving, false)
   assert.equal(view.messages.length, 0)

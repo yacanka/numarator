@@ -307,6 +307,11 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
                 {{ format.name }}
               </n-text>
 
+              <div class="format-category">
+                <i v-if="format.category_name" aria-hidden="true" :style="{ backgroundColor: format.category_color }" />
+                <small>{{ format.category_name || 'Kategorisiz' }}</small>
+              </div>
+
               <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 12px">
                 {{ format.description || 'Açıklama yok' }}
               </n-text>
@@ -391,6 +396,21 @@ async function handleFormatAction(key: string, format: DocumentFormat) {
 
 .format-card:hover {
   transform: translateY(-2px);
+}
+
+.format-category {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.format-category i {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .format-preview-box {

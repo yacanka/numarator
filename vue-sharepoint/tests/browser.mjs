@@ -1053,6 +1053,7 @@ try {
     console.log('Inline category search, matching, cancellation and creation passed.')
     await button('Kaydet').click()
     await shown('Format güncellendi')
+    await page.locator('.format-card').filter({hasText:'Güncel Evrak'}).getByText('Deneme',{exact:true}).waitFor()
     await button('Menüyü daralt').click()
     await button('Yönetici').click()
     await nav('Kullanıcılar')

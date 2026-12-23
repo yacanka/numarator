@@ -57,6 +57,16 @@ function setup(context: any, file: string, count = 101) {
   return { ...view, formats, pages, messages: harness.messages }
 }
 
+test('management cards identify the category and handle uncategorized formats', async context => {
+  const view = setup(context, '@/views/FormatsView.vue', 1)
+  await flushPromises()
+  assert.equal(view.find('small')?.text, 'Kategorisiz')
+  Object.assign(view.formats[0], { category_name: 'Arşiv', category_color: '#123456' })
+  await view.state.handleGenerated()
+  assert.equal(view.find('small')?.text, 'Arşiv')
+  assert.equal(view.find('i')?.props.style.backgroundColor, '#123456')
+})
+
 test('favorite on the second batch moves to the front without opening the wizard', async context => {
   const view = setup(context, '@/views/ProductionView.vue', 101)
   await flushPromises()

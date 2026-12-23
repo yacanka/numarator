@@ -356,14 +356,13 @@ async function saveFormat(data: Partial<DocumentFormat>, loadId: number) {
     if (loadId !== latestFormatLoad) return
     applyLoadedFormat(updated)
     message.success('Format güncellendi')
-    return
+  } else {
+    await store.createFormat(data)
+    if (loadId !== latestFormatLoad) return
+    savedDraft.value = draft.value
+    message.success('Format oluşturuldu')
   }
-
-  const created = await store.createFormat(data)
-  if (loadId !== latestFormatLoad) return
-  savedDraft.value = draft.value
-  message.success('Format oluşturuldu')
-  router.replace(auth.can('formats.edit') ? `/formats/${created.id}/edit` : '/formats')
+  await router.replace('/formats')
 }
 
 async function handleGenerate() {

@@ -109,6 +109,7 @@ Belge detayındaki **Notlar** alanını belgeyi görebilen herkes okuyabilir.
 Durum değiştirme yetkisine sahip kişiler ortak notu düzenleyebilir (en fazla 2.000 karakter).
 Notlar Excel raporuna ve harici entegrasyon yanıtlarına eklenmez.
 
+**Yönetim → Formatlar** ekranında kartlar kategoriyi gösterir. Bir formatı kaydettiğinizde bu ekrana dönersiniz.
 **Belgeler → Oluşturan** alanında **Ben** seçeneği, hesabınıza bağlı
 entegrasyonların ürettiklerini de getirir. Bir kullanıcı arayabilir veya
 **Tüm kullanıcılar** seçeneğine dönebilirsiniz. Filtre seçimleri aynı hesap
