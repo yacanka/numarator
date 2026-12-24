@@ -1,6 +1,7 @@
 import { readBatchSize, SpError, type Store, type Row } from '../sharepoint/store.ts'
 import { assertColumns, relations, type Relations } from './relations.ts'
 import { validName, validRevision } from './documentFields.ts'
+import { validDisplayOrder } from './formatOrder.ts'
 import { isStatusCode } from './statusDefinitions.ts'
 import { byKey, canonical, create, decode, encode, fail, gateKey, hash, lists, type Session } from './schema.ts'
 
@@ -155,14 +156,16 @@ async function eachGroup<T>(values:T[],action:(c:T)=>Promise<void>) {
 // and every update still uses its individual ETag and post-write verification.
 async function eachChange(db:Store, intent:Intent, changes:Change[],
   action:(change:Change,row?:Row)=>Promise<unknown>) {
-  const lookup = intent.kind === 'issue' || intent.kind === 'history' ? db.lookupMany?.bind(db) : undefined
+  const batched = intent.kind==='reorder' ? 'Formats'
+    : intent.kind==='issue' || intent.kind==='history' ? 'Documents' : undefined
+  const lookup = batched && db.lookupMany?.bind(db)
   const size = lookup ? readBatchSize : changes.length || 1
   for (let i=0;i<changes.length;i+=size) {
     const group = changes.slice(i,i+size)
-    const keys = group.filter(c=>c.table==='Documents').map(c=>c.key)
-    const rows = lookup && keys.length>1 ? await lookup(lists.Documents,'NumKey',keys) : undefined
+    const keys = group.filter(c=>c.table===batched).map(c=>c.key)
+    const rows = batched && lookup && keys.length>1 ? await lookup(lists[batched],'NumKey',keys) : undefined
     await eachGroup(group,async c=>{
-      const row = rows && c.table==='Documents' ? rows.get(c.key) : await byKey(db,c.table,c.key)
+      const row = rows && c.table===batched ? rows.get(c.key) : await byKey(db,c.table,c.key)
       await action(c,row)
     })
   }
@@ -222,8 +225,7 @@ function validDocumentChange(c:Change,intent:Intent) {
 }
 function validOrderChange(c:Change) {
   return !!c.previous && !c.fields && exactFields(c.value,['display_order'])
-    && typeof c.value.display_order==='number' && Number.isSafeInteger(c.value.display_order)
-    && c.value.display_order>0
+    && validDisplayOrder(c.value.display_order)
 }
 function checkPlan(changes:Change[],intent:Intent,transfer=false) {
   const allowed:Record<string,string[]> = {
@@ -244,19 +246,20 @@ function checkPlan(changes:Change[],intent:Intent,transfer=false) {
     fail('Geçersiz işlem planı.',409)
   }
 }
-async function preflight(db:Store,changes:Change[],links:Relations) {
-  await eachGroup(changes,async c=>{
-    let row:Row|undefined
+async function preflight(db:Store,intent:Intent,changes:Change[],links:Relations) {
+  async function check(c:Change,row?:Row) {
     if (c.previous) {
-      row = await db.get(lists[c.table],c.previous.Id)
-      if (row.NumPending || row.etag!==c.previous.etag || row.NumKey!==c.key) fail('Kayıt değişti.',409)
+      if (!row || row.Id!==c.previous.Id || row.NumPending || row.etag!==c.previous.etag || row.NumKey!==c.key)
+        fail('Kayıt değişti.',409)
       await links.verify(c.table,row)
     }
     const payload = payloadFor(c,row)
     if (payload.length>63000) fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')
     if (c.table==='Formats' || (!c.previous && c.table!=='FormatVersions'))
       await links.columns(c.table,c.key,decode(payload))
-  })
+  }
+  if (intent.kind==='reorder') return eachChange(db,intent,changes,check)
+  await eachGroup(changes,async c=>check(c,c.previous ? await db.get(lists[c.table],c.previous.Id) : undefined))
 }
 
 // The gate must fit a single Note field, even for transfers affecting every
@@ -273,7 +276,7 @@ async function prepareTransfer(db:Store,operation:string,intent:Intent,transfer:
       return storePage(changes.slice(middle))
     }
     checkPlan(changes,intent,true)
-    await preflight(db,changes,links)
+    await preflight(db,intent,changes,links)
     head = 'transfer:' + await hash(data)
     const saved = await db.create(lists.Operations,{Title:head,NumKey:head,NumData:data,NumState:'Transfer'})
     if (saved.NumData!==data || saved.NumKey!==head) fail('Aktarım kaydı doğrulanamadı.',409)
@@ -376,7 +379,7 @@ export async function transact(session:Session,kind:string,request:unknown,
     const {changes,keys,transfer} = await prepare(db.now())
     checkPlan(changes,intent)
     const links = relations(db)
-    await preflight(db,changes,links)
+    await preflight(db,intent,changes,links)
     const head = transfer ? await prepareTransfer(db,key,intent,transfer,links) : undefined
     encoded = encode({changes,keys,head})
     if (encoded.length>63000) fail('İşlem alan sınırını aşıyor. Veri boyutunu azaltın.')

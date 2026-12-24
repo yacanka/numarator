@@ -1,11 +1,12 @@
 import type { DocumentFormat, FormatCategory } from '../types/index.ts'
 import type { Row, Store } from '../sharepoint/store.ts'
-import { odataString } from '../sharepoint/store.ts'
+import { odataString, readBatchSize } from '../sharepoint/store.ts'
 import { dateValues, groupedSelections, renderNumber, validateFormat } from '../engine/index.ts'
 import { byKey, fail, lists, page, requireGrant, type Session } from './schema.ts'
 import { change, consistent, gate, transact, visible } from './publication.ts'
 import { counter, counts } from './counters.ts'
 import { favoriteRanks } from './favorites.ts'
+import { displayOrders } from './formatOrder.ts'
 
 type Stored<T> = T & {deleted?:boolean}
 type Category = Stored<FormatCategory>
@@ -83,17 +84,19 @@ export async function reorderFormats(s:Session, input:FormatOrder) {
     }).sort((a,b)=>(a.format.display_order??0)-(b.format.display_order??0))
     if (entries.length!==ids.length || entries.some(({format},i)=>format.id!==expected_ids[i]))
       fail('Format sırası değişti. Listeyi yeniden yükleyin.',409)
-    const positions = new Map(ids.map((id,i)=>[id,i+1]))
-    const changes = entries.flatMap(({format,row})=>{
-      const display_order = positions.get(format.id)!
+    const byId = new Map(entries.map(entry=>[entry.format.id,entry]))
+    const ordered = ids.map(id=>byId.get(id)!)
+    const positions = displayOrders(ordered.map(({format})=>format.display_order??0))
+    const changes = ordered.flatMap(({format,row},index)=>{
+      const display_order = positions[index]
       return format.display_order===display_order ? [] :
         [change('Formats',format.id,{display_order},row)]
     })
     // Stage the remaining rows on bounded transfer pages. One gate publishes the entire order.
-    const first = changes.shift()
-    if (!first) return fail('Format sırası değişmedi.')
+    if (!changes.length) return fail('Format sırası değişmedi.')
+    const first = changes.splice(0,readBatchSize)
     async function* remaining() { yield* changes }
-    return {changes:[first],keys:[first.key],transfer:remaining()}
+    return {changes:first,keys:[first[0].key],transfer:remaining()}
   })
 }
 
