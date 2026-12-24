@@ -19,7 +19,8 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
     getFormat?: (id: string) => Promise<unknown> } = {}) {
   const requests: any[] = []
   const creators = [{ id: 7, username: 'user' }, { id: 9, username: 'other' }, { id: 11, username: 'other' }]
-  const route = reactive({ query: { format_id: options.format } })
+  const route = reactive({ query: { format_id: options.format, date_from: undefined as string | undefined,
+    date_to: undefined as string | undefined } })
   const records = Array.from({ length: count }, (_, index) => document(`document-${index + 1}`, `DOC-${index + 1}`))
   const exports: unknown[] = []
   const downloads: string[] = []
@@ -84,6 +85,33 @@ function setup(context: any, count = 1, permissions: string[] = ['numbers.status
   context.after(view.unmount)
   return { ...view, documentsApi, records, copies, exports, downloads, requests, route, messages: harness.messages }
 }
+
+test('calendar links isolate dates from saved filters and apply them to filtered Excel', async t => {
+  const local = storage()
+  const view = setup(t, 4, ['documents.export'], { local })
+  await flushPromises()
+  view.state.statusFilter = 'used'
+  await flushPromises()
+  const saved = [...local.values.values()]
+  const date = '2026-02-28'
+  view.route.query.date_from = view.route.query.date_to = date
+  await flushPromises()
+  const filters = { date_from: date, date_to: date }
+  assert.deepEqual(view.requests.at(-1), { ...filters, page: 1, page_size: 20 })
+  assert.deepEqual([...local.values.values()], saved)
+  assert.equal(view.find('NNumberAnimation')?.props.to, 4)
+  view.state.openExport()
+  await view.state.downloadReport()
+  assert.deepEqual(view.exports, [filters])
+  view.state.clearFilters()
+  await flushPromises()
+  assert.equal(view.route.query.date_from, undefined)
+  assert.equal(view.route.query.date_to, undefined)
+  assert.deepEqual(view.requests.at(-1), { page: 1, page_size: 20 })
+  view.route.query.date_from = view.route.query.date_to = '2026-02-29'
+  await flushPromises()
+  assert.equal(view.state.hasFilters, false)
+})
 
 test('select filters use full format data, persist valid codes and reset on format changes', async t => {
   const local = storage()

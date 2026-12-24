@@ -1,7 +1,7 @@
 import type { Row, Store } from '../sharepoint/store.ts'
 import type { HistoricalInput, HistoricalResult, HistoricalRow } from '../types/history.ts'
 import type { DocumentFormat, GeneratedDocument } from '../types/index.ts'
-import { addDocuments, counts } from './counters.ts'
+import { addCount, counts } from './counters.ts'
 import { numbered } from './documents.ts'
 import { initialFields } from './documentFields.ts'
 import { change, consistent, gate, transact, visible, type Change, type Plan } from './publication.ts'
@@ -97,7 +97,7 @@ async function plan(s: Session, draft: HistoricalInput, now: Date): Promise<Plan
     return change('Documents', crypto.randomUUID(), doc, undefined,
       { NumFormat: f.id, NumDate: doc.generated_at, NumNumber: digest })
   })
-  addDocuments(stats.value, f.id, documents.length)
+  addCount(stats.value, f.id, now, documents.length)
   const keys = documents.map(doc => doc.key)
   const summary = stats.save()
   const result = { changes: [summary, ...documents], keys }

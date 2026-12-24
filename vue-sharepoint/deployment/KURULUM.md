@@ -59,11 +59,13 @@ Tercih yalnızca seçimi yapan yöneticinin hesabı ve ilgili site için bu tara
 
 Esc yalnızca iç menü ve pencereleri kapatır. Tarayıcının adres çubuğu ve yetki denetimleri korunur. Sayfayı güncellemek için site yöneticisi sayfa kitaplığından düzenleme moduna girer. Betik, klasik düzenleme alanları etkin olduğunda uygulamayı başlatmaz. İlk dağıtımdan önce ayrı bir deneme sayfasında düzenleme ve sürüm geri yükleme yolunu doğrulayın.
 
-### 2.8.0 sürümüne yükseltme
+### 2.9.0 sürümüne yükseltme
 
 Listeleri yedekleyin. Önceki sürümde bekleyen işlemleri tamamlayın ve açık sekmeleri kapatın.
 Yeni paketi yükledikten sonra site sahibiyle **Sistem ve kurtarma** ekranında liste yükseltmesini
-çalıştırıp ilişkileri doğrulayın. Şema 12 eski numaraları Rev. 1 olarak korur.
+çalıştırıp ilişkileri doğrulayın. Şema 13 geçmiş aktarımları günlük toplamlara ekler.
+Belge tarihleri, revizyonlar ve sıra sayaçları korunur. Yükseltme sırasında
+bağlantı kesilirse **KUR** işlemini yeniden başlatın.
 Tarayıcı entegrasyonlarını da yeni paketteki istemciyle güncelleyin.
 Yeni revizyonlar oluşturulduktan sonra eski istemciyle listeye yazmayın.
 
@@ -129,9 +131,11 @@ Yönetici olarak **Belgeler → Belge ekle** ekranında bir format seçin. Her s
 
 **Önizle** ile aynı gruptaki tekrarları ve iptal edilmiş belgeler dahil kayıtlı numaraları kontrol edin. Hatalı satırları düzeltip tekrar önizleyin. Kaydederken numaralar yeniden denetlenir ve grup birlikte kaydedilir. Yanlış bir kaydı iptal edin. Geçmiş belge için doğru numarayı elle ekleyin, yanlış üretilen bir belge için yeni numara üretin. İptal edilen numara ayrılmış kalır.
 
-Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Yeni kayıtlarda eklenme tarihi kullanılır. Önceden girilmiş belge tarihleri korunur. Geçmiş belgeler toplam belge sayısına girer. Son üretimlerde, üretim takviminde ve Kullanım Analizi'nde sayılmaz.
+Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Yeni kayıtlarda eklenme tarihi kullanılır. Önceden girilmiş belge tarihleri korunur.
 
-Şema 12 için site sahibiyle **KUR** işlemini tamamlayın. Geçmiş belge kaydından önce tüm uygulama ve entegrasyon istemcilerini güncelleyin. Eski sürümler boş sıra ve üretici alanlarını veya aynı numaranın birden fazla revizyonunu desteklemeyebilir.
+Dashboard takvimi ve günlük, haftalık, aylık belge sayıları geçmiş aktarımları da içerir. Takvimde bir gün seçtiğinizde **Belgeler** o günün kayıtlarını gösterir. Tarihleri değiştirebilir, filtreleri temizleyebilir veya yetkiniz varsa sonucu Excel'e aktarabilirsiniz. Geçmiş aktarımlar Son üretimler ve Kullanım Analizi'ne dahil edilmez.
+
+Şema 13 için site sahibiyle **KUR** işlemini tamamlayın. Geçmiş belge kaydından önce tüm uygulama ve entegrasyon istemcilerini güncelleyin. Eski sürümler boş sıra ve üretici alanlarını veya aynı numaranın birden fazla revizyonunu desteklemeyebilir.
 
 ### Tek belge üretiminde istekler
 

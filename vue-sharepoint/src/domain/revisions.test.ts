@@ -112,7 +112,7 @@ test('a historical revision counts as production without a sequence or import at
   assert.equal(next.imported_by,undefined)
   assert.equal((await revisions(s,doc.id))[0].id,next.id)
   assert.equal((await preview(s,input)).errors.length,1)
-  assert.equal((await statistics(s)).documents.today_count,1)
+  assert.equal((await statistics(s)).documents.today_count,2)
   assert.equal((await detail(s,f.id)).total_generated,2)
   assert.equal((await issue(s,f.id))[0].document_number,'002')
   await checkIntegrity(db)

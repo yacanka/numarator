@@ -4,7 +4,7 @@ import { resolveUser, seedAccess } from './domain/access.ts'
 import { activeMaintenance, type Notice } from './domain/maintenance.ts'
 import { initializeGate, schemaVersion, type Session } from './domain/schema.ts'
 import { gate } from './domain/publication.ts'
-import { upgrade } from './domain/integrity.ts'
+import { assertUpgradeReady, upgrade } from './domain/integrity.ts'
 export { checkIntegrity } from './domain/integrity.ts'
 
 declare global {
@@ -19,7 +19,7 @@ export async function bootstrap(target:Store) {
   if (!(target instanceof SharePointClient) || !(await target.currentUser()).isOwner)
     throw new SpError('Site sahibi gerekli.',403)
   await initializeGate(target,false)
-  if ((await gate(target)).NumPending) throw new SpError('Önce eski sürümde bekleyen işlemi tamamlayın.',409)
+  assertUpgradeReady(await gate(target))
   await seedAccess(target)
   await upgrade(target)
 }

@@ -2,7 +2,8 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import type { DocumentStats } from '@/types'
 
-const props = defineProps<{ days: DocumentStats['activity'] }>()
+const props = defineProps<{ days: DocumentStats['activity']; canOpen?: boolean }>()
+const emit = defineEmits<{ select: [date: string] }>()
 const scroller = ref<HTMLElement>()
 const cursor = ref(props.days.length - 1)
 const selected = ref<number>()
@@ -24,6 +25,11 @@ const cells = computed(() => {
     }
   })
 })
+
+function selectDay(index: number) {
+  cursor.value = selected.value = index
+  if (props.canOpen) emit('select', props.days[index].date)
+}
 
 function navigate(event: KeyboardEvent) {
   const steps: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }
@@ -51,7 +57,7 @@ onMounted(() => {
           <span v-if="cell.month" :style="{ gridColumn: cell.column, gridRow: 1 }">{{ cell.month }}</span>
           <button type="button" :data-level="cell.level" :title="cell.label" :aria-label="cell.label"
             :style="{ gridColumn: cell.column, gridRow: cell.row }" :tabindex="i === cursor ? 0 : -1"
-            @focus="cursor = selected = i" @click="cursor = selected = i" @mouseenter="selected = i"
+            :aria-disabled="!canOpen" @focus="cursor = selected = i" @click="selectDay(i)" @mouseenter="selected = i"
             @mouseleave="selected = undefined" @blur="selected = undefined" />
         </template>
       </div>
@@ -78,6 +84,7 @@ onMounted(() => {
 .weekday { grid-column: 1; position: sticky; left: 0; background: var(--app-surface-bg); }
 [data-level] { border: 0; border-radius: 3px; padding: 0; background: var(--zero); }
 button { width: 100%; aspect-ratio: 1; cursor: pointer; }
+button[aria-disabled="true"] { cursor: default; }
 button:focus-visible, button:hover { outline: 2px solid var(--app-text-color); }
 [data-level="1"] { background: var(--low); }
 [data-level="2"] { background: var(--mid); }

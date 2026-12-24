@@ -6,10 +6,10 @@ import { analysis } from './analytics.ts'
 import { detail, saveFormat } from './catalog.ts'
 import { issue, setStatus, validateNumber } from './documents.ts'
 import { preview, save } from './history.ts'
-import { checkIntegrity } from './integrity.ts'
+import { checkIntegrity, upgrade } from './integrity.ts'
 import { gate, recover } from './publication.ts'
 import { creators, history, recent, statistics } from './queries.ts'
-import { initializeGate, lists, type Session } from './schema.ts'
+import { byKey, decode, encode, initializeGate, lists, type Session } from './schema.ts'
 import { seedAccess } from './access.ts'
 
 async function setup(rest = false) {
@@ -50,7 +50,7 @@ test('historical preview reports every bad row and cancelled conflict without sa
   await assert.rejects(preview(s, input(...Array(101).fill('123'))), { status: 400 })
 })
 
-test('historical rows use the import time and keep audit details without affecting production statistics or sequence', async () => {
+test('historical rows count on the dashboard without affecting usage, recent documents or sequence', async () => {
   const { s, db, f, input } = await setup(true)
   await issue(s, f.id)
   const before = await statistics(s)
@@ -78,13 +78,63 @@ test('historical rows use the import time and keep audit details without affecti
   assert.equal((await detail(s, f.id)).total_generated, 3)
   const after = await statistics(s)
   assert.equal(after.formats.total_documents, before.formats.total_documents + 2)
-  assert.equal(after.documents.today_count, before.documents.today_count)
-  assert.deepEqual(after.documents.activity, before.documents.activity)
+  for (const key of ['today_count', 'this_week_count', 'this_month_count'] as const)
+    assert.equal(after.documents[key], before.documents[key] + 2)
+  assert.equal(after.formats.today_documents, 3)
+  assert.equal(after.formats.month_documents, 3)
+  assert.deepEqual(after.documents.activity.slice(0,-1), before.documents.activity.slice(0,-1))
+  assert.deepEqual(after.documents.activity.at(-1), { date: '2026-01-03', count: 3 })
+  assert.deepEqual(after.documents.daily_trend, [{ date: '2026-01-03', count: 3 }])
   assert.deepEqual(await analysis(s, {}), beforeUsage)
   assert.deepEqual(await creators(s), beforeUsers)
   assert.deepEqual(await recent(s, 'all'), beforeRecent)
   assert.deepEqual(await recent(s, 'mine'), beforeRecent)
   assert.equal((await issue(s, f.id))[0].document_number, '121')
+  await checkIntegrity(db)
+})
+
+test('v12 calendar rebuild resumes safely and preserves original dates and non-calendar counters', async t => {
+  const { s, db, f, input } = await setup(true)
+  db.now = () => new Date('2026-05-31T20:59:59Z')
+  await save(s, input('EARLIER'), crypto.randomUUID())
+  // Old imports can have a document date distinct from their upload time.
+  const [legacy] = await db.rows(lists.Documents)
+  const fields = decode(legacy.NumData)
+  fields.imported_at = '2026-05-31T21:00:00Z'
+  await db.update(lists.Documents, legacy, { NumData: encode(fields) })
+  db.now = () => new Date('2026-05-31T21:00:00Z')
+  await issue(s, f.id, { count: 3 })
+  await save(s, input('X', 'Y'), crypto.randomUUID())
+  const docs = await db.rows(lists.Documents)
+  const countRow = async () => (await byKey(db, 'Sequences', 'counts'))!
+  const current = await countRow()
+  const expected = decode(current.NumData)
+  await db.update(lists.Sequences, current, { NumData: encode({ ...expected, days: { '2026-06-01': 3 } }) })
+  await db.update(lists.Sequences, await gate(db), { NumSchema: '12' })
+  const update = db.update.bind(db)
+  let writes = 0
+  t.mock.method(db, 'update', async (...args: Parameters<typeof update>) => {
+    const saved = await update(...args)
+    if (args[0] === lists.Sequences && saved.NumKey === 'counts' && ++writes === 1)
+      throw new Error('Disconnected')
+    return saved
+  })
+  await assert.rejects(upgrade(db), /Disconnected/)
+  assert.equal((await gate(db)).NumSchema, '12')
+  assert.ok((await gate(db)).NumPending)
+  await upgrade(db)
+  assert.equal((await gate(db)).NumSchema, '13')
+  assert.equal((await gate(db)).NumPending, null)
+  assert.equal((await upgrade(db)).updated, 0)
+  assert.equal(writes, 1)
+  assert.deepEqual(await db.rows(lists.Documents), docs)
+  assert.deepEqual(decode((await countRow()).NumData), expected)
+  const { documents } = await statistics(s)
+  for (const key of ['today_count', 'this_week_count', 'this_month_count'] as const)
+    assert.equal(documents[key], 5)
+  assert.deepEqual(documents.activity.slice(-3).map(day => day.count), [0, 1, 5])
+  for (const { date, count } of documents.activity.slice(-3))
+    assert.equal((await history(s, { date_from: date, date_to: date })).pagination.count, count)
   await checkIntegrity(db)
 })
 

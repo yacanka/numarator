@@ -63,6 +63,26 @@ test('a failed document count does not replace the format count with zero and ca
   assert.equal(view.find('NAlert'), undefined)
 })
 
+test('calendar opens an exact local day only with document access', async t => {
+  const destinations: unknown[] = []
+  let allowed = true
+  const view = createVueHarness({
+    '@/stores/auth': { useAuthStore: () => ({ can: (code: string) => code !== 'documents.view' || allowed }) },
+    'vue-router': { useRouter: () => ({ push: (to: unknown) => destinations.push(JSON.parse(JSON.stringify(to))) }) },
+    '@/api/formats': { formatsApi: { getStats: async () => ({ data: { data: {} } }) } },
+    '@/api/documents': { documentsApi: { getStatuses, getStats: async () => ({ data: { data: {
+      activity: [{ date: '2026-01-01', count: 0 }],
+    } } }) } },
+  }).mount('@/views/DashboardView.vue')
+  t.after(view.unmount)
+  await flushPromises()
+  const day = view.find('button')!
+  day.props.onClick()
+  allowed = false
+  day.props.onClick()
+  assert.deepEqual(destinations, [{ path: '/documents', query: { date_from: '2026-01-01', date_to: '2026-01-01' } }])
+})
+
 test('calendar starts in the correct weekday, includes empty days and supports keyboard navigation', async context => {
   const days = [0, 1, 2, 3, 4].map((count, i) => ({ date: '2026-01-0' + (i + 1), count }))
   const view = createVueHarness().mount('@/components/ActivityCalendar.vue', { days })

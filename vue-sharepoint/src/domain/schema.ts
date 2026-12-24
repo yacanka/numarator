@@ -5,8 +5,8 @@ import { strFromU8, strToU8, zlibSync, unzlibSync } from 'fflate'
 import { statusColumns, systemStatuses } from './statusDefinitions.ts'
 
 export { groups, lists, names, prefix, type Table } from '../sharepoint/names.ts'
-// A pre-v12 client would validate the original row instead of its latest revision.
-export const schemaVersion = '12'
+// Older clients omit historical imports from the daily counts used by the dashboard.
+export const schemaVersion = '13'
 const labels: Record<Table, string> = {
   Categories: 'Kategoriler', Formats: 'Formatlar', FormatVersions: 'Format sürümleri',
   Sequences: 'Sayaçlar', Documents: 'Belgeler', Operations: 'İşlemler', Attachments: 'Ekler',

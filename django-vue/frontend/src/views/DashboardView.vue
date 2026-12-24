@@ -27,6 +27,12 @@ const formatStats = ref<DashboardStats | null>(null)
 const docStats = ref<DocumentStats | null>(null)
 const { statuses, statusLabel, statusColor } = useDocumentStatuses()
 
+function openDay(date: string) {
+  if (auth.can('documents.view')) {
+    void router.push({ path: '/documents', query: { date_from: date, date_to: date } })
+  }
+}
+
 async function loadStats() {
   if (loading.value) return
   loading.value = true
@@ -139,7 +145,7 @@ onMounted(loadStats)
         <n-grid v-if="docStats" :cols="2" :x-gap="16" :y-gap="16" responsive="screen" :item-responsive="true">
           <n-gi v-if="docStats.activity?.length" span="2" style="min-width: 0">
             <n-card title="Günlük aktivite">
-              <activity-calendar :days="docStats.activity" />
+              <activity-calendar :days="docStats.activity" :can-open="auth.can('documents.view')" @select="openDay" />
             </n-card>
           </n-gi>
           <!-- Top Formats -->

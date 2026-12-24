@@ -404,6 +404,18 @@ async function run() {
     await p.getByText('Aktarım tarihi', { exact: true }).waitFor()
     assert.equal(await p.getByText('Belge tarihi', { exact: true }).count(), 0)
 
+    await p.goto(app + '/')
+    const today = calendar.getByRole('button').last()
+    const total = (await today.getAttribute('aria-label')).match(/· ([\d.]+) belge$/)[1]
+    await today.click()
+    await p.getByRole('status', { name: 'Toplam ' + total, exact: true }).waitFor()
+    const params = new URL(p.url()).searchParams
+    assert.match(params.get('date_from'), /^\d{4}-\d{2}-\d{2}$/)
+    assert.equal(params.get('date_from'), params.get('date_to'))
+    await p.getByRole('link', { name: '0000123', exact: true }).waitFor()
+    await p.getByRole('button', { name: 'Filtreleri temizle' }).click()
+    await p.waitForURL(app + '/documents')
+
     await p.setViewportSize({ width: 375, height: 812 })
     await p.goto(app + '/documents')
     await checkAddButton()

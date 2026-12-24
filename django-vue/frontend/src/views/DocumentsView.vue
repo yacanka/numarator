@@ -3,7 +3,7 @@
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
-  NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace,
+  NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace, NDatePicker,
   NText, NCheckbox, NModal, NDropdown, NIcon, NNumberAnimation, NTooltip, useMessage, type DataTableColumns,
 } from 'naive-ui'
 import { AddOutline, DownloadOutline, RefreshOutline, BrushOutline } from '@vicons/ionicons5'
@@ -29,7 +29,7 @@ const SEARCH_DEBOUNCE_MS = 300
 const documents = ref<GeneratedDocument[]>([])
 const loading = ref(false)
 const {
-  searchQuery, statusFilter, formatFilter, categoryFilter, creatorFilter,
+  searchQuery, statusFilter, formatFilter, categoryFilter, creatorFilter, dateFrom, dateTo,
   segmentFilters, segmentFields, setSegment, selectedFormat, formatPending, reloadFormat,
   hasFilters, clearFilters, creatorOptions, creatorsLoading, loadCreators,
 } = useDocumentFilters()
@@ -125,7 +125,7 @@ watch(searchQuery, () => {
   searchDebounceTimer = setTimeout(fetchDocuments, SEARCH_DEBOUNCE_MS)
 })
 
-const listFilters = [statusFilter, formatFilter, segmentQuery, categoryFilter, creatorFilter]
+const listFilters = [statusFilter, formatFilter, segmentQuery, categoryFilter, creatorFilter, dateFrom, dateTo]
 watch(listFilters, () => { pagination.value.page = 1 })
 watch([...listFilters, formatPending], fetchDocuments)
 
@@ -153,6 +153,8 @@ function currentFilters(): DocumentFilters {
     segment_filters: segmentQuery.value,
     category: categoryFilter.value ?? undefined,
     status: statusFilter.value === 'all' ? undefined : statusFilter.value,
+    ...(dateFrom.value ? { date_from: dateFrom.value } : {}),
+    ...(dateTo.value ? { date_to: dateTo.value } : {}),
   }
 }
 
@@ -413,6 +415,10 @@ async function submitBulk() {
     <n-card size="small" style="margin-bottom: 16px">
       <div class="filter-row">
         <n-input v-model:value="searchQuery" clearable placeholder="Numara veya belge adı ara" style="width: 240px" />
+        <n-date-picker v-model:formatted-value="dateFrom" type="date" clearable value-format="yyyy-MM-dd"
+          format="dd.MM.yyyy" placeholder="Başlangıç" style="width:160px" />
+        <n-date-picker v-model:formatted-value="dateTo" type="date" clearable value-format="yyyy-MM-dd"
+          format="dd.MM.yyyy" placeholder="Bitiş" style="width:160px" />
         <n-select v-model:value="statusFilter" :options="statusOptions" :render-label="renderStatusOption"
           aria-label="Duruma göre filtrele" style="width: 190px" />
         <n-select

@@ -92,27 +92,33 @@ export function useDocumentFilters() {
   const key = computed(() => auth.user ? 'numarator_documents:' + site + ':' + auth.user.id : '')
   const linkedFormat = computed(() => auth.can('formats.view') ? validKey(route.query.format_id) : null)
 
-  // Links from generation or detail pages show just the requested format.
+  const linkedFrom = computed(() => validDate(route.query.date_from))
+  const linkedTo = computed(() => validDate(route.query.date_to))
+  const linked = computed(() => !!(linkedFormat.value || linkedFrom.value || linkedTo.value))
+
+  // Direct links must not inherit or overwrite saved selections.
   function initial() {
-    return linkedFormat.value
-      ? { ...defaults(), formatFilter: linkedFormat.value }
+    return linked.value
+      ? { ...defaults(), formatFilter: linkedFormat.value, dateFrom: linkedFrom.value, dateTo: linkedTo.value }
       : restore(key.value, auth.can)
   }
   const filters = reactive(initial())
   // Clear before Object.assign restores the next account's own selections.
   watch(() => filters.formatFilter, () => { filters.segmentFilters = null }, { flush: 'sync' })
-  const hasFilters = computed(() => active(filters) || !!linkedFormat.value)
-  watch([key, linkedFormat], () => Object.assign(filters, initial()))
+  const hasFilters = computed(() => active(filters) || linked.value)
+  watch([key, linkedFormat, linkedFrom, linkedTo], () => Object.assign(filters, initial()))
   watch(filters, () => {
-    if (!linkedFormat.value) save(key.value, filters)
+    if (!linked.value) save(key.value, filters)
   })
 
   function clearFilters() {
     save(key.value, defaults())
     Object.assign(filters, defaults())
-    if (linkedFormat.value) {
+    if (linked.value) {
       const query = { ...route.query }
       delete query.format_id
+      delete query.date_from
+      delete query.date_to
       void router.replace({ query })
     }
   }

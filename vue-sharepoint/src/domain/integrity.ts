@@ -1,9 +1,9 @@
 import { type Row, type Store, SpError } from '../sharepoint/store.ts'
 import { checkRoles, upgradeBulkGeneration } from './access.ts'
-import { counts, statusTotals } from './counters.ts'
+import { counts, dayKey, statusTotals } from './counters.ts'
 import { gate } from './publication.ts'
 import { assertColumns, attachmentColumns, relations } from './relations.ts'
-import { decode, fail, hash, lists, schemaVersion, seedStatuses, type Table } from './schema.ts'
+import { canonical, decode, encode, fail, hash, lists, schemaVersion, seedStatuses, type Table } from './schema.ts'
 import { statusCatalog } from './statuses.ts'
 import { numbered } from './documents.ts'
 import { revisionKey, validName, validRevision } from './documentFields.ts'
@@ -43,19 +43,49 @@ async function* windows(db:Store,table:Table) {
   }
 }
 
+// Publication keys are hashes. This reserved marker is only resumable by KUR,
+// never by the recovery path for an interrupted user operation.
+const calendarUpgrade = 'upgrade:calendar:13'
+
+export function assertUpgradeReady(start:Row) {
+  if (!start.NumPending) return
+  if (start.NumPending===calendarUpgrade && start.NumSchema!==schemaVersion && !start.NumNext) return
+  fail('Önce bekleyen işlemi mevcut uygulama sürümünde tamamlayın.',409)
+}
+
+async function finishUpgrade(db:Store,start:Row,stats:Awaited<ReturnType<typeof counts>>,days:Record<string,number>) {
+  let lock = start
+  const rebuild = canonical(stats.value.days)!==canonical(days)
+  if (rebuild) {
+    const row = stats.row ?? fail('Belge sayacı bulunamadı.',409)
+    const NumData = encode({...stats.value,days})
+    if (NumData.length>63000) fail('Günlük belge toplamları alan sınırını aşıyor.',409)
+    // Acquire only after the integrity scan succeeds. Replace rather than
+    // increment so that a lost write response can be retried without duplicates.
+    if (!lock.NumPending) lock = await db.update(lists.Sequences,start,{NumPending:calendarUpgrade})
+    if (lock.NumPending!==calendarUpgrade) fail('Yükseltme kilidi değişti.',409)
+    const saved = await db.update(lists.Sequences,row,{NumData})
+    if (saved.NumData!==NumData || saved.NumPending) fail('Günlük belge toplamları doğrulanamadı.',409)
+  }
+  await db.update(lists.Sequences,lock,{NumSchema:schemaVersion,NumPending:null})
+  return rebuild ? 1 : 0
+}
+
 async function inspect(db:Store,install:boolean) {
   const start = await gate(db)
-  if (start.NumPending) fail('Önce bekleyen işlemi mevcut uygulama sürümünde tamamlayın.',409)
+  assertUpgradeReady(start)
   const backfill = install && !start.NumSchema
   if (start.NumSchema!==schemaVersion) {
-    if (!install || (start.NumSchema && !['2','3','4','5','6','7','8','9','10','11'].includes(start.NumSchema))) fail('Desteklenmeyen şema sürümü.',409)
+    if (!install || (start.NumSchema && !['2','3','4','5','6','7','8','9','10','11','12'].includes(start.NumSchema))) fail('Desteklenmeyen şema sürümü.',409)
     if (!start.NumSchema || start.NumSchema==='2') await seedStatuses(db)
     // A manager's grant may have been deliberately revoked after the v6 upgrade.
     if (!start.NumSchema || ['2','3','4','5'].includes(start.NumSchema)) await upgradeBulkGeneration(db)
   }
   await checkRoles(db)
   const links = relations(db)
-  const totals = (await counts(db,start)).value
+  const stats = await counts(db,start)
+  const totals = stats.value
+  const days:Record<string,number> = {}
   const outstanding = {...totals.formats}
   const statuses = statusTotals(totals)
   const definitions = await statusCatalog(db,start)
@@ -65,7 +95,8 @@ async function inspect(db:Store,install:boolean) {
   let missingRevisions = 0
 
   async function inspectRow(table:Table,row:Row) {
-    if (row.NumPending || !row.NumData) fail('Tamamlanmamış kayıt.',409)
+    const resuming = table==='Sequences' && row.Id===start.Id && row.NumPending===calendarUpgrade && row.etag===start.etag
+    if ((row.NumPending && !resuming) || !row.NumData) fail('Tamamlanmamış kayıt.',409)
     const data = decode(row.NumData)
     if (table==='Attachments' && row.NumDocument==='probe' && data.probe===true) return
     const expected = await links.columns(table,row.NumKey,data)
@@ -78,6 +109,10 @@ async function inspect(db:Store,install:boolean) {
         fail('Durum veya format sayacı bulunamadı.',409)
       statuses[data.status]--
       outstanding[data.format]--
+      if (start.NumSchema!==schemaVersion) {
+        const day = dayKey(new Date(data.generated_at))
+        days[day] = (days[day]??0)+1
+      }
     }
     if (table==='Attachments') {
       if (!/^[1-9]\d*$/.test(row.NumDocument) || data.id!==row.NumKey) fail('Geçersiz ek bağlantısı.',409)
@@ -118,7 +153,7 @@ async function inspect(db:Store,install:boolean) {
   if ([...Object.values(statuses),...Object.values(outstanding)].some(value=>value!==0))
     fail('Belge toplamları format veya durum sayaçlarıyla eşleşmiyor.',409)
   if ((await gate(db)).etag!==start.etag) fail('Denetim sırasında veri değişti. Yeniden deneyin.',409)
-  if (install && start.NumSchema!==schemaVersion) await db.update(lists.Sequences,start,{NumSchema:schemaVersion})
+  if (install && start.NumSchema!==schemaVersion) updated += await finishUpgrade(db,start,stats,days)
   return {checked,updated}
 }
 

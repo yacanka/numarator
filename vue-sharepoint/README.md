@@ -244,7 +244,12 @@ Bakım modu uygulama arayüzü içindir. Liste izinleri ve bağımsız entegrasy
 - **Güven sınırı SharePoint liste izinleridir.** Listeyi okuyabilen veya düzenleyebilen bir kişi doğrudan REST ile uygulamanın daha ayrıntılı kısıtlarını aşabilir. Örneğin ekleri listeleme izni SharePoint katmanında dosyaları okumayı da sağlar. İşlem kayıtları, bekleyen değişiklikler ve günlükler yetkili liste kullanıcılarına görünür. Değiştirilemez kayıt veya güvenilmeyen istemci karşısında satır düzeyinde ayrıcalık gerektiğinde güvenilir bir sunucu bileşeni gerekir.
 - Kullanıcının sağladığı `AWCenter_SP2019_Desk_v2.3.zip` paketindeki SharePoint erişim biçimi temel alındı. SHA-256 değeri `1AC8027D3B7D2EE129A9A4A4B9A5FA0F633483CE8B34BFAA94E24ACD3E0967D7`. OData verbose, form özeti, GUID, iç alan adları, ETag, sayfalama ve ek işlemleri TypeScript'e uyarlandı. Her ek, özgün addan bağımsız ayrı bir liste öğesi ve SHA-256 özeti kullanır. AW Center dosyaları pakete dahil edilmez.
 
-## Lookup ve kalıcı kimlikler · şema 12
+## Lookup ve kalıcı kimlikler · şema 13
+
+Şema 13 yükseltmesinde **KUR**, kayıtlı belge tarihlerinden günlük toplamları yeniden
+hesaplar. Takvimde bir günü seçtiğinizde o güne ait üretimler ve geçmiş belgeler açılır.
+Önceki istemcilerle bekleyen işlemleri bitirip sekmeleri kapatın. Yükseltme sırasında
+bağlantı kesilirse **KUR** işlemini tekrarlayın.
 
 Şema 12 mevcut belgeleri ilk revizyon olarak okur. İlk kaydın `NumNumber` değeri
 numarayı tüm formatlar için ayırır. Yeni revizyonlar bu anahtara revizyon numarasını ekler.

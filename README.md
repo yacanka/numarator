@@ -77,4 +77,6 @@ Yönetici olarak **Belgeler → Belge ekle** ekranında bir format seçin. Her s
 
 **Önizle** ile aynı gruptaki tekrarları ve iptal edilmiş belgeler dahil kayıtlı numaraları kontrol edin. Hatalı satırları düzeltip tekrar önizleyin. Kaydederken numaralar yeniden denetlenir ve grup birlikte kaydedilir. Yanlış bir kaydı iptal edin. Geçmiş belge için doğru numarayı elle ekleyin, yanlış üretilen bir belge için yeni numara üretin. İptal edilen numara ayrılmış kalır.
 
-Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Yeni kayıtlarda eklenme tarihi kullanılır. Önceden girilmiş belge tarihleri korunur. Geçmiş belgeler toplam belge sayısına girer. Son üretimlerde, üretim takviminde ve Kullanım Analizi'nde sayılmaz.
+Aktarım sayacı değiştirmez. Sayaç 120 iken 150 eklenirse üretim 121'den devam eder ve 150'ye gelince kayıtlı numarayı atlar. Belgeler ve Excel'de kaynak, aktaran kişi ve aktarım tarihi yer alır. Yeni kayıtlarda eklenme tarihi kullanılır. Önceden girilmiş belge tarihleri korunur.
+
+Dashboard takvimi ve günlük, haftalık, aylık belge sayıları geçmiş aktarımları da içerir. Takvimde bir gün seçtiğinizde **Belgeler** o günün kayıtlarını gösterir. Tarihleri değiştirebilir, filtreleri temizleyebilir veya yetkiniz varsa sonucu Excel'e aktarabilirsiniz. Geçmiş aktarımlar Son üretimler ve Kullanım Analizi'ne dahil edilmez.

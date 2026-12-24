@@ -1,22 +1,18 @@
 import type { GeneratedDocument as Document, DocumentFormat, ListChoice } from '../types/index.ts'
 import { odataString, type Row } from '../sharepoint/store.ts'
-import { dateValues, periodStart } from '../engine/index.ts'
+import { periodStart } from '../engine/index.ts'
 import { exportWorkbook } from '../files/index.ts'
 import { creatorName } from '../files/creator.ts'
 import { fail, lists, page, pageBounds, requireGrant, type Session } from './schema.ts'
 import { consistent, gate, version } from './publication.ts'
 import { catalog } from './catalog.ts'
-import { total } from './counters.ts'
+import { dayKey, total } from './counters.ts'
 import { readDocument } from './documents.ts'
 import { statusCatalog } from './statuses.ts'
 
 export type Filters = {
   format_id?:string; segment_filters?:string; category?:string|number; status?:string; search?:string; generated_by?:number
   external_reference?:string; document_number?:string; date_from?:string; date_to?:string; page?:number;page_size?:number
-}
-function dayKey(date:Date) {
-  const {YYYY,MM,DD} = dateValues(date)
-  return [YYYY,MM,DD].join('-')
 }
 function matches(doc:Document,format:DocumentFormat,f:Filters,segments:[string,string][]) {
   if (f.format_id && doc.format!==f.format_id) return false

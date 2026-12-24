@@ -141,7 +141,7 @@ class RevisionTests(APITestCase):
         self.assertEqual(self.client.get(BASE + 'recent/', {'scope': 'mine'}).data['data'], [second])
         stats = self.client.get(BASE + 'stats/').data['data']
         self.assertEqual(stats['total_generated'], 3)
-        self.assertEqual(stats['today_count'], 2)
+        self.assertEqual(stats['today_count'], 3)
         self.assertEqual(self.client.get('/api/v1/analytics/').data['total'], 2)
         self.assertEqual(self.fmt.get_generator().generate().document_number, '003')
         upload['request_id'] = str(uuid4())

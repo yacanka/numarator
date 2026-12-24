@@ -167,16 +167,34 @@ class HistoricalTests(APITestCase):
         self.assertEqual(stats['active_count'], 3)
         self.assertEqual(stats['by_format'][0]['count'], 3)
         for key in ('today_count', 'this_week_count', 'this_month_count'):
-            self.assertEqual(stats[key], 1)
-        self.assertEqual(sum(day['count'] for day in stats['activity']), 1)
+            self.assertEqual(stats[key], 3)
+        self.assertEqual(sum(day['count'] for day in stats['activity']), 3)
+        self.assertEqual(stats['daily_trend'], [{'date': '2026-05-02', 'count': 3}])
         self.assertEqual(formats['total_documents'], 3)
-        self.assertEqual(formats['today_documents'], 1)
-        self.assertEqual(formats['month_documents'], 1)
+        self.assertEqual(formats['today_documents'], 3)
+        self.assertEqual(formats['month_documents'], 3)
         self.assertEqual(self.fmt.total_generated, 3)
         for scope in ('all', 'mine'):
             recent = self.client.get(self.base + 'recent/', {'scope': scope}).json()['data']
             self.assertEqual([doc['document_number'] for doc in recent], ['001'])
         self.assertEqual(self.client.get('/api/v1/analytics/').json()['total'], 1)
+
+    @override_settings(TIME_ZONE='Europe/Istanbul')
+    def test_calendar_and_document_filter_agree_across_month_and_week_boundaries(self):
+        # Monday 1 June starts at 21:00 UTC on Sunday.
+        with patch('django.utils.timezone.now', return_value=datetime(2026, 5, 31, 20, 59, tzinfo=timezone.utc)):
+            self.submit(row('EARLIER'))
+        with patch('django.utils.timezone.now', return_value=datetime(2026, 5, 31, 21, tzinfo=timezone.utc)):
+            for _ in range(3):
+                self.fmt.get_generator().generate(user=self.staff)
+            self.submit(row('X'), row('Y'))
+            stats = self.client.get(self.base + 'stats/').json()['data']
+        for key in ('today_count', 'this_week_count', 'this_month_count'):
+            self.assertEqual(stats[key], 5)
+        self.assertEqual([day['count'] for day in stats['activity'][-3:]], [0, 1, 5])
+        for day in stats['activity'][-3:]:
+            query = {'date_from': day['date'], 'date_to': day['date']}
+            self.assertEqual(self.client.get(self.base, query).json()['pagination']['count'], day['count'])
 
     def test_single_bulk_and_integration_skip_long_runs_including_cancelled(self):
         counter = FormatSequence.objects.create(format=self.fmt, period_key='ALL', current_value=120)
