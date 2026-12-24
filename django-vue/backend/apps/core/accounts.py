@@ -14,7 +14,7 @@ from django.utils.crypto import salted_hmac
 from django.utils.http import urlsafe_base64_encode
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import generics, serializers
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
@@ -22,7 +22,7 @@ from rest_framework.views import APIView
 
 from .auth_urls import AuthSuccessSerializer, CurrentUserSerializer, enforce_csrf
 from .maintenance import ApplicationAvailable
-from .models import AccessRole, Invitation, Role, UserRole
+from .models import AccessRole, ArchivedAccount, Invitation, Role, UserRole
 from .permissions import default_role
 
 User = get_user_model()
@@ -59,7 +59,7 @@ def lock_role(actor, role):
 class AccountList(generics.ListAPIView):
     permission_classes = [IsAdminUser]
     serializer_class = AccountSerializer
-    queryset = User.objects.select_related('app_role').order_by('username', 'pk')
+    queryset = User.objects.filter(account_archive__isnull=True).select_related('app_role').order_by('username', 'pk')
 
     def get_queryset(self):
         users = super().get_queryset()
@@ -75,15 +75,36 @@ class AccountList(generics.ListAPIView):
 class AccountDetail(APIView):
     permission_classes = [IsAdminUser]
 
-    @extend_schema(request=AccountUpdateSerializer, responses=AccountSerializer)
-    @transaction.atomic
-    def patch(self, request, pk):
+    def editable_account(self, request, pk):
         account = get_object_or_404(User.objects.select_for_update(), pk=pk)
+        if ArchivedAccount.objects.filter(user=account).exists():
+            raise NotFound('Kullanıcı bulunamadı.')
         if account.pk == request.user.pk or account.is_superuser:
             raise PermissionDenied('Bu hesap değiştirilemez.')
         if account.is_staff:
             require_role_access(request.user, Role.ADMIN)
+        return account
 
+    @extend_schema(responses={204: None})
+    @transaction.atomic
+    def delete(self, request, pk):
+        """Remove interactive access without reassigning documents or private data."""
+        account = self.editable_account(request, pk)
+        account.is_active = False
+        account.is_staff = False
+        account.set_unusable_password()
+        account.save(update_fields=['is_active', 'is_staff', 'password'])
+        ArchivedAccount.objects.create(user=account)
+        UserRole.objects.filter(user=account).delete()
+        now = timezone.now()
+        account.api_credentials.filter(revoked_at=None).update(revoked_at=now)
+        Invitation.objects.filter(created_by=account, accepted_at=None, revoked_at=None).update(revoked_at=now)
+        return Response(status=204)
+
+    @extend_schema(request=AccountUpdateSerializer, responses=AccountSerializer)
+    @transaction.atomic
+    def patch(self, request, pk):
+        account = self.editable_account(request, pk)
         serializer = AccountUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
@@ -118,7 +139,7 @@ class InviteRequest(serializers.Serializer):
 
     def validate_email(self, value):
         email = value.lower()
-        if User.objects.filter(email__iexact=email).exists():
+        if User.objects.filter(account_archive__isnull=True, email__iexact=email).exists():
             raise ValidationError('Bu e-posta adresi zaten kayıtlı.')
         return email
 
@@ -261,7 +282,7 @@ class Register(APIView):
         if not issuer or not issuer.is_active or not issuer.is_staff:
             raise ValidationError(INVALID_INVITATION)
         require_role_access(issuer, invitation.role)
-        if User.objects.filter(email__iexact=account.email).exists():
+        if User.objects.filter(account_archive__isnull=True, email__iexact=account.email).exists():
             raise ValidationError('Bu e-posta adresi zaten kayıtlı.')
         account.save(force_insert=True)
         if not account.is_staff:

@@ -205,6 +205,7 @@ async function inspectRoles(db: Store, write: boolean) {
   const rows = await roleRows(db, control, roles, write)
   for (const row of await db.rows(lists.Users)) {
     const data = assignment(row)
+    if (!data) continue
     const role = findRole(roles, data.role)
     const fields = userFields(data, rows.get(role.code)!)
     if (matches(row, fields)) continue
@@ -251,10 +252,15 @@ function sameGroups(a: string[], b: string[]) {
   return a.length === b.length && a.every((name, index) => name === b[index])
 }
 
-function assignment(row: Row): Assignment {
-  const data = decode<Assignment>(row.NumData)
+// Keep the unique user key and login for history. Only a completed removal
+// with no role links is equivalent to never having had an assignment.
+function assignment(row: Row): Assignment | undefined {
+  const data = decode<Assignment & { removed?: boolean }>(row.NumData)
   if (!Number.isSafeInteger(data?.id) || data.id < 1 || String(data.id) !== row.NumKey
-    || typeof data.username !== 'string' || !data.username || typeof data.role !== 'string'
+    || typeof data.username !== 'string' || !data.username) fail('Kullanıcı kaydı doğrulanamadı.', 403)
+  if (data.removed === true && Object.keys(data).length === 3 && data.username === row.NumLogin
+    && row.NumRole == null && row.NumRoleCode == null && row.RoleLookupId == null) return
+  if (data.removed !== undefined || typeof data.role !== 'string'
     || typeof data.pending !== 'boolean' || typeof data.is_active !== 'boolean'
     || !Array.isArray(data.memberships)) fail('Kullanıcı kaydı doğrulanamadı.', 403)
   return data
@@ -317,11 +323,12 @@ async function assignedRole(db: Store, identity: CurrentUser): Promise<Role> {
   const actual = Object.values(groups).filter(name => identity.Groups.includes(name)).sort()
   const row = await byKey(db, 'Users', String(identity.Id))
   // Never fall back from a disabled, pending or inconsistent personal record.
-  if (!row) {
+  const data = row && assignment(row)
+  if (!data || !row) {
+    if (row && !sameAccount(row.NumLogin, identity.LoginName)) fail(denied, 403)
     if (actual.some(name => name !== groups.reader) || !await everyoneApplies(db)) fail(denied, 403)
     return groupViewer(db)
   }
-  const data = assignment(row)
   if (data.id !== identity.Id || !sameAccount(data.username, identity.LoginName) || !data.is_active || data.pending) {
     fail(denied, 403)
   }
@@ -391,8 +398,8 @@ export async function roleCatalog(session: Session): Promise<RoleCatalog> {
   const { roles, row } = await catalog(session.db)
   const counts = new Map<string, number>()
   for (const user of await session.db.rows(lists.Users)) {
-    const { role } = assignment(user)
-    counts.set(role, (counts.get(role) ?? 0) + 1)
+    const role = assignment(user)?.role
+    if (role) counts.set(role, (counts.get(role) ?? 0) + 1)
   }
   return {
     roles: roles.map(role => ({ ...role, user_count: counts.get(role.code) ?? 0 })),
@@ -400,16 +407,24 @@ export async function roleCatalog(session: Session): Promise<RoleCatalog> {
   }
 }
 
+export async function assignedUserIds(session: Session) {
+  requireAdmin(session)
+  const rows = await session.db.rows(lists.Users)
+  return new Set(rows.filter(row => assignment(row)).map(row => row.NumKey))
+}
+
 export async function accounts(session: Session, current: number, query: string) {
   requireAdmin(session)
   const { roles } = await catalog(session.db)
   const search = normalized(query)
   const rows = await session.db.rows(lists.Users)
-  const result = rows.map((row): Account => {
-    const { memberships: applied, ...user } = assignment(row)
+  const result = rows.flatMap((row): Account[] => {
+    const data = assignment(row)
+    if (!data) return []
+    const { memberships: applied, ...user } = data
     const role = roles.find(r => r.code === user.role) ?? (user.role === 'admin' ? admin : undefined)
     const pending = user.pending || !role || !sameGroups(applied, memberships(role, user.is_active))
-    return { ...user, pending, version: row.etag }
+    return [{ ...user, pending, version: row.etag }]
   })
   const counts = new Map<string, number>()
   const label = (item: Account) => normalized(creatorName(item.username) ?? '')
@@ -465,6 +480,7 @@ async function applyAssignment(
     const complete = encode({ ...record, pending: false })
     const saved = await db.update(lists.Users, staged, { NumData: complete })
     if (saved.NumData !== complete || !matches(saved, fields)) fail('Atama değişti.', 409)
+    return saved
   } catch (error) {
     throw new SpError('Grup işlemi doğrulanamadı. Listeyi yenileyip bekleyen atamayı yeniden eşitleyin.',
       error instanceof SpError ? error.status : 503, true)
@@ -543,37 +559,58 @@ export async function assignAccount(session: Session, login: string, code: strin
   const requested = qualified.replace(windows, '')
   if (requested.includes('\\') && !requested.includes('|') && !sameAccount(qualified, target.LoginName))
     fail('SharePoint farklı bir hesap döndürdü. Domain ve kullanıcı adını kontrol edin.', 409)
-  if (await byKey(session.db, 'Users', String(target.Id))) {
+  const existing = await byKey(session.db, 'Users', String(target.Id))
+  if (existing && assignment(existing)) {
     fail('Hesap zaten kayıtlı. Kullanıcılar listesinden düzenleyin.', 409)
   }
-  await applyAssignment(session, target, role, true, version)
+  if (existing && !sameAccount(existing.NumLogin, target.LoginName)) fail('Hesap kimliği değişti.', 409)
+  await applyAssignment(session, target, role, true, version, existing)
 }
 
 async function reassign(session: Session, row: Row, role: Role, active: boolean, version: string) {
-  const data = assignment(row)
+  const data = assignment(row) ?? fail('Kullanıcı bulunamadı.', 404)
   const current = await byKey(session.db, 'Roles', await roleKey(data.role))
   if (!current || current.NumCode !== data.role || !matches(row, userFields(data, current))) invalidRoleLink()
   const target = await directory(session).ensureUser(data.username)
   if (target.Id !== data.id || !sameAccount(target.LoginName, data.username)) fail('Hesap kimliği değişti.', 409)
-  await applyAssignment(session, target, role, active, version, row)
+  return applyAssignment(session, target, role, active, version, row)
+}
+
+async function accountForChange(session: Session, account: Pick<Account, 'id' | 'version'>, version: string) {
+  directory(session)
+  if (!Number.isSafeInteger(account.id) || account.id <= 0) fail('Kullanıcı kimliği geçersiz.')
+  if (account.id === session.user.id) fail('Kendi erişiminizi değiştiremezsiniz.', 403)
+  const { row, roles } = await catalog(session.db)
+  checkVersion(row, version)
+  const existing = await byKey(session.db, 'Users', String(account.id)) ?? fail('Kullanıcı bulunamadı.', 404)
+  const data = assignment(existing) ?? fail('Kullanıcı bulunamadı.', 404)
+  checkVersion(existing, account.version)
+  return { existing, roles, data }
 }
 
 export async function updateAccount(
   session: Session, account: Pick<Account, 'id' | 'role' | 'is_active' | 'version'>, version: string,
 ) {
-  directory(session)
-  const { row, roles } = await catalog(session.db)
-  checkVersion(row, version)
-  const existing = await byKey(session.db, 'Users', String(account.id)) ?? fail('Kullanıcı bulunamadı.', 404)
-  checkVersion(existing, account.version)
+  const { existing, roles } = await accountForChange(session, account, version)
   await reassign(session, existing, findRole(roles, account.role), account.is_active, version)
+}
+
+/** Remove the role link only after a verified, retryable suspension. */
+export async function removeAccount(session: Session, account: Pick<Account, 'id' | 'version'>, version: string) {
+  const { existing, roles, data } = await accountForChange(session, account, version)
+  const disabled = await reassign(session, existing, findRole(roles, data.role), false, version)
+  const NumData = encode({ removed: true, id: data.id, username: disabled.NumLogin })
+  const saved = await session.db.update(lists.Users, disabled, {
+    NumData, NumRole: null, NumRoleCode: null, RoleLookupId: null,
+  })
+  if (saved.NumData !== NumData || assignment(saved)) fail('Atama değişti. Listeyi yenileyin.', 409)
 }
 
 async function transfer(session: Session, code: string, target: Role, version: string) {
   try {
     for (const row of await session.db.rows(lists.Users)) {
       const data = assignment(row)
-      if (data.role === code) await reassign(session, row, target, data.is_active, version)
+      if (data?.role === code) await reassign(session, row, target, data.is_active, version)
     }
   } catch (error) {
     const message = code === target.code
@@ -637,6 +674,6 @@ export async function removeRole(session: Session, code: string, replacement: st
     if (removed.is_default) target.is_default = true
   }
   const assigned = await session.db.rows(lists.Users)
-  if (assigned.some(user => assignment(user).role === code)) fail('Rolün kullanıcıları için hedef rol seçin.')
+  if (assigned.some(user => assignment(user)?.role === code)) fail('Rolün kullanıcıları için hedef rol seçin.')
   await commitCatalog(session.db, row, remaining)
 }

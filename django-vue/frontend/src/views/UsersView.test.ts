@@ -39,6 +39,35 @@ test('the user page uses server roles and reveals a pending link without issuing
   assert.equal(state.link, '')
 })
 
+test('account removal requires an editable selection and returns to the previous page if empty', async context => {
+  const account = { id: 8, is_staff: false, is_superuser: false }
+  const remove = context.mock.fn(async (_id: number) => {})
+  const api = {
+    roles: async () => ({ data: { data: catalog } }),
+    users: async () => ({ data: { data: [account], pagination: { total_pages: 2 } } }),
+    remove,
+  }
+  const harness = createVueHarness({
+    '@/api/accounts': { accountsApi: api },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 3, is_superuser: false }, isAdmin: true }) },
+  })
+  const view = harness.mount('@/views/UsersView.vue')
+  context.after(view.unmount)
+  await flushPromises()
+  const state = view.state
+  await state.load(2)
+  for (const changes of [{ id: 3 }, { is_staff: true }, { is_superuser: true }]) {
+    state.removing = { ...account, ...changes }
+    await state.remove()
+  }
+  assert.equal(remove.mock.callCount(), 0)
+  state.removing = account
+  await state.remove()
+  assert.deepEqual([...remove.mock.calls[0].arguments], [8])
+  assert.equal(state.removing, undefined)
+  assert.equal(state.page, 1)
+})
+
 test('copy edits a new role and required grants follow the selected permissions', async context => {
   const calls: any[] = []
   const harness = createVueHarness({ '@/api/accounts': { accountsApi: {

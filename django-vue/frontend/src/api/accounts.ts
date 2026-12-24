@@ -50,6 +50,7 @@ export const accountsApi = {
     apiClient.delete(`/roles/${code}/`, { params: { replacement } }),
   users: (page: number, search: string) =>
     apiClient.get<PaginatedResponse<Account>>('/users/', { params: { page, search } }),
+  remove: (id: number) => apiClient.delete<void>(`/users/${id}/`),
   update: (id: number, values: Partial<Pick<Account, 'is_active' | 'role'>>) =>
     apiClient.patch<ApiResponse<Account>>(`/users/${id}/`, values),
   invitations: (page: number) =>

@@ -106,6 +106,19 @@ test('concurrent reads are merged, and forged recipient columns cannot suppress 
   assert.deepEqual(await pendingAnnouncements(admin), [])
 })
 
+test('removed assignments cannot be targeted but their earlier notices can be retired', async () => {
+  const { admin } = await setup()
+  const fields = { ...input, audience: 'users' as const, users: [2] }
+  const item = await createAnnouncement(admin, fields)
+  const [row] = await admin.db.rows(lists.Users)
+  await admin.db.update(lists.Users, row, {
+    NumLogin: 'member', NumData: JSON.stringify({ id: 2, username: 'member', removed: true }),
+  })
+  await assert.rejects(createAnnouncement(admin, fields), { status: 400 })
+  await updateAnnouncement(admin, item.id, { ...item, active: false })
+  assert.equal((await listAnnouncements(admin))[0].active, false)
+})
+
 test('reject malformed, empty and unknown targets, invalid times and oversized messages', async () => {
   const { admin } = await setup()
   for (const fields of [

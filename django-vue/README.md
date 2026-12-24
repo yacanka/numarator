@@ -51,6 +51,12 @@ Excel raporları için `openpyxl` gerekir. Çevrimdışı kurulum paketini de ye
 Native Windows kurulumunda önce yedek alın, servisi durdurun ve `start-prod.bat --prepare`
 çalıştırın. Geliştirmede `python launcher.py dev --migrate` kullanılabilir.
 
+2.9.0 ile gelen `core.0007_archived_account` geçişi kaldırılan hesapları işaretler.
+**Kullanıcılar → Kaldır** hesabın girişini kapatır, API anahtarlarını ve oluşturduğu
+bekleyen davetleri iptal eder. Belgeler ve geçmiş eski kullanıcı adına bağlı kalır.
+Aynı e-posta adresine yeniden davet gönderebilirsiniz. Kayıtta farklı bir kullanıcı
+adı gerekir. Geçici olarak erişimi durdurmak için hesabı pasife alın.
+
 **Kullanıcılar → Roller ve Yetkiler** ekranında bir rol oluşturabilir, kopyalayabilir,
 izinlerini değiştirebilir veya kaldırabilirsiniz. Kullanıcı başına tek rol atanır.
 Kullanıcısı veya bekleyen daveti olan bir rolü kaldırırken hedef rol seçin.

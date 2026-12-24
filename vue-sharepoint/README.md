@@ -53,6 +53,10 @@ Bir öneri seçtiğinizde tam Windows hesap adı aynı alana yazılır. Öneri s
 de kullanıcı adını elle girebilir veya seçtiğiniz hesabı değiştirebilirsiniz.
 **Kaydet ve eşitle** alanın son değerini doğrular ve seçilen rolü atar.
 
+Site sahibi **Kaldır** ile bireysel atamayı ve Numaratör grup üyeliklerini kaldırabilir.
+Windows hesabı, site sahibi yetkileri ve belge geçmişi korunur. Everyone etkinse kişi
+İzleyici olarak girebilir. Uygulama girişini engellemek için **Pasif** seçin.
+
 ### Everyone ile toplu İzleyici erişimi
 
 Site sahibi aynı alana **Everyone**, **Herkes** veya `c:0(.s|true` yazabilir.

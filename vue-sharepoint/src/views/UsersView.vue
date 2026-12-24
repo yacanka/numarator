@@ -29,6 +29,7 @@ const saving = ref(false)
 const failure = ref('')
 const editor = ref(false)
 const editing = ref<Account>()
+const removing = ref<Account>()
 const groupAccess = ref<GroupAccess>()
 const editingGroup = ref<GroupAccess>()
 const confirmed = ref(false)
@@ -90,6 +91,29 @@ function open(account?: Account, group?: GroupAccess) {
   active.value = group?.is_active ?? account?.is_active ?? true
   version.value = catalog.value.version
   editor.value = true
+}
+
+function confirmRemoval(user: Account) {
+  if (!canManage.value || saving.value || user.id === auth.user?.id) return
+  version.value = catalog.value.version
+  removing.value = user
+}
+
+async function remove() {
+  const account = removing.value
+  if (!account || !canManage.value || saving.value || account.id === auth.user?.id) return
+  saving.value = true
+  try {
+    await accountsApi.remove({ id: account.id, version: account.version }, version.value)
+    message.success('Kullanıcı kaldırıldı.')
+  } catch (error: any) {
+    message.error(error.response?.data?.error?.message || 'Kullanıcı kaldırılamadı. Listeyi kontrol edin.')
+  } finally {
+    // The assignment may have changed before a group operation failed.
+    removing.value = undefined
+    await load(users.value.length === 1 ? Math.max(1, page.value - 1) : page.value)
+    saving.value = false
+  }
 }
 
 async function save() {
@@ -184,11 +208,12 @@ async function save() {
                 {{ user.is_active ? 'Aktif' : 'Pasif' }}
               </n-tag>
             </div>
-            <div>
-              <n-button v-if="canManage && user.id !== auth.user?.id" size="small" @click="open(user)">
+            <n-space v-if="canManage && user.id !== auth.user?.id" justify="end">
+              <n-button size="small" :disabled="saving" @click="open(user)">
                 {{ user.pending ? 'Eşitle' : 'Düzenle' }}
               </n-button>
-            </div>
+              <n-button size="small" type="error" secondary :disabled="saving" @click="confirmRemoval(user)">Kaldır</n-button>
+            </n-space>
           </div>
         </template>
         <role-manager v-else :catalog="catalog" :read-only="!canManage" @changed="load()" />
@@ -196,6 +221,21 @@ async function save() {
       </n-spin>
     </n-card>
   </n-space>
+
+  <n-modal :show="!!removing" preset="card" title="Kullanıcıyı kaldır" :style="{ width: 'min(430px, calc(100vw - 32px))' }"
+    :closable="!saving" :mask-closable="!saving" :close-on-esc="!saving" @update:show="removing = undefined">
+    <n-space v-if="removing" vertical size="large">
+      <div><strong>{{ creatorName(removing.username) }}</strong><span v-if="removing.duplicate"> (ID {{ removing.id }})</span>
+        hesabının bireysel rolü ve Numaratör grup üyelikleri kaldırılacak.</div>
+      <div>Windows hesabı, belgeler, işlem geçmişi ve site sahibi yetkileri korunacak.</div>
+      <n-alert type="warning">Everyone etkinse kullanıcı İzleyici olarak giriş yapabilir.
+        Bunu engellemek için hesabı pasife alın.</n-alert>
+      <n-space justify="end">
+        <n-button :disabled="saving" @click="removing = undefined">Vazgeç</n-button>
+        <n-button type="error" :loading="saving" @click="remove">Kaldır</n-button>
+      </n-space>
+    </n-space>
+  </n-modal>
 
   <n-modal v-model:show="editor" preset="card" :title="editingGroup ? 'Everyone erişimi' : editing ? 'Kullanıcıyı düzenle' : 'Kullanıcı ekle'"
     :style="{ width: 'min(470px, calc(100vw - 32px))' }" :mask-closable="false" :closable="!saving" :close-on-esc="!saving">
@@ -252,7 +292,7 @@ async function save() {
 <style scoped>
 h1 { font-size: 24px; margin: 0 0 6px; }
 .filter-row { margin-block: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
-.entry { display: grid; grid-template-columns: 2fr 1.3fr 1fr 100px; align-items: center; gap: 12px;
+.entry { display: grid; grid-template-columns: 2fr 1.3fr 1fr 160px; align-items: center; gap: 12px;
   padding: 16px 0; border-top: 1px solid var(--n-border-color); overflow-wrap: anywhere; }
 .entry > :last-child { text-align: right; }
 @media (max-width: 850px) {

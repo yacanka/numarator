@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MemoryStore } from '../demo/memory.ts'
 import { SpError } from '../sharepoint/store.ts'
-import { accounts, assignAccount, readDomain, saveDomain, checkRoles, removeRole, resolveUser, roleCatalog, saveRole, seedAccess,
+import { accounts, assignAccount, readDomain, saveDomain, checkRoles, removeAccount, removeRole, resolveUser, roleCatalog, saveRole, seedAccess,
   saveGroupAccess, searchPeople, syncRoles, updateAccount, updateProfile } from './access.ts'
 import { byKey, create, decode, encode, groups, lists } from './schema.ts'
 import { activeMaintenance, readMaintenance, saveMaintenance } from './maintenance.ts'
@@ -41,6 +41,49 @@ async function setup() {
 }
 
 const everyone = { kind: 'everyone', login: 'c:0(.s|true', role: 'viewer', is_active: true, version: '', confirmed: true } as const
+
+test('removal clears direct memberships, frees the role and lets the same identity be assigned again', async () => {
+  const { db, session, version, member, account } = await setup()
+  await assignAccount(session, login, 'operator', version)
+  const original = await account()
+  const admin = { ...session, user: { ...session.user, is_superuser: false } }
+  await assert.rejects(removeAccount(admin, original, version), { status: 403 })
+  await assert.rejects(removeAccount({ db, user: { ...session.user, id: original.id } }, original, version), { status: 403 })
+  await assert.rejects(removeAccount(session, original, 'stale'), { status: 409 })
+  await assert.rejects(removeAccount(session, { ...original, version: 'stale' }, version), { status: 409 })
+  assert.equal((await member()).role, 'operator')
+  await removeAccount(session, original, version)
+  assert.equal(await account(), undefined)
+  assert.equal(db.assigned.size, 0)
+  await assert.rejects(member(), { status: 403 })
+  assert.equal((await roleCatalog(session)).roles.find(r => r.code === 'operator')?.user_count, 0)
+  await assert.rejects(updateAccount(session, original, version), { status: 404 })
+  await removeRole(session, 'operator', undefined, version)
+  await syncRoles(db)
+  await checkRoles(db)
+  await assignAccount(session, login, 'viewer', (await roleCatalog(session)).version)
+  assert.equal((await account()).id, original.id)
+  assert.equal((await member()).role, 'viewer')
+})
+
+test('interrupted removal denies access until retry, then only verified Everyone grants access', async () => {
+  const { db, session, version, account, member } = await setup()
+  await saveGroupAccess(session, everyone, version)
+  await assignAccount(session, login, 'admin', version)
+  db.failure = groups.writer
+  await assert.rejects(removeAccount(session, await account(), version), { uncertain: true })
+  assert.equal((await account()).pending, true)
+  await assert.rejects(member(), { status: 403 })
+  db.failure = ''
+  await removeAccount(session, await account(), version)
+  assert.equal(await account(), undefined)
+  assert.equal((await member()).role, 'viewer')
+  await assert.rejects(resolveUser(db, { ...await db.identity(), Groups: [groups.admin] }), { status: 403 })
+  await assert.rejects(resolveUser(db, { ...await db.identity(), LoginName: 'other' }), { status: 403 })
+  const [row] = await db.rows(lists.Users)
+  await db.update(lists.Users, row, { NumRoleCode: 'admin' })
+  await assert.rejects(member(), { status: 403 })
+})
 
 test('Everyone is a verified fallback only for unassigned users and keeps their own identity', async () => {
   const { session, version, db, member, account } = await setup()

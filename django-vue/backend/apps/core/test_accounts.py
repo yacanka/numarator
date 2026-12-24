@@ -9,7 +9,9 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import Invitation, Role, UserRole
+from apps.formats.models import DocumentFormat
+from apps.integrations.models import ApiCredential
+from .models import Feedback, Invitation, Role, UserRole
 
 User = get_user_model()
 INVITES = '/api/v1/invitations/'
@@ -52,6 +54,57 @@ class AccountTests(TestCase):
         self.client.force_authenticate(admin)
         self.assertFalse(self.client.patch(self.url, {'role': 'viewer'}).data['data']['is_staff'])
         self.assertFalse(self.client.patch(self.url, {'is_active': False}).data['data']['is_active'])
+
+    def test_removed_account_retains_history_and_new_invitation_creates_a_distinct_user(self):
+        self.member.email = 'Member@example.org'
+        self.member.set_password(secrets.token_urlsafe())
+        self.member.save()
+        UserRole.objects.create(user=self.member, role=Role.OPERATOR)
+        feedback = Feedback.objects.create(sender=self.member, kind='request', message='Test')
+        fmt = DocumentFormat.objects.create(
+            code='DOC', name='Document', status='active', segments_config=[{'type': 'sequence', 'config': {}}],
+        )
+        document = fmt.get_generator().generate(user=self.member)
+        self.assertEqual(self.client.post(INVITES, {'email': self.member.email}).status_code, 400)
+        self.assertEqual(self.client.delete(self.url).status_code, 204)
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.is_active)
+        self.assertFalse(self.member.has_usable_password())
+        self.assertFalse(UserRole.objects.filter(user=self.member).exists())
+        self.assertEqual(self.client.delete(self.url).status_code, 404)
+        self.assertEqual(self.client.patch(self.url, {'is_active': True}).status_code, 404)
+        self.assertEqual(self.client.get('/api/v1/users/?search=member').data['pagination']['count'], 0)
+        self.assertEqual(sum(r['user_count'] for r in self.client.get(ROLES).data['data']['roles']), 0)
+        issued = self.invite()
+        previous = dict(registration(issued['token']), username=self.member.username)
+        self.assertEqual(APIClient().post(REGISTER, previous, format='json').status_code, 400)
+        self.assertEqual(APIClient().post(REGISTER, registration(issued['token']), format='json').status_code, 201)
+        other = User.objects.get(username='member')
+        self.assertNotEqual(other.pk, self.member.pk)
+        feedback.refresh_from_db()
+        self.assertEqual(feedback.sender_id, self.member.pk)
+        self.assertEqual(feedback.sender.username, 'member0')
+        document.refresh_from_db()
+        self.assertEqual(document.generated_by_id, self.member.pk)
+        self.assertEqual(document.generated_by.username, 'member0')
+        self.assertEqual(self.client.post(INVITES, {'email': self.member.email}).status_code, 400)
+
+    def test_removal_protects_own_and_privileged_accounts_and_revokes_access(self):
+        root = User.objects.create_superuser('root')
+        other = User.objects.create_user('other', is_staff=True)
+        staff_url = f'/api/v1/users/{self.staff.pk}/'
+        invite = self.invite()
+        key, _ = ApiCredential.issue(owner=self.staff, name='Test')
+        for user in [root, self.staff, other]:
+            self.assertEqual(self.client.delete(f'/api/v1/users/{user.pk}/').status_code, 403)
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.delete(staff_url).status_code, 403)
+        self.client.force_authenticate(root)
+        self.assertEqual(self.client.delete(staff_url).status_code, 204)
+        key.refresh_from_db()
+        self.assertIsNotNone(key.revoked_at)
+        self.assertIsNotNone(Invitation.objects.get().revoked_at)
+        self.assertEqual(APIClient().post(REGISTER, registration(invite['token']), format='json').status_code, 400)
 
     def test_web_actions_respect_roles(self):
         for role in Role:

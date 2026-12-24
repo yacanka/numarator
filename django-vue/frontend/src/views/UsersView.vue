@@ -35,6 +35,7 @@ const role = ref<Role>('viewer')
 const link = ref('')
 const expiresAt = ref('')
 const editing = ref<Account | null>(null)
+const removing = ref<Account>()
 const active = ref(false)
 const modalStyle = { width: 'min(430px, calc(100vw - 32px))' }
 let requestId = 0
@@ -51,7 +52,7 @@ function inviteState(invite: Invitation) {
 }
 
 function canEdit(user: Account) {
-  return user.id !== auth.user?.id && !user.is_superuser && (!user.is_staff || auth.user?.is_superuser)
+  return auth.isAdmin && user.id !== auth.user?.id && !user.is_superuser && (!user.is_staff || auth.user?.is_superuser)
 }
 
 async function load(target = 1) {
@@ -162,6 +163,17 @@ function update() {
   })
 }
 
+function remove() {
+  const account = removing.value
+  if (!account || !canEdit(account)) return
+  return save(async () => {
+    await accountsApi.remove(account.id)
+    removing.value = undefined
+    message.success('Kullanıcı kaldırıldı.')
+    await load(users.value.length === 1 ? Math.max(1, page.value - 1) : page.value)
+  })
+}
+
 function revoke(id: string) {
   return save(async () => {
     await accountsApi.revoke(id)
@@ -207,7 +219,10 @@ function revoke(id: string) {
             <div>{{ user.is_superuser ? 'Süper yönetici' : roleLabel(user.role) }}</div>
             <div><n-tag size="small" :type="user.is_active ? 'success' : 'default'">{{ user.is_active ? 'Aktif' : 'Pasif' }}</n-tag></div>
             <div><n-text depth="3">Son giriş</n-text><br />{{ formatDate(user.last_login) }}</div>
-            <div><n-button v-if="canEdit(user)" size="small" @click="edit(user)">Düzenle</n-button></div>
+            <n-space v-if="canEdit(user)" justify="end">
+              <n-button size="small" :disabled="saving" @click="edit(user)">Düzenle</n-button>
+              <n-button size="small" type="error" secondary :disabled="saving" @click="removing = user">Kaldır</n-button>
+            </n-space>
           </div>
         </template>
         <template v-else-if="tab === 'invites'">
@@ -232,6 +247,19 @@ function revoke(id: string) {
       </n-spin>
     </n-card>
   </n-space>
+
+  <n-modal :show="!!removing" preset="card" title="Kullanıcıyı kaldır" :style="modalStyle"
+    :closable="!saving" :mask-closable="!saving" :close-on-esc="!saving" @update:show="removing = undefined">
+    <n-space v-if="removing" vertical size="large">
+      <div><strong>{{ removing.username }}</strong> hesabı arşivlenecek. Belgeler ve işlem geçmişi korunacak.</div>
+      <div>Hesaba erişim kapanacak. API anahtarları ve gönderdiği bekleyen davetler iptal edilecek.</div>
+      <div>Aynı e-posta adresine yeni davet gönderebilirsiniz. Yeni hesap için farklı bir kullanıcı adı gerekir.</div>
+      <n-space justify="end">
+        <n-button :disabled="saving" @click="removing = undefined">Vazgeç</n-button>
+        <n-button type="error" :loading="saving" @click="remove">Kaldır</n-button>
+      </n-space>
+    </n-space>
+  </n-modal>
 
   <n-modal :show="inviteOpen" preset="card" :style="modalStyle" :mask-closable="false"
     :closable="!saving" :close-on-esc="!saving && !link" @update:show="closeInvite"

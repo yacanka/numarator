@@ -60,7 +60,7 @@ class AnnouncementInput(serializers.ModelSerializer):
                 raise serializers.ValidationError('Seçilen rollerden biri bulunamadı.')
         if attrs['active'] and audience == 'users':
             ids = attrs['users']
-            if get_user_model().objects.filter(pk__in=ids).count() != len(ids):
+            if get_user_model().objects.filter(pk__in=ids, account_archive__isnull=True).count() != len(ids):
                 raise serializers.ValidationError('Seçilen kullanıcılardan biri bulunamadı.')
         return attrs
 

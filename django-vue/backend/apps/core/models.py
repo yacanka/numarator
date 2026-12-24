@@ -149,6 +149,14 @@ class UserRole(models.Model):
     role = models.SlugField(max_length=36, default=Role.VIEWER)
 
 
+class ArchivedAccount(models.Model):
+    """Reserve the original identity for history, distinct from a reversible suspension."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.CASCADE,
+                               related_name='account_archive')
+    archived_at = models.DateTimeField(auto_now_add=True)
+
+
 class Invitation(TimeStampedModel):
     email = models.EmailField()
     role = models.SlugField(max_length=36, default=Role.VIEWER)

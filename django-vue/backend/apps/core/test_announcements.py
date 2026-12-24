@@ -63,6 +63,13 @@ class AnnouncementTests(APITestCase):
             {field: item[field] for field in ('id', 'revision', 'title', 'description', 'kind')}
         ])
 
+    def test_archived_target_cannot_be_selected_but_existing_announcement_can_be_retired(self):
+        item = self.create(audience='users', users=[self.member.pk])
+        self.assertEqual(self.client.delete(f'/api/v1/users/{self.member.pk}/').status_code, 204)
+        detail = self.url + item['id'] + '/'
+        self.assertEqual(self.client.put(detail, item, format='json').status_code, 400)
+        self.assertEqual(self.client.put(detail, dict(item, active=False), format='json').status_code, 200)
+
     def test_targets_and_exclusive_end(self):
         self.create(active=False)
         self.create(ends_at=self.now.isoformat())

@@ -42,6 +42,31 @@ test('the owner assigns Windows users and can reconcile an account using its dis
   assert.equal(state.editor, false)
 })
 
+test('only the confirmed assignment and its versions are removed, with refresh on interruption', async context => {
+  const requests: unknown[] = []
+  const api = {
+    roles: async () => ({ data: { data: catalog } }),
+    users: context.mock.fn(async () => ({ data: { data: [account], defaultDomain: 'SITE', pagination: { total_pages: 1 } } })),
+    remove: async (...args: unknown[]) => { requests.push(args); throw new Error('offline') },
+  }
+  const harness = createVueHarness({
+    '@/api/accounts': { accountsApi: api },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 3, is_superuser: true } }) },
+  })
+  const view = harness.mount('@/views/UsersView.vue')
+  context.after(view.unmount)
+  await flushPromises()
+  const state = view.state
+  state.confirmRemoval({ ...account, id: 3 })
+  assert.equal(state.removing, undefined)
+  state.confirmRemoval(account)
+  assert.equal(requests.length, 0)
+  await state.remove()
+  assert.equal(JSON.stringify(requests), JSON.stringify([[{ id: account.id, version: account.version }, catalog.version]]))
+  assert.equal(state.removing, undefined)
+  assert.equal(api.users.mock.callCount(), 2)
+})
+
 test('account input cancels stale suggestions, keeps manual text after errors and stops on close', async context => {
   context.mock.timers.enable({ apis: ['setTimeout'] })
   const pending = deferred<unknown>()
@@ -140,6 +165,8 @@ test('the settings page keeps group controls locked without site owner rights', 
   view.state.open(account)
   assert.equal(view.state.editor, false)
   assert.equal(view.state.canManage, false)
+  view.state.confirmRemoval(account)
+  assert.equal(view.state.removing, undefined)
   const roles = harness.mount('@/components/RoleManager.vue', { catalog, readOnly: true })
   context.after(roles.unmount)
   roles.state.open()

@@ -1,7 +1,7 @@
 import { dateValues } from '../engine/calendar.ts'
 import { odataString, SpError, type Row } from '../sharepoint/store.ts'
 import type { Announcement, AnnouncementInput, AnnouncementSlide, Receipt } from '../types/announcements.ts'
-import { roleCatalog } from './access.ts'
+import { assignedUserIds, roleCatalog } from './access.ts'
 import { byKey, create, decode, encode, fail, lists, type Session } from './schema.ts'
 
 function requireAdmin({ user }: Session) {
@@ -52,7 +52,7 @@ async function checkTargets(s: Session, value: AnnouncementInput) {
     if (value.roles.some(code => !known.has(code))) fail('Seçilen rol bulunamadı.')
   }
   if (value.users.length) {
-    const known = new Set((await s.db.rows(lists.Users, { select: ['NumKey'] })).map(row => row.NumKey))
+    const known = await assignedUserIds(s)
     known.add(String(s.user.id))
     if (value.users.some(id => !known.has(String(id)))) fail('Seçilen kullanıcı bulunamadı.')
   }

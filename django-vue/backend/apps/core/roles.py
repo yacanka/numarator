@@ -84,7 +84,7 @@ class RoleList(APIView):
 
     @extend_schema(responses=RoleCatalogSerializer)
     def get(self, request):
-        users = get_user_model().objects.filter(is_staff=False)
+        users = get_user_model().objects.filter(is_staff=False, account_archive__isnull=True)
         user_counts = dict(users.values_list('app_role__role').annotate(total=Count('pk')).order_by())
         invites = dict(pending_invitations().values_list('role').annotate(total=Count('pk')).order_by())
         roles = list(AccessRole.objects.all())
