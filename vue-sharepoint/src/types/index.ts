@@ -14,7 +14,7 @@ export interface User {
 }
 
 export interface UserProfileUpdate {
-  email: string
+  email?: string
   first_name: string
   last_name: string
 }

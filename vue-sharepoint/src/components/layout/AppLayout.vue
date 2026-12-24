@@ -24,6 +24,11 @@ import { useAuthStore } from '@/stores/auth'
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const initials = computed(() => {
+  const user = authStore.user
+  const words = [user?.first_name, user?.last_name].join(' ').match(/\S+/gu) ?? []
+  return words.map(word => [...word][0]).join('').toLocaleUpperCase('tr-TR')
+})
 const checkAnnouncements = authStore.beginAnnouncementCheck()
 const announcementsDone = ref(false)
 const canUseFeedback = computed(() => authStore.user && (!authStore.isAdmin || authStore.user.is_superuser))
@@ -210,7 +215,7 @@ async function handleUserAction(key: string) {
           >
             <button type="button" class="account" aria-label="Kullanıcı menüsü" :disabled="signingOut">
               <n-avatar round size="small" style="background: #1890ff">
-                {{ authStore.user?.username?.[0]?.toUpperCase() || 'U' }}
+                {{ initials }}
               </n-avatar>
               <n-text class="account-name">{{ authStore.user?.username }}</n-text>
               <n-icon :component="ChevronDownOutline" size="14" />

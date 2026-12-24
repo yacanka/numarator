@@ -3,7 +3,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInst, FormRules } from 'naive-ui'
 import {
-  NAlert,
   NButton,
   NCard,
   NForm,
@@ -27,14 +26,10 @@ const authStore = useAuthStore()
 const preferencesStore = usePreferencesStore()
 const profileFormReference = ref<FormInst | null>(null)
 const savingProfile = ref(false)
-const profileForm = reactive<UserProfileUpdate>({ email: '', first_name: '', last_name: '' })
+const profileForm = reactive<UserProfileUpdate>({ first_name: '', last_name: '' })
 const username = computed(() => authStore.user?.username || '-')
 
 const profileRules: FormRules = {
-  email: [
-    { required: true, message: 'E-posta adresi zorunludur.', trigger: ['blur', 'input'] },
-    { type: 'email', message: 'Geçerli bir e-posta adresi girin.', trigger: ['blur', 'input'] },
-  ],
   first_name: { max: 150, message: 'Ad en fazla 150 karakter olabilir.', trigger: 'input' },
   last_name: { max: 150, message: 'Soyad en fazla 150 karakter olabilir.', trigger: 'input' },
 }
@@ -42,15 +37,13 @@ const profileRules: FormRules = {
 const hasProfileChanges = computed(() => {
   const user = authStore.user
   if (!user) return false
-  return profileForm.email !== user.email
-    || profileForm.first_name !== user.first_name
+  return profileForm.first_name !== user.first_name
     || profileForm.last_name !== user.last_name
 })
 
 watch(() => authStore.user, fillProfileForm, { immediate: true })
 
 function fillProfileForm() {
-  profileForm.email = authStore.user?.email || ''
   profileForm.first_name = authStore.user?.first_name || ''
   profileForm.last_name = authStore.user?.last_name || ''
 }
@@ -84,9 +77,6 @@ function selectTheme(nextTheme: ThemePreference) {
     <n-grid cols="1 640:2" :x-gap="20" :y-gap="20" responsive="self">
       <n-grid-item>
         <n-card title="Profil Ayarları" :bordered="false">
-          <n-alert type="info" title="Kullanıcı adı korunur" style="margin-bottom: 16px">
-            Güvenlik ve denetlenebilirlik için kullanıcı adı bu ekrandan değiştirilemez.
-          </n-alert>
           <n-form
             ref="profileFormReference"
             :model="profileForm"
@@ -97,8 +87,8 @@ function selectTheme(nextTheme: ThemePreference) {
             <n-form-item label="Kullanıcı adı">
               <n-input :value="username" disabled />
             </n-form-item>
-            <n-form-item label="E-posta" path="email">
-              <n-input v-model:value="profileForm.email" autocomplete="email" />
+            <n-form-item label="E-posta">
+              <n-input :value="authStore.user?.email" disabled />
             </n-form-item>
             <n-form-item label="Ad" path="first_name">
               <n-input v-model:value="profileForm.first_name" autocomplete="given-name" />

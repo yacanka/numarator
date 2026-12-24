@@ -5,7 +5,8 @@ import { createVueHarness } from '../../../test-support/vue.ts'
 
 function mount(isAdmin: boolean, requiresAdmin = false, owner = false) {
   const route = reactive({ name: requiresAdmin ? 'Users' : 'Dashboard', meta: { requiresAdmin } })
-  const auth = { user: { id: 1, is_superuser: owner }, isAdmin, can: () => true, beginAnnouncementCheck: () => false }
+  const user = reactive({ id: 1, is_superuser: owner, username: 'login', first_name: '', last_name: '' })
+  const auth = { user, isAdmin, can: () => true, beginAnnouncementCheck: () => false }
   const harness = createVueHarness({
     '../../assets/numarator.svg': {},
     '../../../package.json': { version: 'test' },
@@ -21,8 +22,21 @@ function mount(isAdmin: boolean, requiresAdmin = false, owner = false) {
   }])
   const nav = () => layout.find('nav')!
   const toggle = () => layout.find('button', nav())
-  return { ...layout, route, nav, toggle }
+  return { ...layout, route, nav, toggle, user }
 }
+
+test('avatar follows Turkish initials including multiple names and has no login fallback', async t => {
+  const view = mount(false)
+  t.after(view.unmount)
+  assert.equal(view.state.initials, '')
+  view.user.first_name = '  ibrahim  ışık '
+  view.user.last_name = ' şahin '
+  await nextTick()
+  assert.equal(view.state.initials, 'İIŞ')
+  view.user.first_name = ''
+  await nextTick()
+  assert.equal(view.state.initials, 'Ş')
+})
 
 test('ordinary users retain settings without the admin menu', t => {
   const { unmount, nav, toggle } = mount(false)

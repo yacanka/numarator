@@ -274,25 +274,30 @@ async function profileRow(db: Store, id: number) {
   return rows[0] as Row | undefined
 }
 
-function profileFields(profile: UserProfileUpdate): UserProfileUpdate {
+function profileFields(profile: UserProfileUpdate, savedEmail = ''): Required<UserProfileUpdate> {
   const { first_name, last_name, email } = profile
   if ([first_name, last_name].some(name => typeof name !== 'string' || name.length > 150)) {
     fail('Ad ve soyad en fazla 150 karakter olmalıdır.')
   }
+  const names = { first_name: first_name.trim(), last_name: last_name.trim() }
+  // A Windows account need not have an email address. Name-only edits preserve it as supplied.
+  if (email === undefined) return { ...names, email: savedEmail }
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
     fail('Geçerli bir e-posta adresi girin.')
   }
-  return { first_name: first_name.trim(), last_name: last_name.trim(), email: email.trim().toLowerCase() }
+  return { ...names, email: email.trim().toLowerCase() }
 }
 
 export async function updateProfile({ db, user }: Session, profile: UserProfileUpdate): Promise<User> {
-  const fields = profileFields(profile)
   const existing = await profileRow(db, user.id)
+  const previous = existing ? decode<UserProfileUpdate>(existing.NumData) : undefined
+  const fields = profileFields({ ...profile, email: profile.email === undefined ? previous?.email : profile.email })
+  const data = { ...fields, email: fields.email || undefined }
   const saved = existing
-    ? await db.update(lists.Profiles, existing, { NumData: encode(fields) })
-    : await create(db, 'Profiles', crypto.randomUUID(), fields)
+    ? await db.update(lists.Profiles, existing, { NumData: encode(data) })
+    : await create(db, 'Profiles', crypto.randomUUID(), data)
   if (saved.AuthorId !== user.id) fail('Profil sahibi doğrulanamadı.', 403)
-  return { ...user, ...profileFields(decode(saved.NumData)) }
+  return { ...user, ...profileFields(decode(saved.NumData), user.email) }
 }
 
 // A Windows login can come back with or without the claims prefix.
@@ -351,9 +356,9 @@ export async function resolveUser(db: Store, identity: CurrentUser): Promise<Use
     || !Array.isArray(identity.Groups)) fail('Kullanıcı oturumu doğrulanamadı.', 403)
   const role = await assignedRole(db, identity)
   const row = await profileRow(db, identity.Id)
-  const title = identity.Title && !/[|\\@]/.test(identity.Title) ? identity.Title : creatorName(identity.LoginName) || ''
+  const title = identity.Title && !/[|\\@]/.test(identity.Title) ? identity.Title : ''
   const [first, ...last] = title.trim().split(/\s+/)
-  const fields = row ? profileFields(decode(row.NumData))
+  const fields = row ? profileFields(decode(row.NumData), identity.Email)
     : { first_name: first, last_name: last.join(' '), email: identity.Email ?? '' }
   return {
     ...fields, id: identity.Id, username: identity.LoginName, role: role.code,

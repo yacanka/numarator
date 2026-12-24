@@ -423,6 +423,19 @@ test('an interrupted role edit exposes pending membership reconciliation with th
   assert.deepEqual((await member()).permissions, values.permissions)
 })
 
+test('name-only edits preserve directory or profile email, including accounts without one', async () => {
+  const { session, db } = await setup()
+  const names = { first_name: 'İpek', last_name: '' }
+  assert.equal((await updateProfile(session, names)).email, '')
+  const directory = { ...owner, Email: 'directory@example.org' }
+  const user = await resolveUser(db, directory)
+  assert.equal(user.email, directory.Email)
+  assert.equal((await updateProfile({ db, user }, names)).email, directory.Email)
+  await updateProfile(session, { ...names, email: 'saved@example.org' })
+  assert.equal((await updateProfile(session, names)).email, 'saved@example.org')
+  assert.equal((await resolveUser(db, directory)).email, 'saved@example.org')
+})
+
 test('profiles are owned by AuthorId and cannot change login or grant permissions', async () => {
   const { session, db } = await setup()
   const input = { email: '  User@EXAMPLE.ORG ', first_name: 'Örnek', last_name: 'Ad' }
