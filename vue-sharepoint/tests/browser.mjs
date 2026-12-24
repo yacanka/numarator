@@ -35,9 +35,15 @@ try {
   async function addDocuments(format,secondNumber) {
     const add = button('Belge ekle')
     await add.waitFor()
-    const header = await page.locator('.documents-header').boundingBox()
-    const box = await add.boundingBox()
-    assert.ok(Math.abs(box.x + box.width/2 - header.x - header.width/2) < 1)
+    const actions = page.locator('.document-actions')
+    const controls = actions.locator('button')
+    assert.deepEqual(await controls.evaluateAll(items=>items.map(item=>item.getAttribute('aria-label'))),
+      ['Yenile','Belge ekle','Excel indir'])
+    const positions = await actions.locator('.document-total, button').evaluateAll(items=>
+      items.map(item=>item.getBoundingClientRect().x))
+    assert.ok(positions.every((x,i)=>!i || positions[i-1]<x))
+    assert.equal(await controls.allTextContents().then(texts=>texts.join('').trim()),'')
+    assert.ok(await page.locator('.actions > button:last-child').getAttribute('aria-label')==='Filtreleri temizle')
     await add.click()
     await page.getByLabel('1. satır numara').waitFor()
     assert.equal(await page.getByLabel('1. satır tarih').count(),0)

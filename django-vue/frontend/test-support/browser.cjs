@@ -378,9 +378,15 @@ async function run() {
     const addDocument = p.getByRole('button', { name: 'Belge ekle', exact: true })
     async function checkAddButton() {
       await addDocument.waitFor()
-      const header = await p.locator('.documents-header').boundingBox()
-      const box = await addDocument.boundingBox()
-      assert.ok(Math.abs(box.x + box.width / 2 - header.x - header.width / 2) < 1)
+      const actions = p.locator('.document-actions')
+      const buttons = actions.locator('button')
+      assert.deepEqual(await buttons.evaluateAll(items => items.map(item => item.getAttribute('aria-label'))),
+        ['Yenile', 'Belge ekle', 'Excel indir'])
+      assert.equal((await buttons.allTextContents()).join('').trim(), '')
+      const positions = await actions.locator('.document-total, button').evaluateAll(items =>
+        items.map(item => item.getBoundingClientRect().x))
+      assert.ok(positions.every((x, i) => !i || positions[i - 1] < x))
+      assert.equal(await p.locator('.actions > button:last-child').getAttribute('aria-label'), 'Filtreleri temizle')
     }
     await checkAddButton()
     await addDocument.click()

@@ -4,8 +4,9 @@ import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   NButton, NCard, NEmpty, NPagination, NSpin, NDataTable, NInput, NSelect, NSpace, NDatePicker,
-  NText, NCheckbox, NModal, NDropdown, useMessage, type DataTableColumns,
+  NText, NCheckbox, NModal, NDropdown, NIcon, NNumberAnimation, NTooltip, useMessage, type DataTableColumns,
 } from 'naive-ui'
+import { AddOutline, DownloadOutline, RefreshOutline, BrushOutline } from '@vicons/ionicons5'
 import { creatorName } from '@/files/creator'
 import { documentsApi, type DocumentFilters } from '@/api/documents'
 import { matchesOption } from '@/components/production/optionSearch'
@@ -383,15 +384,40 @@ async function submitBulk() {
         </n-text>
         <n-text depth="3">Oluşturulan belge numaralarını buradan takip edebilirsiniz.</n-text>
       </div>
-      <n-button v-if="auth.isAdmin" class="add-document" :disabled="busy" @click="importOpen = true">
-        Belge ekle
-      </n-button>
-      <n-space class="document-actions" align="center" :size="20">
-        <span class="document-total">Toplam <strong>{{ pagination.itemCount.toLocaleString('tr-TR') }}</strong></span>
-        <n-button v-if="auth.can('documents.export')" type="success" secondary :disabled="busy || segmentsUnavailable" @click="openExport">
+      <div class="document-actions">
+        <span class="document-total" role="status" :aria-label="'Toplam ' + pagination.itemCount.toLocaleString('tr-TR')">
+          Toplam
+          <strong aria-hidden="true">
+            <n-number-animation :key="pagination.itemCount" :from="0" :to="pagination.itemCount"
+              :duration="500" show-separator locale="tr-TR" />
+          </strong>
+        </span>
+        <n-tooltip>
+          <template #trigger>
+            <n-button circle aria-label="Yenile" :disabled="saving" :loading="loading"
+              @click="formatFilter ? reloadFormat() : fetchDocuments()">
+              <template #icon><n-icon :component="RefreshOutline" /></template>
+            </n-button>
+          </template>
+          Yenile
+        </n-tooltip>
+        <n-tooltip v-if="auth.isAdmin">
+          <template #trigger>
+            <n-button circle type="primary" aria-label="Belge ekle" :disabled="busy" @click="importOpen = true">
+              <template #icon><n-icon :component="AddOutline" /></template>
+            </n-button>
+          </template>
+          Belge ekle
+        </n-tooltip>
+        <n-tooltip v-if="auth.can('documents.export')">
+          <template #trigger>
+            <n-button circle type="success" secondary aria-label="Excel indir" :disabled="busy || segmentsUnavailable" @click="openExport">
+              <template #icon><n-icon :component="DownloadOutline" /></template>
+            </n-button>
+          </template>
           Excel indir
-        </n-button>
-      </n-space>
+        </n-tooltip>
+      </div>
     </header>
 
     <n-card size="small" style="margin-bottom: 16px">
@@ -439,11 +465,17 @@ async function submitBulk() {
           :loading="creatorsLoading" @update:show="loadCreators" aria-label="Oluşturan"
           placeholder="Oluşturan" style="width: 220px" />
         <div class="actions">
-          <n-button :disabled="!hasFilters || saving" @click="clearFilters">Filtreleri temizle</n-button>
-          <n-button :disabled="saving" :loading="loading" @click="formatFilter ? reloadFormat() : fetchDocuments()">Yenile</n-button>
           <n-dropdown trigger="click" :options="actions" :disabled="busy || !selected.length" @select="bulkAction">
             <n-button type="primary" :disabled="busy || !selected.length">Toplu İşlemler ({{ selected.length }})</n-button>
           </n-dropdown>
+          <n-tooltip>
+            <template #trigger>
+              <n-button circle aria-label="Filtreleri temizle" :disabled="!hasFilters || saving" @click="clearFilters">
+                <template #icon><n-icon :component="BrushOutline" /></template>
+              </n-button>
+            </template>
+            Filtreleri temizle
+          </n-tooltip>
         </div>
       </div>
     </n-card>
@@ -545,18 +577,14 @@ async function submitBulk() {
 
 <style scoped>
 .documents-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
   gap: 16px;
   margin-bottom: 24px;
 }
-.add-document { justify-self: center; }
-.document-actions { grid-column: 3; justify-self: end; }
-@media (max-width: 900px) {
-  .documents-header { grid-template-columns: minmax(0, 1fr); }
-  .document-actions { grid-column: 1; justify-self: center; }
-}
+.document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 :deep(.document-title) { overflow-wrap: anywhere; font-size: 13px; margin-top: 2px; }
 .historical-source { font-size: 12px; color: var(--n-text-color-3, inherit); }
 .actions { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -564,6 +592,6 @@ async function submitBulk() {
 :deep(.number) { font: 700 16px monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
 :deep(.number:hover) { color: #2080f0; }
 :deep(.number:focus-visible) { outline: 2px solid currentColor; outline-offset: 3px; }
-.document-total { white-space: nowrap; }
-.document-total strong { font-variant-numeric: tabular-nums; }
+.document-total { display: inline-flex; align-items: baseline; gap: 8px; margin-right: 6px; white-space: nowrap; }
+.document-total strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 </style>
